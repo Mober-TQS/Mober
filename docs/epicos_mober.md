@@ -19,7 +19,7 @@ Módulo de autenticação e gestão de utilizadores funcional e seguro com RBAC.
 * Password encriptada e validação de formato de email e dados obrigatórios.
 
 **User Stories Correspondentes:**
-* **US-ADM-03:** **Como** administrador da Mober, **quero** gerir contas de utilizadores, funcionários e respetivas permissões (*roles*), **para** controlar quem acede às funcionalidades de estafeta, operador de terreno, cliente ou admin.
+* **US-ADM-03:** **Como** administrador da Mober, **quero** gerir contas de utilizadores, funcionários e respetivas permissões (*roles*), **para** controlar quem acede às funcionalidades de estafeta, operador de terreno ou admin.
 
 ---
 

@@ -41,3 +41,24 @@ jobs:
             -Dsonar.java.binaries=target/classes
             -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
             -Dsonar.qualitygate.wait=true
+
+      - name: Import test results into Xray
+        if: ${{ !cancelled() && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') }}
+        working-directory: backend
+        env:
+          XRAY_CLIENT_ID: ${{ secrets.XRAY_CLIENT_ID }}
+          XRAY_CLIENT_SECRET: ${{ secrets.XRAY_CLIENT_SECRET }}
+        run: |
+          XRAY=https://xray.cloud.getxray.app/api/v2
+          TOKEN=$(printf '{"client_id":"%s","client_secret":"%s"}' "$XRAY_CLIENT_ID" "$XRAY_CLIENT_SECRET" \
+            | curl -sS --fail-with-body -H "Content-Type: application/json" --data @- $XRAY/authenticate \
+            | tr -d '"')
+          if [ -f target/cucumber-reports/cucumber.json ]; then
+            curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+              --data-binary @target/cucumber-reports/cucumber.json "$XRAY/import/execution/cucumber"
+          fi
+          if [ -f target/failsafe-reports/TEST-pt.ua.tqs.mober.user.AuthIT.xml ]; then
+            curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" -H "Content-Type: text/xml" \
+              --data-binary @target/failsafe-reports/TEST-pt.ua.tqs.mober.user.AuthIT.xml \
+              "$XRAY/import/execution/junit?projectKey=SCRUM"
+          fi

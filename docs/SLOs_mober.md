@@ -56,7 +56,7 @@
 * **O que garante:** Os utilizadores encontram bicicletas e postos livres no mapa sem demoras e com informação atualizada.
 * **Regras principais:**
   * **Filtros visuais claros:** Identificação imediata de veículos elegíveis ($\ge 20\%$ de bateria), recomendados para turnos longos ($> 70\%$) e postos com espaço para devolução ($< 100\%$ cheios).
-  * **Sem exposição de dados pessoais:** O mapa nunca mostra informação de clientes.
+  * **Sem exposição de dados pessoais:** O mapa nunca mostra informação de estafetas.
   * **Rapidez de consulta:** Respostas do mapa em $\le 450\text{ ms}$ ($p95$).
   * **Dados em tempo real:** A posição e estado no mapa nunca têm mais de $5\text{ s}$ de atraso face ao que os sensores transmitem.
 * **Critério de rejeição:** Alerta se os tempos de resposta passarem os 450 ms ou se os dados ficarem desatualizados por mais de 5 segundos.
