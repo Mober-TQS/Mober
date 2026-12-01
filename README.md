@@ -9,12 +9,21 @@ Eats). Ao contrário de sistemas urbanos convencionais focados em deslocações 
 
 ### Executar o backend
 
-Com o JDK 21 instalado, executa a partir da raiz do repositório:
+Com o JDK 21 e o Docker instalados, executa a partir da raiz do repositório:
 
 ```bash
+docker compose up -d database
 cd backend
+export MOBER_ADMIN_EMAIL=admin@mober.pt
+read -rs -p "Password do administrador: " MOBER_ADMIN_PASSWORD && export MOBER_ADMIN_PASSWORD
 ./mvnw spring-boot:run
 ```
+
+| Variável de ambiente | Para quê |
+| :--- | :--- |
+| `MOBER_ADMIN_EMAIL`, `MOBER_ADMIN_PASSWORD` | Criam o primeiro administrador no arranque, caso o email ainda não exista (usa uma password forte, com pelo menos 8 caracteres e no máximo 72 bytes). |
+| `MOBER_JWT_SECRET` | Segredo de assinatura dos JWT (mínimo 32 bytes). Se não for definido, é gerado um aleatório e os tokens deixam de ser válidos quando a aplicação reinicia. Obrigatório em produção. |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | Ligação ao PostgreSQL. Por omissão, a base de dados do `docker-compose.yml`. |
 
 Com a aplicação em execução, consulta o estado num segundo terminal:
 
@@ -24,11 +33,31 @@ curl -i http://localhost:8080/api/status
 
 A resposta esperada tem o código HTTP `200` e o corpo JSON `{"status":"ok"}`.
 
-Para parar a aplicação, usa `Ctrl+C` no primeiro terminal. Nesse terminal, ainda na pasta `backend/`, executa os testes e gera o JAR com o mesmo objetivo Maven usado no CI:
+Para explorar e testar os endpoints interativamente no browser, abre o Swagger UI em `http://localhost:8080/swagger-ui.html` (usa o botão **Authorize** para colar o token JWT obtido no login).
+
+Para parar a aplicação, usa `Ctrl+C` no primeiro terminal. Nesse terminal, ainda na pasta `backend/`, executa os testes (precisam do Docker, para o PostgreSQL descartável) e gera o JAR com o mesmo objetivo Maven usado no CI:
 
 ```bash
 ./mvnw clean verify
 ```
+
+Os cenários de aceitação (Cucumber) estão em `backend/src/test/resources/features/` e o relatório é gerado em `backend/target/cucumber-reports/cucumber.json`. Para os ligar ao Jira, ver o [guia do Xray](docs/sqa/xray_guide.md).
+
+### Autenticação e utilizadores
+
+A explicação da implementação está em [`doc.md`](doc.md).
+
+Os pedidos protegidos levam o cabeçalho `Authorization: Bearer <token>`. Os tokens são válidos durante 12 horas.
+
+| Método e caminho | Acesso | Descrição |
+| :--- | :--- | :--- |
+| `POST /api/auth/register` | Público | Cria uma conta de estafeta (`name`, `email`, `password`). |
+| `POST /api/auth/login` | Público | Devolve `token`, `expiresAt` e `user` (com o `role`). `401` se as credenciais forem inválidas, `423` se a conta estiver suspensa. |
+| `POST /api/auth/refresh` | Autenticado | Troca um token ainda válido por um novo. |
+| `GET /api/users/me` | Autenticado | Perfil da conta ativa. |
+| `GET /api/users` | `ADMIN` | Lista as contas. |
+| `POST /api/users` | `ADMIN` | Cria uma conta com um `role`: `COURIER`, `OPERATOR` ou `ADMIN`. |
+| `PATCH /api/users/{id}` | `ADMIN` | Altera o `role` e/ou `suspended` de outra conta. |
 
 ---
 
