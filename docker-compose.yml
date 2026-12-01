@@ -1,4 +1,16 @@
 services:
+  database:
+    image: postgres:17-alpine
+    container_name: mober-database
+    environment:
+      POSTGRES_DB: mober
+      POSTGRES_USER: ${DB_USER:-mober}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-mober}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - database-data:/var/lib/postgresql/data
+
   broker:
     image: eclipse-mosquitto:2.0.22
     container_name: mober-mqtt-broker
@@ -17,3 +29,6 @@ services:
     depends_on:
       - broker
     restart: unless-stopped
+
+volumes:
+  database-data:
