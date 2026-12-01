@@ -16,15 +16,15 @@ for cmd in curl zip python3; do
 	fi
 done
 
-if [ ! -d "$FEATURES_DIR" ]; then
+if [[ ! -d "$FEATURES_DIR" ]]; then
 	echo "Erro: pasta de features não encontrada em $FEATURES_DIR" >&2
 	exit 1
 fi
 
-if [ -z "${XRAY_CLIENT_ID:-}" ]; then
+if [[ -z "${XRAY_CLIENT_ID:-}" ]]; then
 	read -r -p "Xray Client ID: " XRAY_CLIENT_ID
 fi
-if [ -z "${XRAY_CLIENT_SECRET:-}" ]; then
+if [[ -z "${XRAY_CLIENT_SECRET:-}" ]]; then
 	read -rs -p "Xray Client Secret: " XRAY_CLIENT_SECRET
 	echo
 fi
@@ -61,7 +61,7 @@ tests = data.get("updatedOrCreatedTests") or []
 print(";".join(t["key"] for t in tests))
 ')"
 
-if [ -z "$KEYS" ]; then
+if [[ -z "$KEYS" ]]; then
 	echo "Nenhum Test criado ou atualizado."
 	exit 0
 fi

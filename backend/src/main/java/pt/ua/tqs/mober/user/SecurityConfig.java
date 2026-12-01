@@ -36,6 +36,7 @@ import jakarta.servlet.DispatcherType;
 public class SecurityConfig {
 
 	private static final int MIN_SECRET_BYTES = 32; // mínimo exigido pelo HS256
+	private static final SecureRandom RANDOM = new SecureRandom();
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http, UserRepository users) {
@@ -74,7 +75,7 @@ public class SecurityConfig {
 		if (secret.isBlank()) {
 			// Sem segredo configurado: os tokens deixam de ser válidos quando a aplicação reinicia
 			bytes = new byte[MIN_SECRET_BYTES];
-			new SecureRandom().nextBytes(bytes);
+			RANDOM.nextBytes(bytes);
 		} else if (bytes.length < MIN_SECRET_BYTES) {
 			throw new IllegalStateException("MOBER_JWT_SECRET tem de ter pelo menos 32 bytes");
 		}
