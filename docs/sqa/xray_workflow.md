@@ -1,19 +1,4 @@
-# Como usar o Xray a partir de agora
-
-Este documento resume o fluxo do dia-a-dia para manter os testes do repositório ligados às User Stories no Jira através do Xray.
-
-## 1. Como funciona
-
-* **O Git é a fonte de verdade:** todos os cenários Cucumber (`.feature`) são escritos e editados no repositório, nunca diretamente no Jira.
-* **O CI envia os resultados sozinho:** sempre que entra código em `dev` ou `main`, o workflow [`.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml) executa `./mvnw clean verify` e envia automaticamente os resultados para o Xray, criando uma **Test Execution** no Jira e atualizando a cobertura das User Stories para `OK` ou `NOK`.
-
----
-
-## 2. O que tens de fazer em cada situação
-
-### Dia-a-dia (código Java, bugfixes, PRs, merges)
-**Não fazes nada no Xray.**
-* Mesmo que alteres passos em Java (`*Steps.java`) ou o texto de cenários `.feature` que já tenham a tag `@TEST_SCRUM-...`, o CI trata de enviar os resultados quando o código chegar a `dev` ou `main`.
+# Como usar o Xray
 
 ---
 
@@ -47,21 +32,3 @@ Só precisas de registar os cenários novos **1 única vez** no Xray para o Jira
    ```
 
 A partir daí, todas as execuções futuras desse cenário passam a ser enviadas automaticamente pelo CI.
-
----
-
-### Quando criares novas classes de testes JUnit (`*IT.java`)
-Os testes JUnit não usam tags `@TEST_...`:
-1. Se quiseres que uma nova classe de integração conte para a cobertura no Xray, adiciona o envio do respetivo relatório `target/failsafe-reports/TEST-<pacote>.<Classe>.xml` no passo `Import test results into Xray` de [`.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml) (**nunca** envies o `TEST-...RunCucumberIT.xml`, para não duplicar os cenários Cucumber).
-2. Depois da primeira execução no CI, abre a respetiva User Story no Jira e associa os `Test` criados em **Add Tests > Existing tests** (só se faz uma vez).
-
----
-
-## 3. Pré-requisitos no GitHub (configuração única)
-
-Para o envio automático no CI funcionar em `dev` e `main`, o repositório no GitHub tem de ter definidos os seguintes **Repository secrets** (*Settings > Secrets and variables > Actions*):
-
-* `XRAY_CLIENT_ID`
-* `XRAY_CLIENT_SECRET`
-
-> Nunca coloques estas chaves em ficheiros do repositório, issues ou mensagens públicas.
