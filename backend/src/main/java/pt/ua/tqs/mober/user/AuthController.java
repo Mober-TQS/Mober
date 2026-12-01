@@ -18,10 +18,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import pt.ua.tqs.mober.OpenApiConfig;
 
+@Tag(name = "Autenticação", description = "Início e renovação de sessão JWT")
 @RestController
 @RequestMapping("/api/auth")
 class AuthController {
@@ -58,6 +62,7 @@ class AuthController {
 	}
 
 	/** Renovação: troca um token ainda válido por um novo. */
+	@SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 	@PostMapping("/refresh")
 	TokenResponse refresh(@AuthenticationPrincipal Jwt token) {
 		return issueToken(users.findById(Long.valueOf(token.getSubject())).orElseThrow());

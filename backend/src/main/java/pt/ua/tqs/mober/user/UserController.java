@@ -17,13 +17,17 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import pt.ua.tqs.mober.OpenApiConfig;
 
 /** Registo e gestão de contas (US-ADM-03). As permissões por rota estão em {@link SecurityConfig}. */
+@Tag(name = "Utilizadores", description = "Registo público de estafetas, perfil ativo e gestão de contas (ADMIN)")
 @RestController
 class UserController {
 
@@ -55,16 +59,19 @@ class UserController {
 		return save(request, Role.COURIER);
 	}
 
+	@SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 	@GetMapping("/api/users/me")
 	User me(@AuthenticationPrincipal Jwt token) {
 		return users.findById(Long.valueOf(token.getSubject())).orElseThrow();
 	}
 
+	@SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 	@GetMapping("/api/users")
 	List<User> list() {
 		return users.findAll();
 	}
 
+	@SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 	@PostMapping("/api/users")
 	@ResponseStatus(HttpStatus.CREATED)
 	User create(@Valid @RequestBody NewUser request) {
@@ -74,6 +81,7 @@ class UserController {
 		return save(request, request.role());
 	}
 
+	@SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 	@PatchMapping("/api/users/{id}")
 	User update(@PathVariable Long id, @RequestBody UserUpdate request, @AuthenticationPrincipal Jwt token) {
 		// Evita que o único administrador se bloqueie a si próprio
