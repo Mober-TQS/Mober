@@ -41,3 +41,38 @@ Não existe um estado `INATIVA`: desativar temporariamente é colocar a biciclet
 `RETIRADA` → nenhuma.
 
 Das 36 combinações origem × destino, 12 são permitidas e 24 recusadas (incluindo passar de um estado para ele próprio).
+
+## API
+
+Todas as rotas exigem token Bearer. Escrita só para `ADMIN`; leitura para `ADMIN` e `OPERATOR`.
+
+| Método | Rota | Corpo | Respostas |
+| :--- | :--- | :--- | :--- |
+| POST | `/api/hubs` | `identifier`, `name`, `latitude`, `longitude`, `capacity` | 201 com `Location`, 400, 409 |
+| GET | `/api/hubs`, `/api/hubs/{identifier}` | — | 200 (com `occupied` e `freeSlots`), 404 |
+| POST | `/api/bicycles` | `fleetId`, `hubIdentifier` | 201, 400, 404, 409 |
+| GET | `/api/bicycles?status=&hub=`, `/api/bicycles/{fleetId}` | — | 200 (com `eligibleForBooking`), 404 |
+| PATCH | `/api/bicycles/{fleetId}/status` | `status` (`MANUTENCAO`, `DISPONIVEL` ou `RETIRADA`) e `hubIdentifier` (obrigatório ao ativar) | 200, 400, 404, 409 |
+
+Os campos e as rotas seguem a convenção da API já existente (`/api/users`, campos em inglês); os valores dos estados são os dos documentos (`DISPONIVEL`, `RETIRADA`, …).
+
+## Implementação
+
+- Pacote `pt.ua.tqs.mober.fleet`: `BicycleStatus` (máquina de estados), `Hub`, `Bicycle`, repositórios, `FleetService` e os controladores. As regras de acesso estão em `SecurityConfig`.
+- **Máquina de estados**: `BicycleStatus.canTransitionTo` codifica as 12 transições do diagrama. O `FleetService` acrescenta as origens que o administrador pode usar (`ADMIN_SOURCES`): por exemplo, `EM_USO → MANUTENCAO` existe no diagrama mas exige a recolha confirmada pelo operador, por isso não é possível por este endpoint.
+- **Capacidade atómica**: o hub é lido com bloqueio pessimista (`findByIdentifierForUpdate`) antes de contar a ocupação e inserir ou mover a bicicleta.
+- **Bateria**: fica desconhecida no registo e só a telemetria a preenche, para a elegibilidade nunca depender de um valor inventado.
+- **Nunca se apaga**: não existe `DELETE`; a retirada é um estado final.
+
+## Testes
+
+| Tipo | Ficheiros | O que cobre |
+| :--- | :--- | :--- |
+| Unitários (JUnit 5, sem base de dados) | `BicycleStatusTest`, `BicycleTest` | Matriz de 36 pares origem × destino; elegibilidade (bateria desconhecida, 74 %, 75 %, hub, avaria) |
+| Unitários (Mockito) | `FleetServiceTest` | BR-INV-01 a BR-INV-07 e BR-INV-10, incluindo capacidade 2/3 aceite e 3/3 recusada |
+| BDD (Cucumber, PostgreSQL via Testcontainers) | `gestao_de_frota.feature`, `FleetSteps` | 40 cenários `@REQ_SCRUM-52` com tags `@BR-INV-xx`: API real, segurança e valores-limite |
+| Integração (Failsafe, PostgreSQL) | `FleetConcurrencyIT` | Pedidos simultâneos para a última vaga; nome de hub único sem distinguir maiúsculas |
+
+Os testes que precisam de base de dados usam o PostgreSQL descartável que o `TestDatabaseConfig` já define; os que testam regras puras não usam nenhuma.
+
+Os cenários novos ainda não têm as tags `@TEST_SCRUM-xx` do Xray: seguir [xray_workflow.md](sqa/xray_workflow.md) (`./backend/xray-import.sh`, que pede as credenciais) e acrescentá-las.
