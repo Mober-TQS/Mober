@@ -32,7 +32,7 @@ Este documento lista todas as ferramentas de Garantia de Qualidade (SQA) escolhi
       <td><b>T1</b></td>
       <td>Testes de Aceitação / BDD</td>
       <td><b>Cucumber (Gherkin)</b></td>
-      <td>Ficheiros <code>.feature</code> com cenários <code>Given / When / Then</code> para as histórias principais. Reservado aos testes <i>end-to-end</i> (com o Playwright, T4): só é introduzido quando existir frontend. Até lá, os critérios de aceitação são verificados por testes unitários, de camada web e de integração.</td>
+      <td>Ficheiros <code>.feature</code> com cenários <code>Given / When / Then</code> para as histórias principais.</td>
     </tr>
     <tr style="background-color: rgba(46, 160, 67, 0.22);">
       <td><b>T2</b></td>

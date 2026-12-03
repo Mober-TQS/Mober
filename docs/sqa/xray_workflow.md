@@ -1,7 +1,5 @@
 # Como usar o Xray
 
-> Os testes Cucumber estão reservados aos testes *end-to-end* e ainda não existem (não há frontend). Este procedimento aplica-se quando forem introduzidos.
-
 ---
 
 ### Quando criares cenários `.feature` novos (ex.: nova User Story)

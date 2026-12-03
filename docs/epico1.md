@@ -54,17 +54,16 @@ Rotas novas exigem autenticação por omissão; para limitar por role, acrescent
 
 ## Testes
 
-`cd backend && ./mvnw clean verify` (precisa do Docker). Testes deste épico:
+`cd backend && ./mvnw clean verify` (precisa do Docker). São 24 testes:
 
 | Testes | Verificam |
 | :--- | :--- |
+| 17 Cucumber (13 cenários, `src/test/resources/features/`) | Registo, login, renovação, permissões e suspensão |
 | 3 `AuthIT` | Hash, limite do BCrypt, tokens falsificados ou expirados |
 | 2 `OpenApiIT` | Swagger acessível |
 | 2 restantes | Arranque e `/api/status` |
 
-Os 13 cenários Cucumber que verificavam registo, login, renovação, permissões e suspensão foram retirados: o BDD fica reservado aos testes *end-to-end*, quando existir frontend. Esse comportamento ainda não tem testes noutra camada (por fazer).
-
-**Xray:** em `dev` e `main`, o CI envia os resultados do `AuthIT` (requer os secrets `XRAY_CLIENT_ID` e `XRAY_CLIENT_SECRET`). Os testes Xray `@TEST_` dos cenários retirados deixam de receber execuções. Para cenários novos, ver [xray_workflow.md](sqa/xray_workflow.md).
+**Xray:** os cenários estão ligados à `SCRUM-38` e têm tags `@TEST_`. Em `dev` e `main`, o CI envia os resultados Cucumber e `AuthIT` (requer os secrets `XRAY_CLIENT_ID` e `XRAY_CLIENT_SECRET`). Para cenários novos, ver [xray_workflow.md](sqa/xray_workflow.md).
 
 ## Por fazer
 
