@@ -1,0 +1,34 @@
+---
+config:
+  state:
+    nodeSpacing: 100
+    rankSpacing: 110
+---
+%% Transicoes e condicoes em bike-states.md.
+stateDiagram-v2
+    direction TB
+
+    state "Disponível" as DISPONIVEL
+    state "Reservada" as RESERVADA
+    state "Em uso" as EM_USO
+    state "Suspeita de avaria" as SUSPEITA_AVARIA
+    state "Manutenção" as MANUTENCAO
+    state "Retirada" as RETIRADA
+
+    [*] --> DISPONIVEL : Registo no hub
+    DISPONIVEL --> RESERVADA : Reserva confirmada
+    RESERVADA --> DISPONIVEL : Cancelamento ou expiração
+    DISPONIVEL --> EM_USO : Levantamento direto
+    RESERVADA --> EM_USO : Levantamento da reserva
+    EM_USO --> DISPONIVEL : Devolução no hub
+
+    EM_USO --> SUSPEITA_AVARIA : Reporte durante utilização
+    SUSPEITA_AVARIA --> MANUTENCAO : Recolha e intervenção
+
+    DISPONIVEL --> MANUTENCAO : Intervenção ou recolha pelo operador
+    EM_USO --> MANUTENCAO : Recolha confirmada por não devolução
+    MANUTENCAO --> DISPONIVEL : Reparação e colocação no hub
+
+    DISPONIVEL --> RETIRADA : Retirada da frota
+    MANUTENCAO --> RETIRADA : Retirada da frota
+    RETIRADA --> [*]

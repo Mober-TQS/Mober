@@ -1,0 +1,142 @@
+%% Restricoes do modelo relacional em erd.md.
+erDiagram
+    UTILIZADOR ||--o{ RESERVA : efetua
+    UTILIZADOR ||--o{ UTILIZACAO : realiza
+    UTILIZADOR ||--o{ REPORTE_AVARIA : submete
+    UTILIZADOR o|--o{ TICKET_MANUTENCAO : assume
+    UTILIZADOR ||--o{ PAGAMENTO : responsavel
+    UTILIZADOR o|--o{ UTILIZACAO : confirma_perda
+    HUB o|--o{ BICICLETA : acolhe_atualmente
+    HUB ||--o{ RESERVA : levantamento_previsto
+    BICICLETA ||--o{ RESERVA : reservada
+    UTILIZACAO o|--o{ RESERVA : associada
+    UTILIZACAO ||--|{ PERIODO_USO : compreende
+    BICICLETA ||--o{ PERIODO_USO : utilizada
+    RESERVA o|--o| PERIODO_USO : origina
+    HUB ||--o{ PERIODO_USO : levantamento
+    HUB o|--o{ PERIODO_USO : devolucao
+    BICICLETA ||--o{ LEITURA_TELEMETRIA : produz
+    BICICLETA ||--o{ REPORTE_AVARIA : reportada
+    BICICLETA ||--o{ TICKET_MANUTENCAO : intervencao
+    REPORTE_AVARIA o|--|| TICKET_MANUTENCAO : origina
+    PERIODO_USO o|--o{ TICKET_MANUTENCAO : ocorrencia
+    UTILIZADOR o|--o{ TICKET_MANUTENCAO : confirma_recolha
+    RESERVA o|--o{ PAGAMENTO : associado
+    UTILIZACAO o|--o{ PAGAMENTO : associado
+
+    UTILIZADOR {
+        bigint id PK
+        varchar nome
+        varchar email UK
+        varchar password_hash
+        varchar papel "enum: estafeta, operador, admin"
+        varchar estado_conta "ativa ou suspensa"
+    }
+    HUB {
+        bigint id PK
+        varchar nome
+        decimal latitude
+        decimal longitude
+        int capacidade
+        boolean ativo
+    }
+    BICICLETA {
+        bigint id PK
+        varchar identificador_frota UK
+        bigint hub_atual_id FK "opcional"
+        varchar estado_operacional
+        decimal nivel_bateria "opcional ate primeira leitura"
+        decimal quilometros_acumulados
+        decimal quilometros_ultima_revisao "opcional se desconhecidos"
+        varchar estado_bloqueio_atual
+        boolean impedida_avaria
+    }
+    RESERVA {
+        bigint id PK
+        bigint utilizador_id FK
+        bigint bicicleta_id FK
+        bigint hub_levantamento_id FK
+        bigint utilizacao_id FK "opcional; obrigatorio em troca"
+        timestamp criado_em
+        timestamp expira_em
+        varchar estado
+        varchar finalidade
+        decimal taxa_inicial
+    }
+    UTILIZACAO {
+        bigint id PK
+        bigint utilizador_id FK
+        timestamp inicio_em
+        timestamp fim_em "opcional enquanto ativa"
+        timestamp prazo_devolucao_em "fixado no inicio"
+        timestamp perda_confirmada_em "opcional"
+        bigint perda_confirmada_por_id FK "opcional"
+        text motivo_perda "opcional"
+        varchar estado
+        decimal preco_km_aplicado
+        decimal sobretaxa_hora_aplicada
+        decimal sobretaxa_calculada "opcional ate apuramento"
+        decimal valor_caucao_aplicado
+        boolean isencao_sobretaxa
+        text motivo_isencao "opcional"
+    }
+    PERIODO_USO {
+        bigint id PK
+        bigint utilizacao_id FK
+        bigint bicicleta_id FK
+        bigint reserva_id FK,UK "opcional; unica"
+        bigint hub_levantamento_id FK
+        bigint hub_devolucao_id FK "opcional"
+        timestamp inicio_em
+        timestamp fim_em "opcional enquanto aberto"
+        decimal distancia_km "opcional enquanto nao calculada"
+    }
+    LEITURA_TELEMETRIA {
+        bigint id PK
+        varchar mensagem_id UK
+        bigint bicicleta_id FK
+        timestamp observado_em
+        timestamp recebido_em
+        decimal bateria "opcional"
+        decimal latitude "opcional"
+        decimal longitude "opcional"
+        varchar hub_externo_id "opcional; valor do simulador"
+        varchar estado_bloqueio "opcional"
+    }
+    REPORTE_AVARIA {
+        bigint id PK
+        varchar tipo "avaria ou acidente"
+        bigint bicicleta_id FK
+        bigint utilizador_id FK
+        timestamp criado_em
+        text descricao
+        varchar imagem_referencia "opcional"
+    }
+    TICKET_MANUTENCAO {
+        bigint id PK
+        bigint bicicleta_id FK
+        bigint reporte_id FK,UK "opcional; unico"
+        bigint periodo_uso_id FK "opcional"
+        bigint operador_id FK "opcional"
+        bigint recolhido_por_id FK "opcional"
+        varchar tipo "avaria, acidente, revisao ou recolha"
+        decimal quilometros_abertura "opcional se desconhecidos"
+        timestamp criado_em
+        timestamp prazo_resolucao
+        timestamp concluido_em "opcional"
+        varchar estado
+        text descricao "opcional ate intervencao"
+        timestamp recolhido_em "opcional"
+        text local_recolha "opcional"
+    }
+    PAGAMENTO {
+        bigint id PK
+        bigint utilizador_id FK
+        bigint reserva_id FK "opcional"
+        bigint utilizacao_id FK "opcional"
+        varchar tipo
+        decimal valor
+        varchar estado
+        varchar referencia_operacao UK "idempotencia"
+        timestamp criado_em
+    }
