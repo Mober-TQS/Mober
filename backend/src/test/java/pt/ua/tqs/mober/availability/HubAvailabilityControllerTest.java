@@ -32,6 +32,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.closeTo;
 
 @WebMvcTest(HubAvailabilityController.class)
 @Import(SecurityConfig.class)
@@ -44,19 +45,26 @@ class HubAvailabilityControllerTest {
 	@Test
 	void authenticationIsRequired() throws Exception {
 		mvc.perform(get("/api/hubs/availability")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token"))
+				.andExpect(status().isUnauthorized());
 	}
 
-	@Test
-	void returnsRealServiceResultWithExplicitCounts() throws Exception {
+	private String token() {
 		User user = new User("Estafeta", "courier@mober.test", "hash", Role.COURIER);
 		when(users.findById(1L)).thenReturn(Optional.of(user));
 		var claims = JwtClaimsSet.builder().subject("1").issuedAt(Instant.now())
 				.expiresAt(Instant.now().plusSeconds(600)).build();
-		String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+		return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
 				.getTokenValue();
+	}
+
+	@Test
+	void returnsRealServiceResultWithExplicitCounts() throws Exception {
+		String token = token();
 		when(source.findHubs()).thenReturn(List.of(
 				new HubAvailabilityService.Hub(1, "Central", new BigDecimal("40.6"), new BigDecimal("-8.6"), true),
-				new HubAvailabilityService.Hub(2, "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true)));
+				new HubAvailabilityService.Hub(2, "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true),
+				new HubAvailabilityService.Hub(3, "Inativo", BigDecimal.ZERO, BigDecimal.ZERO, false)));
 		when(source.findBikes()).thenReturn(List.of(
 				new HubAvailabilityService.Bike(10, 1L, "DISPONIVEL", false, new BigDecimal("75")),
 				new HubAvailabilityService.Bike(11, 1L, "DISPONIVEL", false, new BigDecimal("74"))));
@@ -65,11 +73,57 @@ class HubAvailabilityControllerTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[0].name").value("Central"))
 				.andExpect(jsonPath("$[0].latitude").value(40.6))
+				.andExpect(jsonPath("$[0].longitude").value(-8.6))
 				.andExpect(jsonPath("$[0].availableCount").value(1))
 				.andExpect(jsonPath("$[0].bikes[0].id").value(10))
 				.andExpect(jsonPath("$[0].bikes[0].battery").value(75))
 				.andExpect(jsonPath("$[1].availableCount").value(0))
-				.andExpect(jsonPath("$[1].bikes").isEmpty());
+				.andExpect(jsonPath("$[1].bikes").isEmpty())
+				.andExpect(jsonPath("$.length()").value(2));
+	}
+
+	@Test
+	void acceptsCoordinateBoundariesAndRejectsInvalidInputsOverHttp() throws Exception {
+		String auth = "Bearer " + token();
+		for (String[] pair : List.of(new String[] {"-90", "-180"}, new String[] {"90", "180"})) {
+			mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth)
+					.param("latitude", pair[0]).param("longitude", pair[1])).andExpect(status().isOk());
+		}
+		for (String[] pair : List.of(new String[] {"90.0001", "0"}, new String[] {"-90.0001", "0"},
+				new String[] {"0", "180.0001"}, new String[] {"0", "-180.0001"},
+				new String[] {"NaN", "0"}, new String[] {"0", "Infinity"},
+				new String[] {"texto", "0"})) {
+			mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth)
+					.param("latitude", pair[0]).param("longitude", pair[1])).andExpect(status().isBadRequest());
+		}
+		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth)
+				.param("latitude", "0")).andExpect(status().isBadRequest());
+		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth)
+				.param("longitude", "0")).andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void sortsAcrossAntimeridianWithStableTiesAndKeepsFarHubs() throws Exception {
+		String auth = "Bearer " + token();
+		when(source.findHubs()).thenReturn(List.of(
+				new HubAvailabilityService.Hub(8, "Longe", BigDecimal.ZERO, BigDecimal.ZERO, true),
+				new HubAvailabilityService.Hub(3, "Mesmo local B", BigDecimal.ZERO, new BigDecimal("179.9"), true),
+				new HubAvailabilityService.Hub(2, "Mesmo local A", BigDecimal.ZERO, new BigDecimal("179.9"), true),
+				new HubAvailabilityService.Hub(4, "Outro lado", BigDecimal.ZERO, new BigDecimal("-179.9"), true)));
+		when(source.findBikes()).thenReturn(List.of());
+		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth)
+				.param("latitude", "0").param("longitude", "179.9"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].id").value(2))
+				.andExpect(jsonPath("$[0].distanceKm").value(0.0))
+				.andExpect(jsonPath("$[1].id").value(3))
+				.andExpect(jsonPath("$[2].id").value(4))
+				.andExpect(jsonPath("$[2].distanceKm", closeTo(22.24, 0.1)))
+				.andExpect(jsonPath("$[3].id").value(8));
+		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].id").value(8))
+				.andExpect(jsonPath("$[0].distanceKm").doesNotExist());
 	}
 
 	@Test
