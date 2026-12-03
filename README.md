@@ -41,7 +41,30 @@ Para explorar e testar os endpoints interativamente no browser, abre o Swagger U
 
 Os parâmetros opcionais `latitude` e `longitude` devem ser fornecidos em conjunto. Quando presentes, os postos são ordenados por distância em linha reta, devolvida em `distanceKm`; sem eles, `distanceKm` é nulo. Não é aplicado um raio de pesquisa. Coordenadas inválidas produzem `400`.
 
-A origem de dados de hubs e bicicletas ainda depende da SCRUM-52: até ser integrada, o endpoint responde `503 Service Unavailable`. O mapa ainda não está implementado.
+A origem de dados de hubs e bicicletas ainda depende da SCRUM-52: até ser integrada, o endpoint responde `503 Service Unavailable`.
+
+### Interface do estafeta
+
+Com Node.js instalado, inicia a interface num terminal a partir da raiz:
+
+```bash
+cd frontend
+npm start
+```
+
+Abre `http://127.0.0.1:5173`. O botão **Demonstração** mostra dados de teste claramente identificados; os dados reais requerem iniciar sessão e um backend a correr em `http://localhost:8080`. O servidor local encaminha os pedidos de autenticação e disponibilidade para esse backend; para usar outro endereço HTTP define `MOBER_BACKEND_URL` antes de o iniciar. A sessão fica apenas na memória da página e termina ao recarregá-la. O mapa usa Leaflet e imagens OpenStreetMap pela internet; se não carregar, a lista permanece acessível. A localização é opcional e requer autorização no navegador.
+
+Para executar os testes do frontend, usa Node.js 22.13 ou superior e executa `npm ci` e depois `npm test` na pasta `frontend/`. Os testes de interface simulam o DOM, a API e a geolocalização; não substituem a validação num navegador real. A interface e a API real continuam dependentes da fonte de dados de hubs e bicicletas da SCRUM-52; o modo de demonstração não representa disponibilidade real.
+
+Para preparar a imagem do frontend para um ambiente de deploy, a partir da raiz:
+
+```bash
+docker build -t mober-frontend frontend
+```
+
+O contentor escuta por omissão na porta `5173`. Define `MOBER_BACKEND_URL` como a origem HTTP ou HTTPS acessível **a partir do contentor** (por exemplo, `http://backend:8080` se o serviço `backend` existir na mesma rede Docker). `localhost` dentro do contentor refere-se ao próprio contentor, não ao computador anfitrião. O `docker-compose.yml` atual ainda não configura um serviço backend ou frontend; a ligação e a publicação têm de ser integradas no ambiente escolhido pela equipa. O frontend requer internet para o Leaflet e o mapa OpenStreetMap. A geolocalização no ambiente publicado requer HTTPS.
+
+O workflow `frontend-ci.yml` instala as dependências, executa os testes e constrói a imagem em pushes e pull requests. A configuração só será executada no GitHub depois de esta alteração ser enviada; o deploy automático e os checks obrigatórios de branch são configurados separadamente.
 
 Para parar a aplicação, usa `Ctrl+C` no primeiro terminal. Nesse terminal, ainda na pasta `backend/`, executa os testes (precisam do Docker, para o PostgreSQL descartável) e gera o JAR com o mesmo objetivo Maven usado no CI:
 
