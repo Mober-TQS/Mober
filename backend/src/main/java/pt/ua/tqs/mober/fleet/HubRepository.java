@@ -20,6 +20,7 @@ public interface HubRepository extends JpaRepository<Hub, Long> {
 	/**
 	 * Bloqueia o hub até ao fim da transação. Quem conta a ocupação e depois coloca uma bicicleta
 	 * tem de passar por aqui, para que dois pedidos não ocupem a mesma última vaga.
+	 * Quando a bicicleta também é bloqueada, é bloqueada antes do hub, para evitar bloqueios mútuos.
 	 */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select h from Hub h where h.identifier = :identifier")

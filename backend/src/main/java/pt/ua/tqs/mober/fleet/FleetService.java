@@ -68,7 +68,8 @@ class FleetService {
 
 	@Transactional(readOnly = true)
 	HubView getHub(String identifier) {
-		return view(hubs.findByIdentifier(identifier).orElseThrow(() -> new FleetException.NotFound("Hub não encontrado")));
+		return view(hubs.findByIdentifier(identifier)
+				.orElseThrow(() -> new FleetException.NotFound("Hub não encontrado")));
 	}
 
 	@Transactional
@@ -111,13 +112,15 @@ class FleetService {
 	/**
 	 * Desativar ({@code MANUTENCAO}), ativar ({@code DISPONIVEL}, com hub de destino) ou retirar
 	 * ({@code RETIRADA}). Ao sair de um hub a bicicleta liberta a vaga na mesma operação.
+	 * A bicicleta é bloqueada antes de se validar a transição, por isso pedidos simultâneos são tratados um a um.
 	 */
 	@Transactional
 	BicycleView changeStatus(String fleetId, BicycleStatus target, String hubIdentifier) {
 		if (!ADMIN_SOURCES.containsKey(target)) {
 			throw new FleetException.InvalidRequest("O administrador só pode pedir MANUTENCAO, DISPONIVEL ou RETIRADA");
 		}
-		Bicycle bicycle = find(fleetId);
+		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
+				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
 		BicycleStatus current = bicycle.getStatus();
 		if (!current.canTransitionTo(target)) {
 			throw new FleetException.InvalidTransition("Transição não permitida: %s -> %s".formatted(current, target));
@@ -143,13 +146,23 @@ class FleetService {
 		if (bicycle.isFaultBlocked()) {
 			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
 		}
+		placeInHub(bicycle, hubIdentifier);
+	}
+
+	/**
+	 * Único sítio onde uma bicicleta já registada passa a ocupar uma vaga (BR-INV-04): bloqueia o hub, confirma que
+	 * está ativo e tem vaga, e associa a bicicleta, tudo na transação de quem chama. A futura devolução no hub
+	 * tem de usar este método. Quem chama já deve ter a bicicleta bloqueada (ordem: bicicleta, depois hub).
+	 */
+	void placeInHub(Bicycle bicycle, String hubIdentifier) {
 		Hub hub = lockHub(hubIdentifier);
 		requireFreeSlot(hub);
 		bicycle.setCurrentHub(hub);
 	}
 
 	private Hub lockHub(String identifier) {
-		Hub hub = hubs.findByIdentifierForUpdate(identifier).orElseThrow(() -> new FleetException.NotFound("Hub não encontrado"));
+		Hub hub = hubs.findByIdentifierForUpdate(identifier)
+				.orElseThrow(() -> new FleetException.NotFound("Hub não encontrado"));
 		if (!hub.isActive()) {
 			throw new FleetException.HubInactive("O hub está inativo");
 		}

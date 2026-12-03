@@ -367,7 +367,7 @@ class FleetServiceTest {
 		if (status != BicycleStatus.DISPONIVEL && status != BicycleStatus.RESERVADA) {
 			bicycle.setCurrentHub(null);
 		}
-		when(bicycles.findByFleetId(FLEET_ID)).thenReturn(Optional.of(bicycle));
+		when(bicycles.findByFleetIdForUpdate(FLEET_ID)).thenReturn(Optional.of(bicycle));
 		return bicycle;
 	}
 
