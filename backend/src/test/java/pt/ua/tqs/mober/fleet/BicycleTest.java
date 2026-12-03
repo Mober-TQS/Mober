@@ -10,8 +10,13 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** BR-INV-03 e BR-INV-08: estado inicial e elegibilidade. */
+/**
+ * BR-INV-03 e BR-INV-08: estado inicial e elegibilidade. O mínimo de bateria vem da configuração
+ * ({@link FleetProperties}, 75 % por omissão); aqui usa-se o valor da regra de negócio.
+ */
 class BicycleTest {
+
+	private static final BigDecimal MIN_BATTERY = new BigDecimal("75");
 
 	private Hub hub;
 	private Bicycle bicycle;
@@ -32,23 +37,15 @@ class BicycleTest {
 
 	@Test
 	void unknownBatteryIsNotEligible() {
-		assertThat(bicycle.isEligibleForBooking()).isFalse();
+		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isFalse();
 	}
 
-	@ParameterizedTest(name = "bateria {0} % elegível: {1}")
+	@ParameterizedTest(name = "bateria {0} % elegível com mínimo de 75 %: {1}")
 	@CsvSource({ "0, false", "74, false", "74.99, false", "75, true", "75.01, true", "100, true" })
-	void eligibilityDependsOnTheMinimumBattery(String battery, boolean expected) {
+	void eligibilityRequiresAtLeastTheMinimumBattery(String battery, boolean expected) {
 		bicycle.setBatteryPercent(new BigDecimal(battery));
 
-		assertThat(bicycle.isEligibleForBooking()).isEqualTo(expected);
-	}
-
-	@Test
-	void minimumBatteryIsConfigurable() {
-		bicycle.setBatteryPercent(new BigDecimal("60"));
-
-		assertThat(bicycle.isEligibleForBooking(new BigDecimal("60"))).isTrue();
-		assertThat(bicycle.isEligibleForBooking(new BigDecimal("61"))).isFalse();
+		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isEqualTo(expected);
 	}
 
 	@ParameterizedTest
@@ -57,7 +54,7 @@ class BicycleTest {
 		bicycle.setBatteryPercent(new BigDecimal("100"));
 		bicycle.setStatus(status);
 
-		assertThat(bicycle.isEligibleForBooking()).isFalse();
+		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isFalse();
 	}
 
 	@Test
@@ -65,7 +62,15 @@ class BicycleTest {
 		bicycle.setBatteryPercent(new BigDecimal("100"));
 		bicycle.setCurrentHub(null);
 
-		assertThat(bicycle.isEligibleForBooking()).isFalse();
+		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isFalse();
+	}
+
+	@Test
+	void bicycleInAnInactiveHubIsNotEligible() {
+		bicycle.setBatteryPercent(new BigDecimal("100"));
+		hub.deactivate();
+
+		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isFalse();
 	}
 
 	@Test
@@ -73,6 +78,6 @@ class BicycleTest {
 		bicycle.setBatteryPercent(new BigDecimal("100"));
 		bicycle.setFaultBlocked(true);
 
-		assertThat(bicycle.isEligibleForBooking()).isFalse();
+		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isFalse();
 	}
 }

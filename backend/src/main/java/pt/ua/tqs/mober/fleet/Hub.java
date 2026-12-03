@@ -86,4 +86,9 @@ public class Hub {
 	public boolean isActive() {
 		return active;
 	}
+
+	/** Um hub inativo não recebe bicicletas e as que lá estão deixam de ser elegíveis. */
+	void deactivate() {
+		this.active = false;
+	}
 }

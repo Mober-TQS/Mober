@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -44,7 +45,7 @@ class FleetServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new FleetService(hubs, bicycles);
+		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")));
 		hub = new Hub("hub-forum", "Forum Aveiro", LAT, LON, 3);
 	}
 
@@ -292,6 +293,16 @@ class FleetServiceTest {
 		assertThat(service.listBicycles(BicycleStatus.RETIRADA, null)).isEmpty();
 		assertThat(service.listBicycles(null, "hub-forum")).hasSize(1);
 		assertThat(service.listBicycles(null, null)).hasSize(1);
+	}
+
+	@ParameterizedTest(name = "bateria {0} % com mínimo configurado de 80 % elegível: {1}")
+	@CsvSource({ "79.99, false", "80, true" })
+	void eligibilityInTheViewUsesTheConfiguredMinimumBattery(String battery, boolean expected) {
+		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")));
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		bicycle.setBatteryPercent(new BigDecimal(battery));
+
+		assertThat(strict.getBicycle("mober-bike-0001").eligibleForBooking()).isEqualTo(expected);
 	}
 
 	@Test

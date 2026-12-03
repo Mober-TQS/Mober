@@ -19,9 +19,6 @@ import jakarta.persistence.Table;
 @Table(name = "bicycle")
 public class Bicycle {
 
-	/** Bateria mínima (%) para uma bicicleta poder ser reservada ou levantada (valor inicial do Modelo.md). */
-	public static final BigDecimal DEFAULT_MIN_BATTERY = new BigDecimal("75");
-
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
@@ -57,17 +54,17 @@ public class Bicycle {
 		this.status = BicycleStatus.DISPONIVEL;
 	}
 
-	/** Elegível para reserva ou levantamento: disponível, num hub, bateria conhecida e suficiente, sem avaria. */
+	/**
+	 * Elegível para reserva ou levantamento: disponível, num hub ativo, bateria conhecida e pelo menos igual ao
+	 * mínimo, sem avaria. O mínimo é o configurado em {@link FleetProperties#minBatteryPercent()}.
+	 */
 	public boolean isEligibleForBooking(BigDecimal minBattery) {
 		return status == BicycleStatus.DISPONIVEL
 				&& currentHub != null
+				&& currentHub.isActive()
 				&& !faultBlocked
 				&& batteryPercent != null
 				&& batteryPercent.compareTo(minBattery) >= 0;
-	}
-
-	public boolean isEligibleForBooking() {
-		return isEligibleForBooking(DEFAULT_MIN_BATTERY);
 	}
 
 	public Long getId() {

@@ -34,10 +34,12 @@ class FleetService {
 
 	private final HubRepository hubs;
 	private final BicycleRepository bicycles;
+	private final FleetProperties properties;
 
-	FleetService(HubRepository hubs, BicycleRepository bicycles) {
+	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties) {
 		this.hubs = hubs;
 		this.bicycles = bicycles;
+		this.properties = properties;
 	}
 
 	@Transactional
@@ -168,7 +170,7 @@ class FleetService {
 	private BicycleView view(Bicycle bicycle) {
 		Hub hub = bicycle.getCurrentHub();
 		return new BicycleView(bicycle.getFleetId(), hub == null ? null : hub.getIdentifier(), bicycle.getStatus(),
-				bicycle.getBatteryPercent(), bicycle.isEligibleForBooking());
+				bicycle.getBatteryPercent(), bicycle.isEligibleForBooking(properties.minBatteryPercent()));
 	}
 
 	private static ResponseStatusException conflict(String reason) {
