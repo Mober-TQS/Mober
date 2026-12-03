@@ -35,6 +35,14 @@ A resposta esperada tem o código HTTP `200` e o corpo JSON `{"status":"ok"}`.
 
 Para explorar e testar os endpoints interativamente no browser, abre o Swagger UI em `http://localhost:8080/swagger-ui.html` (usa o botão **Authorize** para colar o token JWT obtido no login).
 
+### Consulta de disponibilidade dos postos (em desenvolvimento)
+
+`GET /api/hubs/availability` requer um token válido e devolve uma lista de postos ativos, cada um com `id`, `name`, `latitude`, `longitude`, `availableCount` e `bikes` (lista de objetos com `id` e `battery`). A contagem e a lista incluem apenas bicicletas elegíveis; um posto sem bicicletas elegíveis tem contagem zero e lista vazia. O mínimo de bateria é configurável pela propriedade `mober.availability.minimum-battery`, com valor inicial 75.
+
+Os parâmetros opcionais `latitude` e `longitude` devem ser fornecidos em conjunto. Quando presentes, os postos são ordenados por distância em linha reta, devolvida em `distanceKm`; sem eles, `distanceKm` é nulo. Não é aplicado um raio de pesquisa. Coordenadas inválidas produzem `400`.
+
+A origem de dados de hubs e bicicletas ainda depende da SCRUM-52: até ser integrada, o endpoint responde `503 Service Unavailable`. O mapa ainda não está implementado.
+
 Para parar a aplicação, usa `Ctrl+C` no primeiro terminal. Nesse terminal, ainda na pasta `backend/`, executa os testes (precisam do Docker, para o PostgreSQL descartável) e gera o JAR com o mesmo objetivo Maven usado no CI:
 
 ```bash
