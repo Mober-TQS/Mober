@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -41,6 +42,12 @@ class HubAvailabilityControllerTest {
 	@Autowired JwtEncoder encoder;
 	@MockitoBean UserRepository users;
 	@MockitoBean HubAvailabilityService.Source source;
+
+	@BeforeEach
+	void configureSnapshot() {
+		when(source.snapshot()).thenAnswer(invocation ->
+				new HubAvailabilityService.Snapshot(source.findHubs(), source.findBikes()));
+	}
 
 	@Test
 	void authenticationIsRequired() throws Exception {
@@ -140,6 +147,8 @@ class HubAvailabilityControllerTest {
 		@SuppressWarnings("unchecked")
 		ObjectProvider<HubAvailabilityService.Source> provider = mock(ObjectProvider.class);
 		var data = mock(HubAvailabilityService.Source.class);
+		when(data.snapshot()).thenAnswer(invocation ->
+				new HubAvailabilityService.Snapshot(data.findHubs(), data.findBikes()));
 		when(provider.getIfAvailable()).thenReturn(data);
 		when(data.findHubs()).thenReturn(List.of(
 				new HubAvailabilityService.Hub(1, "Longe", BigDecimal.ONE, BigDecimal.ZERO, true),

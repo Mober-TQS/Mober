@@ -33,10 +33,18 @@ Funcionalidade: Consultar bicicletas elegíveis num posto
     Exemplos:
       | estado          |
       | RESERVADA       |
-      | EM_USO          |
+
+  Esquema do Cenário: Uma bicicleta fora de um posto não está disponível nesse posto
+    Dado que existe uma bicicleta no estado "<estado>" e sem posto
+    Quando consulto as bicicletas do posto "Central"
+    Então o posto apresenta 0 bicicletas elegíveis
+
+    Exemplos:
+      | estado     |
+      | EM_USO     |
       | SUSPEITA_AVARIA |
-      | MANUTENCAO      |
-      | RETIRADA        |
+      | MANUTENCAO |
+      | RETIRADA   |
 
   Cenário: Uma bicicleta com impedimento por avaria não é elegível
     Dado que o posto "Central" tem uma bicicleta disponível com impedimento por avaria e bateria de 100%
@@ -50,8 +58,8 @@ Funcionalidade: Consultar bicicletas elegíveis num posto
 
   Cenário: Uma bicicleta num posto inativo não é elegível
     Dado que existe um posto inativo chamado "Norte" com uma bicicleta disponível sem impedimento e bateria de 100%
-    Quando avalio a elegibilidade dessa bicicleta
-    Então a bicicleta não é elegível
+    Quando consulto as bicicletas do posto "Central"
+    Então o posto "Norte" não aparece na consulta
 
   Cenário: Um posto sem bicicletas continua a apresentar zero disponíveis
     Quando consulto as bicicletas do posto "Central"

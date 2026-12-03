@@ -1,117 +1,141 @@
 package pt.ua.tqs.mober.bdd;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import com.jayway.jsonpath.JsonPath;
+
+import io.cucumber.java.Before;
 import io.cucumber.java.pt.Dado;
 import io.cucumber.java.pt.Então;
 import io.cucumber.java.pt.Quando;
-import pt.ua.tqs.mober.availability.BikeEligibility;
-import pt.ua.tqs.mober.availability.HubAvailabilityService;
+import pt.ua.tqs.mober.fleet.Bike;
+import pt.ua.tqs.mober.fleet.BikeRepository;
+import pt.ua.tqs.mober.fleet.BikeState;
+import pt.ua.tqs.mober.fleet.Hub;
+import pt.ua.tqs.mober.fleet.HubRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Dados provisórios em memória: estes cenários ainda não testam a API nem a base de dados. */
+/** Cenários de disponibilidade através da API autenticada e de PostgreSQL descartável. */
 public class BikeAvailabilitySteps {
-	private record Bike(String hub, boolean activeHub, String state, boolean fault, BigDecimal battery) {
-	}
 
-	private final List<Bike> bikes = new ArrayList<>();
-	private BigDecimal minimum;
-	private String activeHub;
-	private List<HubAvailabilityService.AvailableBike> result;
-	private Bike selectedBike;
-	private boolean eligible;
+	@Autowired MockMvc mvc;
+	@Autowired HubRepository hubs;
+	@Autowired BikeRepository bikes;
+	@Value("${mober.availability.minimum-battery:75}") BigDecimal minimumBattery;
+
+	private Hub activeHub;
+	private int bikeNumber;
+	private List<Map<String, Object>> results;
+	private Map<String, Object> selectedHub;
+
+	@Before("@REQ_SCRUM-37")
+	public void clearFleet() {
+		bikes.deleteAll();
+		hubs.deleteAll();
+	}
 
 	@Dado("que o mínimo de bateria configurado é {int}%")
 	public void minimumBattery(int value) {
-		minimum = BigDecimal.valueOf(value);
+		assertThat(minimumBattery).isEqualByComparingTo(BigDecimal.valueOf(value));
 	}
 
 	@Dado("que existe um posto ativo chamado {string}")
 	public void activeHub(String name) {
-		activeHub = name;
+		activeHub = hubs.save(new Hub(name, BigDecimal.ZERO, BigDecimal.ZERO, 20, true));
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta disponível sem impedimento e com bateria de {int}%")
 	public void availableBike(String hub, int battery) {
-		addBike(hub, "DISPONIVEL", false, BigDecimal.valueOf(battery));
+		addBike(hub, BikeState.DISPONIVEL, false, BigDecimal.valueOf(battery));
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta disponível sem impedimento e com bateria desconhecida")
 	public void unknownBattery(String hub) {
-		addBike(hub, "DISPONIVEL", false, null);
+		addBike(hub, BikeState.DISPONIVEL, false, null);
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta no estado {string} sem impedimento e com bateria de {int}%")
 	public void bikeWithState(String hub, String state, int battery) {
-		addBike(hub, state, false, BigDecimal.valueOf(battery));
+		addBike(hub, BikeState.valueOf(state), false, BigDecimal.valueOf(battery));
+	}
+
+	@Dado("que existe uma bicicleta no estado {string} e sem posto")
+	public void bikeWithoutHubInState(String state) {
+		addBike(null, BikeState.valueOf(state), false, BigDecimal.valueOf(100));
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta disponível com impedimento por avaria e bateria de {int}%")
 	public void blockedBike(String hub, int battery) {
-		addBike(hub, "DISPONIVEL", true, BigDecimal.valueOf(battery));
+		addBike(hub, BikeState.DISPONIVEL, true, BigDecimal.valueOf(battery));
 	}
 
 	@Dado("que existe uma bicicleta disponível sem impedimento, com bateria de {int}% e sem posto")
 	public void bikeWithoutHub(int battery) {
-		addBike(null, "DISPONIVEL", false, BigDecimal.valueOf(battery));
+		addBike(null, BikeState.DISPONIVEL, false, BigDecimal.valueOf(battery));
 	}
 
 	@Dado("que existe um posto inativo chamado {string} com uma bicicleta disponível sem impedimento e bateria de {int}%")
-	public void inactiveHub(String hub, int battery) {
-		addBike(hub, "DISPONIVEL", false, BigDecimal.valueOf(battery));
-		selectedBike = bikes.get(bikes.size() - 1);
+	public void inactiveHub(String name, int battery) {
+		Hub inactive = hubs.save(new Hub(name, BigDecimal.ONE, BigDecimal.ONE, 10, false));
+		bikes.save(new Bike(nextId(), inactive, BikeState.DISPONIVEL, BigDecimal.valueOf(battery), false));
 	}
 
 	@Quando("consulto as bicicletas do posto {string}")
-	public void consultHub(String hub) {
-		assertThat(hub).isEqualTo(activeHub);
-		var source = new HubAvailabilityService.Source() {
-			public List<HubAvailabilityService.Hub> findHubs() {
-				return List.of(new HubAvailabilityService.Hub(1, hub, BigDecimal.ZERO, BigDecimal.ZERO, true));
-			}
-			public List<HubAvailabilityService.Bike> findBikes() {
-				var mapped = new ArrayList<HubAvailabilityService.Bike>();
-				for (int i = 0; i < bikes.size(); i++) {
-					Bike bike = bikes.get(i);
-					mapped.add(new HubAvailabilityService.Bike(i, hub.equals(bike.hub()) ? 1L : null,
-							bike.state(), bike.fault(), bike.battery()));
-				}
-				return mapped;
-			}
-		};
-		result = new HubAvailabilityService(source, minimum).findAvailability().get(0).bikes();
-	}
-
-	@Quando("avalio a elegibilidade dessa bicicleta")
-	public void evaluateSelectedBike() {
-		eligible = isEligible(selectedBike);
+	public void consultHub(String name) throws Exception {
+		mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+				{"name":"Estafeta","email":"bdd-availability@mober.test","password":"password-de-teste"}
+				""")).andExpect(status().isCreated());
+		String login = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content("""
+				{"email":"%s","password":"%s"}
+				""".formatted("bdd-availability@mober.test", UserSteps.PASSWORD)))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		String token = JsonPath.read(login, "$.token");
+		String json = mvc.perform(get("/api/hubs/availability")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		results = JsonPath.read(json, "$");
+		selectedHub = results.stream().filter(hub -> name.equals(hub.get("name"))).findFirst().orElseThrow();
 	}
 
 	@Então("o posto apresenta {int} bicicleta(s) elegível/elegíveis")
 	public void count(int expected) {
-		assertThat(result).hasSize(expected);
+		assertThat(selectedHub.get("availableCount")).isEqualTo(expected);
+		assertThat((List<?>) selectedHub.get("bikes")).hasSize(expected);
 	}
 
-	@Então("a bicicleta não é elegível")
-	public void notEligible() {
-		assertThat(eligible).isFalse();
+	@Então("o posto {string} não aparece na consulta")
+	public void hubIsAbsent(String name) {
+		assertThat(results).noneMatch(hub -> name.equals(hub.get("name")));
 	}
 
 	@Então("a lista de bicicletas elegíveis apresenta a bateria de {int}%")
 	public void batteryInResults(int battery) {
-		assertThat(result).extracting(HubAvailabilityService.AvailableBike::battery)
-				.containsExactly(BigDecimal.valueOf(battery));
+		List<?> found = (List<?>) selectedHub.get("bikes");
+		assertThat(found).hasSize(1);
+		Map<?, ?> bike = (Map<?, ?>) found.get(0);
+		assertThat(new BigDecimal(bike.get("battery").toString())).isEqualByComparingTo(BigDecimal.valueOf(battery));
 	}
 
-	private void addBike(String hub, String state, boolean fault, BigDecimal battery) {
-		bikes.add(new Bike(hub, hub != null && hub.equals(activeHub), state, fault, battery));
+	private void addBike(String name, BikeState state, boolean fault, BigDecimal battery) {
+		if (name != null) {
+			assertThat(activeHub.getNome()).isEqualTo(name);
+		}
+		bikes.save(new Bike(nextId(), name == null ? null : activeHub, state, battery, fault));
 	}
 
-	private boolean isEligible(Bike bike) {
-		return BikeEligibility.isEligible("DISPONIVEL".equals(bike.state()), bike.activeHub(),
-				bike.fault(), bike.battery(), minimum);
+	private String nextId() {
+		return "BDD-" + ++bikeNumber;
 	}
 }

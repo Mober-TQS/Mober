@@ -4,10 +4,16 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
-/** Calcula disponibilidade a partir de dados fornecidos pelo futuro adaptador de persistência. */
+/** Calcula disponibilidade a partir dos dados de postos e bicicletas. */
 public final class HubAvailabilityService {
 	public record Hub(long id, String name, BigDecimal latitude, BigDecimal longitude, boolean active) { }
 	public record Bike(long id, Long hubId, String operationalState, boolean faultBlocked, BigDecimal battery) { }
+	public record Snapshot(List<Hub> hubs, List<Bike> bikes) {
+		public Snapshot {
+			hubs = List.copyOf(hubs);
+			bikes = List.copyOf(bikes);
+		}
+	}
 	public record AvailableBike(long id, BigDecimal battery) { }
 	public record AvailableHub(long id, String name, BigDecimal latitude, BigDecimal longitude,
 			List<AvailableBike> bikes) {
@@ -23,6 +29,11 @@ public final class HubAvailabilityService {
 	public interface Source {
 		List<Hub> findHubs();
 		List<Bike> findBikes();
+
+		default Snapshot snapshot() {
+			List<Bike> bikes = findBikes();
+			return new Snapshot(findHubs(), bikes);
+		}
 	}
 
 	private final Source source;
@@ -36,9 +47,9 @@ public final class HubAvailabilityService {
 	}
 
 	public List<AvailableHub> findAvailability() {
-		List<Bike> bikes = source.findBikes();
-		return source.findHubs().stream().filter(Hub::active).map(hub -> {
-			List<AvailableBike> available = bikes.stream()
+		Snapshot snapshot = source.snapshot();
+		return snapshot.hubs().stream().filter(Hub::active).map(hub -> {
+			List<AvailableBike> available = snapshot.bikes().stream()
 					.filter(bike -> Objects.equals(bike.hubId(), hub.id()))
 					.filter(bike -> BikeEligibility.isEligible("DISPONIVEL".equals(bike.operationalState()),
 							hub.active(), bike.faultBlocked(), bike.battery(), minimumBattery))
