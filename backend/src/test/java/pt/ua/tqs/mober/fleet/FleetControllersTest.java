@@ -126,6 +126,28 @@ class FleetControllersTest {
 	}
 
 	@Test
+	void readingAHubShowsItsOccupancy() throws Exception {
+		when(service.getHub("hub-forum")).thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 2, 1));
+
+		mvc.perform(as(OPERATOR, get("/api/hubs/hub-forum"), null))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.occupied").value(2))
+				.andExpect(jsonPath("$.freeSlots").value(1));
+	}
+
+	@Test
+	void readingABicycleShowsItsStatusAndEligibility() throws Exception {
+		when(service.getBicycle("mober-bike-0001")).thenReturn(new BicycleView("mober-bike-0001", "hub-forum",
+				BicycleStatus.DISPONIVEL, new BigDecimal("80"), true));
+
+		mvc.perform(as(OPERATOR, get("/api/bicycles/mober-bike-0001"), null))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("DISPONIVEL"))
+				.andExpect(jsonPath("$.batteryPercent").value(80))
+				.andExpect(jsonPath("$.eligibleForBooking").value(true));
+	}
+
+	@Test
 	void anUnknownHubIsAnswered404() throws Exception {
 		when(service.getHub("hub-x")).thenThrow(new FleetException.NotFound("Hub não encontrado"));
 

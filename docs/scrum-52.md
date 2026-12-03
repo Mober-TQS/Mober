@@ -79,8 +79,7 @@ Cada camada é testada no contexto mais estreito que a consegue verificar (guiã
 | Persistência (`@DataJpaTest`) | `BicycleRepositoryTest` | H2 (rápida) | Ocupação de um hub (a reservada conta; fora de hub não) e filtros da listagem |
 | Persistência no motor de produção | `HubRepositoryIT` | PostgreSQL | Restrições unique: identificador e nome de hub (sem distinguir maiúsculas), identificador de bicicleta |
 | Concorrência | `FleetConcurrencyIT` | PostgreSQL | Duas corridas com significado de negócio, repetidas 10 vezes: registo e reativação para a última vaga; retirada e desativação simultâneas da mesma bicicleta |
-| Aceitação (BDD, Cucumber) | `gestao_de_frota.feature`, `FleetSteps`, `FleetScenarioContext` | PostgreSQL | 47 cenários `@REQ_SCRUM-52` com tags `@BR-INV-xx`: a história de ponta a ponta, pela API real. Os `@Quando` fazem os pedidos; os `@Então` só verificam a última resposta |
 
-O PostgreSQL só é usado onde o comportamento depende do motor de produção: restrições unique, bloqueio de linhas (um H2 não o reproduz) e os testes de ponta a ponta. Vem do `TestDatabaseConfig` (Testcontainers: só é preciso Docker, que o runner do GitHub Actions tem); não há URL, utilizador ou password de base de dados nos testes. Confirmou-se que cada um falha quando o bloqueio correspondente é removido.
+O PostgreSQL só é usado onde o comportamento depende do motor de produção: restrições unique e bloqueio de linhas (um H2 não o reproduz). Vem do `TestDatabaseConfig` (Testcontainers: só é preciso Docker, que o runner do GitHub Actions tem); não há URL, utilizador ou password de base de dados nos testes. Confirmou-se que cada teste de concorrência falha quando o bloqueio correspondente é removido.
 
-Os cenários novos ainda não têm as tags `@TEST_SCRUM-xx` do Xray: seguir [xray_workflow.md](sqa/xray_workflow.md) (`./backend/xray-import.sh`, que pede as credenciais) e acrescentá-las.
+Não há testes Cucumber: o BDD fica reservado aos testes *end-to-end*, que só fazem sentido quando existir frontend. Os critérios de aceitação (BR-INV-01 a BR-INV-10) estão cobertos pelas camadas acima, identificados pelas regras nos nomes e comentários dos testes.

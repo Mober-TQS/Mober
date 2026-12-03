@@ -112,6 +112,15 @@ class FleetServiceTest {
 	}
 
 	@Test
+	void listsEveryHubWithItsOccupancy() {
+		when(hubs.findAll()).thenReturn(List.of(hub));
+		when(bicycles.countByCurrentHub(hub)).thenReturn(1L);
+
+		assertThat(service.listHubs()).singleElement()
+				.satisfies(view -> assertThat(view.freeSlots()).isEqualTo(2));
+	}
+
+	@Test
 	void unknownHubIsNotFound() {
 		assertFails(() -> service.getHub("hub-x"), FleetException.NotFound.class);
 	}
@@ -162,6 +171,15 @@ class FleetServiceTest {
 
 		assertFails(() -> service.registerBicycle(FLEET_ID, "hub-forum"), FleetException.Duplicate.class);
 		verify(bicycles, never()).saveAndFlush(any());
+	}
+
+	/** Dois registos do mesmo identificador ao mesmo tempo: a restrição unique da base decide. */
+	@Test
+	void aFleetIdConstraintViolationIsReportedAsADuplicate() {
+		when(hubs.findByIdentifierForUpdate("hub-forum")).thenReturn(Optional.of(hub));
+		when(bicycles.saveAndFlush(any(Bicycle.class))).thenThrow(new DataIntegrityViolationException("fleet_id"));
+
+		assertFails(() -> service.registerBicycle(FLEET_ID, "hub-forum"), FleetException.Duplicate.class);
 	}
 
 	// ---- estados que o administrador não pode pedir (BR-INV-10) ----

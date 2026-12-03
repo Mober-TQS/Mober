@@ -28,10 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/**
- * Verificações técnicas de segurança que não são critérios de aceitação.
- * O comportamento visível para o utilizador está nos cenários de {@code resources/features}.
- */
+/** Verificações técnicas de segurança: hash das passwords, limite do BCrypt e tokens inválidos. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestDatabaseConfig.class)
