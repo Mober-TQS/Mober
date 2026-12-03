@@ -68,13 +68,19 @@ Os campos e as rotas seguem a convenção da API já existente (`/api/users`, ca
 
 ## Testes
 
-| Tipo | Ficheiros | O que cobre |
-| :--- | :--- | :--- |
-| Unitários (JUnit 5, sem base de dados) | `BicycleStatusTest`, `BicycleTest`, `FleetPropertiesTest`, `FleetExceptionHandlerTest` | As 12 transições do diagrama, escritas à mão como oráculo independente, contra as 36 combinações do código; elegibilidade (bateria desconhecida, 74,99 %, 75 %, hub inativo, avaria); mínimo configurável; códigos HTTP de cada regra |
-| Unitários (Mockito) | `FleetServiceTest` | BR-INV-01 a BR-INV-07 e BR-INV-10, incluindo capacidade 2/3 aceite e 3/3 recusada e a distinção entre transição inválida e transição de outro fluxo |
-| BDD (Cucumber, PostgreSQL via Testcontainers) | `gestao_de_frota.feature`, `FleetSteps`, `FleetScenarioContext` | 47 cenários `@REQ_SCRUM-52` com tags `@BR-INV-xx`: API real, segurança e valores-limite. Os `@Quando` fazem os pedidos; os `@Então` só verificam a última resposta |
-| Integração (Failsafe, PostgreSQL) | `FleetConcurrencyIT`, `HubRepositoryIT` | Duas corridas com significado de negócio, repetidas 10 vezes: registo e reativação para a última vaga; retirada e desativação simultâneas da mesma bicicleta. Restrições unique de identificador e nome de hub |
+Cada camada é testada no contexto mais estreito que a consegue verificar (guião do Lab03). `mvn test` só corre `*Test` e não precisa de Docker; os `*IT` precisam (Testcontainers) e correm no `mvn verify`.
 
-Os testes que precisam de base de dados usam o PostgreSQL descartável que o `TestDatabaseConfig` já define (Testcontainers: só é preciso Docker, que o runner do GitHub Actions tem); os que testam regras puras não usam nenhuma. Os testes de concorrência usam PostgreSQL real porque um H2 não reproduz o bloqueio de linhas. Confirmou-se que cada um falha quando o bloqueio correspondente é removido.
+| Tipo | Ficheiros | Base de dados | O que cobre |
+| :--- | :--- | :--- | :--- |
+| Unitários (JUnit 5, sem Spring) | `BicycleStatusTest`, `BicycleTest` | — | As 12 transições do diagrama, escritas à mão como oráculo independente, contra as 36 combinações do código; elegibilidade (bateria desconhecida, 74,99 %, 75 %, hub inativo, avaria) |
+| Unitários (Mockito) | `FleetServiceTest` | — (repositórios mock) | BR-INV-01 a BR-INV-07 e BR-INV-10: capacidade 2/3 aceite e 3/3 recusada, transição inválida vs. transição de outro fluxo, mínimo de bateria configurado |
+| Configuração | `FleetPropertiesTest` | — | Mínimo de bateria: 75 por omissão, alterável, recusado fora de 0–100 |
+| Camada web (`@WebMvcTest`) | `FleetControllersTest` | — (serviço mock) | Contrato HTTP: validação e valores-limite (400 sem chegar ao serviço), `Location`, tradução de cada regra para 400/404/409 com `detail`, permissões por role com a configuração de segurança real |
+| Persistência (`@DataJpaTest`) | `BicycleRepositoryTest` | H2 (rápida) | Ocupação de um hub (a reservada conta; fora de hub não) e filtros da listagem |
+| Persistência no motor de produção | `HubRepositoryIT` | PostgreSQL | Restrições unique: identificador e nome de hub (sem distinguir maiúsculas), identificador de bicicleta |
+| Concorrência | `FleetConcurrencyIT` | PostgreSQL | Duas corridas com significado de negócio, repetidas 10 vezes: registo e reativação para a última vaga; retirada e desativação simultâneas da mesma bicicleta |
+| Aceitação (BDD, Cucumber) | `gestao_de_frota.feature`, `FleetSteps`, `FleetScenarioContext` | PostgreSQL | 47 cenários `@REQ_SCRUM-52` com tags `@BR-INV-xx`: a história de ponta a ponta, pela API real. Os `@Quando` fazem os pedidos; os `@Então` só verificam a última resposta |
+
+O PostgreSQL só é usado onde o comportamento depende do motor de produção: restrições unique, bloqueio de linhas (um H2 não o reproduz) e os testes de ponta a ponta. Vem do `TestDatabaseConfig` (Testcontainers: só é preciso Docker, que o runner do GitHub Actions tem); não há URL, utilizador ou password de base de dados nos testes. Confirmou-se que cada um falha quando o bloqueio correspondente é removido.
 
 Os cenários novos ainda não têm as tags `@TEST_SCRUM-xx` do Xray: seguir [xray_workflow.md](sqa/xray_workflow.md) (`./backend/xray-import.sh`, que pede as credenciais) e acrescentá-las.

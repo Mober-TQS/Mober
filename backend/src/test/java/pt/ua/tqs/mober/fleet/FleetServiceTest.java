@@ -11,6 +11,8 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -231,13 +233,13 @@ class FleetServiceTest {
 		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
 	}
 
-	@Test
-	void activatingRequiresADestinationHub() {
+	@ParameterizedTest(name = "hub de destino [{0}]")
+	@NullAndEmptySource
+	@ValueSource(strings = " ")
+	void activatingRequiresADestinationHub(String destination) {
 		bicycleIn(BicycleStatus.MANUTENCAO);
 
-		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, null),
-				FleetException.InvalidRequest.class);
-		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, " "),
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, destination),
 				FleetException.InvalidRequest.class);
 	}
 
@@ -327,19 +329,37 @@ class FleetServiceTest {
 
 	// ---- consulta ----
 
+	/** Cada combinação de filtros usa a sua consulta; a filtragem em si está em {@code BicycleRepositoryTest}. */
 	@Test
-	void listsBicyclesFilteredByStatusAndHub() {
-		Bicycle bicycle = new Bicycle(FLEET_ID, hub);
+	void listingByStatusAndHubUsesTheCombinedQuery() {
 		when(bicycles.findByStatusAndCurrentHubIdentifier(BicycleStatus.DISPONIVEL, "hub-forum"))
-				.thenReturn(List.of(bicycle));
-		when(bicycles.findByStatus(BicycleStatus.RETIRADA)).thenReturn(List.of());
-		when(bicycles.findByCurrentHubIdentifier("hub-forum")).thenReturn(List.of(bicycle));
-		when(bicycles.findAll()).thenReturn(List.of(bicycle));
+				.thenReturn(List.of(new Bicycle(FLEET_ID, hub)));
 
-		assertThat(service.listBicycles(BicycleStatus.DISPONIVEL, "hub-forum")).hasSize(1);
-		assertThat(service.listBicycles(BicycleStatus.RETIRADA, null)).isEmpty();
-		assertThat(service.listBicycles(null, "hub-forum")).hasSize(1);
-		assertThat(service.listBicycles(null, null)).hasSize(1);
+		assertThat(service.listBicycles(BicycleStatus.DISPONIVEL, "hub-forum")).extracting(BicycleView::fleetId)
+				.containsExactly(FLEET_ID);
+	}
+
+	@Test
+	void listingByStatusOnlyUsesTheStatusQuery() {
+		when(bicycles.findByStatus(BicycleStatus.DISPONIVEL)).thenReturn(List.of(new Bicycle(FLEET_ID, hub)));
+
+		assertThat(service.listBicycles(BicycleStatus.DISPONIVEL, null)).extracting(BicycleView::fleetId)
+				.containsExactly(FLEET_ID);
+	}
+
+	@Test
+	void listingByHubOnlyUsesTheHubQuery() {
+		when(bicycles.findByCurrentHubIdentifier("hub-forum")).thenReturn(List.of(new Bicycle(FLEET_ID, hub)));
+
+		assertThat(service.listBicycles(null, "hub-forum")).extracting(BicycleView::fleetId)
+				.containsExactly(FLEET_ID);
+	}
+
+	@Test
+	void listingWithoutFiltersReturnsTheWholeFleet() {
+		when(bicycles.findAll()).thenReturn(List.of(new Bicycle(FLEET_ID, hub)));
+
+		assertThat(service.listBicycles(null, null)).extracting(BicycleView::fleetId).containsExactly(FLEET_ID);
 	}
 
 	@ParameterizedTest(name = "bateria {0} % com mínimo configurado de 80 % elegível: {1}")
