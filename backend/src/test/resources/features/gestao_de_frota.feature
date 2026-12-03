@@ -25,7 +25,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
   Esquema do Cenário: Um hub com dados inválidos é recusado
     Quando o administrador cria o hub "<identificador>" com o nome "<nome>", latitude "<latitude>", longitude "<longitude>" e capacidade <capacidade>
     Então a frota responde com o código 400
-    E nenhum hub é criado
+    Quando o administrador lista os hubs
+    Então a lista de hubs está vazia
 
     Exemplos:
       | identificador | nome  | latitude | longitude | capacidade |
@@ -57,7 +58,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     Então a frota responde com o código 201
     E a bicicleta "mober-bike-0001" está "DISPONIVEL" no hub "hub-forum"
     E a bateria da bicicleta "mober-bike-0001" é desconhecida e não é elegível para reserva
-    E o hub "hub-forum" tem 2 vagas livres
+    Quando o administrador consulta o hub "hub-forum"
+    Então o hub "hub-forum" tem 2 vagas livres
 
   @BR-INV-03
   Cenário: Registar uma bicicleta num hub que não existe
@@ -71,7 +73,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     E que existe a bicicleta "mober-bike-0002" no hub "hub-forum"
     Quando o administrador regista a bicicleta "mober-bike-0003" no hub "hub-forum"
     Então a frota responde com o código 201
-    E o hub "hub-forum" tem 0 vagas livres
+    Quando o administrador consulta o hub "hub-forum"
+    Então o hub "hub-forum" tem 0 vagas livres
 
   @BR-INV-04
   Cenário: Um hub cheio recusa mais bicicletas
@@ -79,7 +82,9 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     E que existe a bicicleta "mober-bike-0001" no hub "hub-forum"
     Quando o administrador regista a bicicleta "mober-bike-0002" no hub "hub-forum"
     Então a frota responde com o código 409
-    E o hub "hub-forum" tem 0 vagas livres
+    E a resposta da frota explica que "O hub não tem vagas livres"
+    Quando o administrador consulta o hub "hub-forum"
+    Então o hub "hub-forum" tem 0 vagas livres
 
   @BR-INV-02
   Cenário: Uma bicicleta com o identificador de outra é recusada
@@ -108,7 +113,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     Quando o administrador pede o estado "MANUTENCAO" para a bicicleta "mober-bike-0001"
     Então a frota responde com o código 200
     E a bicicleta "mober-bike-0001" está "MANUTENCAO" fora de qualquer hub
-    E o hub "hub-forum" tem 3 vagas livres
+    Quando o administrador consulta o hub "hub-forum"
+    Então o hub "hub-forum" tem 3 vagas livres
 
   @BR-INV-06
   Cenário: Ativar uma bicicleta coloca-a num hub com vaga
@@ -118,7 +124,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     Quando o administrador pede o estado "DISPONIVEL" para a bicicleta "mober-bike-0001" no hub "hub-forum"
     Então a frota responde com o código 200
     E a bicicleta "mober-bike-0001" está "DISPONIVEL" no hub "hub-forum"
-    E o hub "hub-forum" tem 2 vagas livres
+    Quando o administrador consulta o hub "hub-forum"
+    Então o hub "hub-forum" tem 2 vagas livres
 
   @BR-INV-06
   Cenário: Ativar uma bicicleta exige indicar o hub
@@ -127,7 +134,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     E que o administrador já pôs a bicicleta "mober-bike-0001" no estado "MANUTENCAO"
     Quando o administrador pede o estado "DISPONIVEL" para a bicicleta "mober-bike-0001"
     Então a frota responde com o código 400
-    E a bicicleta "mober-bike-0001" está "MANUTENCAO" fora de qualquer hub
+    Quando o administrador consulta a bicicleta "mober-bike-0001"
+    Então a bicicleta "mober-bike-0001" está "MANUTENCAO" fora de qualquer hub
 
   @BR-INV-04 @BR-INV-06
   Cenário: Ativar uma bicicleta num hub cheio é recusado
@@ -138,7 +146,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     E que o administrador já pôs a bicicleta "mober-bike-0001" no estado "MANUTENCAO"
     Quando o administrador pede o estado "DISPONIVEL" para a bicicleta "mober-bike-0001" no hub "hub-cheio"
     Então a frota responde com o código 409
-    E a bicicleta "mober-bike-0001" está "MANUTENCAO" fora de qualquer hub
+    Quando o administrador consulta a bicicleta "mober-bike-0001"
+    Então a bicicleta "mober-bike-0001" está "MANUTENCAO" fora de qualquer hub
 
   @BR-INV-07
   Esquema do Cenário: Retirar uma bicicleta liberta a vaga e é definitivo
@@ -148,7 +157,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     Quando o administrador pede o estado "RETIRADA" para a bicicleta "mober-bike-0001"
     Então a frota responde com o código 200
     E a bicicleta "mober-bike-0001" está "RETIRADA" fora de qualquer hub
-    E o hub "hub-forum" tem 3 vagas livres
+    Quando o administrador consulta o hub "hub-forum"
+    Então o hub "hub-forum" tem 3 vagas livres
 
     Exemplos:
       | estado anterior |
@@ -162,7 +172,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     E que o administrador já pôs a bicicleta "mober-bike-0001" no estado "RETIRADA"
     Quando o administrador pede o estado "<pedido>" para a bicicleta "mober-bike-0001" no hub "hub-forum"
     Então a frota responde com o código 409
-    E a bicicleta "mober-bike-0001" está "RETIRADA" fora de qualquer hub
+    Quando o administrador consulta a bicicleta "mober-bike-0001"
+    Então a bicicleta "mober-bike-0001" está "RETIRADA" fora de qualquer hub
 
     Exemplos:
       | pedido     |
@@ -170,23 +181,27 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
       | MANUTENCAO |
       | RETIRADA   |
 
-  @BR-INV-07
+  # Desativar uma bicicleta em uso ou com suspeita de avaria é a recolha pelo operador (Épico 7),
+  # que fecha o período de uso; o pedido administrativo não o faz.
+  @BR-INV-05 @BR-INV-07
   Esquema do Cenário: Uma bicicleta reservada, em uso ou com suspeita de avaria não é retirada nem desativada
     Dado que existe o hub "hub-forum" com a capacidade 3
     E que existe a bicicleta "mober-bike-0001" no hub "hub-forum"
     E que a bicicleta "mober-bike-0001" está no estado "<estado>"
     Quando o administrador pede o estado "<pedido>" para a bicicleta "mober-bike-0001"
     Então a frota responde com o código 409
-    E a bicicleta "mober-bike-0001" continua "<estado>"
+    E a resposta da frota explica que "<motivo>"
+    Quando o administrador consulta a bicicleta "mober-bike-0001"
+    Então a bicicleta "mober-bike-0001" tem o estado "<estado>"
 
     Exemplos:
-      | estado          | pedido     |
-      | RESERVADA       | RETIRADA   |
-      | RESERVADA       | MANUTENCAO |
-      | EM_USO          | RETIRADA   |
-      | EM_USO          | MANUTENCAO |
-      | SUSPEITA_AVARIA | RETIRADA   |
-      | SUSPEITA_AVARIA | MANUTENCAO |
+      | estado          | pedido     | motivo                             |
+      | RESERVADA       | RETIRADA   | Transição não permitida            |
+      | RESERVADA       | MANUTENCAO | Transição não permitida            |
+      | EM_USO          | RETIRADA   | Transição não permitida            |
+      | EM_USO          | MANUTENCAO | recolha confirmada pelo operador   |
+      | SUSPEITA_AVARIA | RETIRADA   | Transição não permitida            |
+      | SUSPEITA_AVARIA | MANUTENCAO | recolha confirmada pelo operador   |
 
   @BR-INV-10
   Esquema do Cenário: O administrador não pode pedir estados dos fluxos de reserva, viagem e avaria
@@ -194,7 +209,8 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     E que existe a bicicleta "mober-bike-0001" no hub "hub-forum"
     Quando o administrador pede o estado "<pedido>" para a bicicleta "mober-bike-0001"
     Então a frota responde com o código 400
-    E a bicicleta "mober-bike-0001" está "DISPONIVEL" no hub "hub-forum"
+    Quando o administrador consulta a bicicleta "mober-bike-0001"
+    Então a bicicleta "mober-bike-0001" está "DISPONIVEL" no hub "hub-forum"
 
     Exemplos:
       | pedido          |
@@ -214,13 +230,12 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
     E a lista contém apenas a bicicleta "mober-bike-0002"
 
   @BR-INV-09
-  Esquema do Cenário: Quem não é administrador não regista nem altera a frota
-    Dado que existe o hub "hub-forum" com a capacidade 3
-    E que existe a bicicleta "mober-bike-0001" no hub "hub-forum"
-    E que existe o utilizador "<email>" com o role "<role>" e sessão iniciada
-    Quando "<email>" tenta criar um hub, registar uma bicicleta e retirar uma bicicleta
-    Então todos os pedidos da frota respondem com o código 403
-    E nenhum hub nem bicicleta é criado ou alterado
+  Esquema do Cenário: Quem não é administrador não cria hubs
+    Dado que existe o utilizador "<email>" com o role "<role>" e sessão iniciada
+    Quando "<email>" tenta criar o hub "hub-novo"
+    Então a frota responde com o código 403
+    Quando o administrador lista os hubs
+    Então a lista de hubs está vazia
 
     Exemplos:
       | email             | role     |
@@ -228,12 +243,49 @@ Funcionalidade: Criação de hubs e bicicletas no sistema (US-ADM-01)
       | carlos@mober.test | OPERATOR |
 
   @BR-INV-09
-  Cenário: O operador consulta a frota mas o estafeta não
+  Esquema do Cenário: Quem não é administrador não regista bicicletas
     Dado que existe o hub "hub-forum" com a capacidade 3
-    E que existe o utilizador "carlos@mober.test" com o role "OPERATOR" e sessão iniciada
-    E que existe o utilizador "andre@mober.test" com o role "COURIER" e sessão iniciada
-    Então "carlos@mober.test" consegue consultar os hubs e as bicicletas
-    E "andre@mober.test" não consegue consultar os hubs nem as bicicletas
+    E que existe o utilizador "<email>" com o role "<role>" e sessão iniciada
+    Quando "<email>" tenta registar a bicicleta "mober-bike-0099" no hub "hub-forum"
+    Então a frota responde com o código 403
+    Quando o administrador consulta o hub "hub-forum"
+    Então o hub "hub-forum" tem 3 vagas livres
+
+    Exemplos:
+      | email             | role     |
+      | andre@mober.test  | COURIER  |
+      | carlos@mober.test | OPERATOR |
+
+  @BR-INV-09
+  Esquema do Cenário: Quem não é administrador não altera o estado de uma bicicleta
+    Dado que existe o hub "hub-forum" com a capacidade 3
+    E que existe a bicicleta "mober-bike-0001" no hub "hub-forum"
+    E que existe o utilizador "<email>" com o role "<role>" e sessão iniciada
+    Quando "<email>" tenta pedir o estado "<pedido>" para a bicicleta "mober-bike-0001"
+    Então a frota responde com o código 403
+    Quando o administrador consulta a bicicleta "mober-bike-0001"
+    Então a bicicleta "mober-bike-0001" está "DISPONIVEL" no hub "hub-forum"
+
+    Exemplos:
+      | email             | role     | pedido     |
+      | andre@mober.test  | COURIER  | RETIRADA   |
+      | andre@mober.test  | COURIER  | MANUTENCAO |
+      | carlos@mober.test | OPERATOR | RETIRADA   |
+      | carlos@mober.test | OPERATOR | MANUTENCAO |
+
+  @BR-INV-09
+  Esquema do Cenário: O operador consulta a frota mas o estafeta não
+    Dado que existe o hub "hub-forum" com a capacidade 3
+    E que existe o utilizador "<email>" com o role "<role>" e sessão iniciada
+    Quando "<email>" consulta os hubs
+    Então a frota responde com o código <código>
+    Quando "<email>" consulta as bicicletas
+    Então a frota responde com o código <código>
+
+    Exemplos:
+      | email             | role     | código |
+      | carlos@mober.test | OPERATOR | 200    |
+      | andre@mober.test  | COURIER  | 403    |
 
   @BR-INV-09
   Cenário: Sem sessão iniciada a frota não é acessível
