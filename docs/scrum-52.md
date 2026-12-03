@@ -83,4 +83,4 @@ Cada camada é testada no contexto mais estreito que a consegue verificar (guiã
 
 O PostgreSQL só é usado onde o comportamento depende do motor de produção: restrições unique, bloqueio de linhas (um H2 não o reproduz) e os testes de ponta a ponta. Vem do `TestDatabaseConfig` (Testcontainers: só é preciso Docker, que o runner do GitHub Actions tem); não há URL, utilizador ou password de base de dados nos testes. Confirmou-se que cada um falha quando o bloqueio correspondente é removido.
 
-Os cenários novos ainda não têm as tags `@TEST_SCRUM-xx` do Xray: seguir [xray_workflow.md](sqa/xray_workflow.md) (`./backend/xray-import.sh`, que pede as credenciais) e acrescentá-las.
+Os 25 cenários da frota têm as tags `@TEST_SCRUM-80` a `@TEST_SCRUM-104` do Xray (importados com `./backend/xray-import.sh`, ver [xray_workflow.md](sqa/xray_workflow.md)).
