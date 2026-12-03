@@ -1,0 +1,95 @@
+%% Regras de dominio em domain-model.md.
+%% O diagrama e conceptual, nao constitui um esquema relacional nem uma implementacao.
+classDiagram
+    direction LR
+
+    class Utilizador {
+        id
+        nome
+        email
+        papel
+        estadoConta
+    }
+    class Hub {
+        id
+        nome
+        localizacao
+        capacidade
+    }
+    class Bicicleta {
+        id
+        estadoOperacional
+        nivelBateria
+        quilometrosAcumulados
+        quilometrosUltimaRevisao
+        estadoBloqueioAtual
+    }
+    class Reserva {
+        instanteCriacao
+        prazoLevantamento
+        estado
+        finalidade
+    }
+    class Utilizacao {
+        inicio
+        fim
+        estado
+    }
+    class PeriodoDeUso {
+        inicio
+        fim
+        distancia
+    }
+    class LeituraTelemetria {
+        instante
+        bateria
+        posicao
+        estadoBloqueio
+    }
+    class ReporteAvaria {
+        tipo
+        instante
+        descricao
+        imagemOpcional
+    }
+    class TicketManutencao {
+        tipo
+        quilometrosAbertura
+        instante
+        estado
+        prazoSLA
+        descricao
+    }
+    class Pagamento {
+        tipo
+        valor
+        estado
+    }
+
+    Hub "0..1" -- "0..*" Bicicleta : acolhe atualmente
+    Utilizador "1" -- "0..*" Reserva : efetua
+    Bicicleta "1" -- "0..*" Reserva : e reservada em
+    Hub "1" -- "0..*" Reserva : local de levantamento
+    Utilizador "1" -- "0..*" Utilizacao : realiza
+    Utilizacao "0..1" -- "0..*" Reserva : associada a
+    Utilizacao "1" -- "1..*" PeriodoDeUso : compreende
+    Bicicleta "1" -- "0..*" PeriodoDeUso : e usada em
+    Reserva "0..1" -- "0..1" PeriodoDeUso : origina
+    Hub "1" -- "0..*" PeriodoDeUso : levantamento
+    Hub "0..1" -- "0..*" PeriodoDeUso : devolucao
+    Bicicleta "1" -- "0..*" LeituraTelemetria : produz
+    Bicicleta "1" -- "0..*" ReporteAvaria : e objeto de
+    Utilizador "1" -- "0..*" ReporteAvaria : submete
+    Bicicleta "1" -- "0..*" TicketManutencao : necessita de
+    ReporteAvaria "0..1" -- "1" TicketManutencao : cria automaticamente
+    PeriodoDeUso "0..1" -- "0..*" TicketManutencao : associado a ocorrencia
+    Utilizador "0..1" -- "0..*" TicketManutencao : assume
+    Utilizador "1" -- "0..*" Pagamento : efetua
+    Reserva "0..1" -- "0..*" Pagamento : associado a
+    Utilizacao "0..1" -- "0..*" Pagamento : associado a
+
+    note for Utilizador "Um papel por conta: ESTAFETA, OPERADOR ou ADMIN. Estados: ATIVA ou SUSPENSA."
+    note for Reserva "INICIAL ou TROCA; prazo de 30 minutos. Estados: ATIVA, LEVANTADA, CANCELADA ou EXPIRADA."
+    note for Bicicleta "DISPONIVEL, RESERVADA, EM_USO, SUSPEITA_AVARIA, MANUTENCAO ou RETIRADA. Elegibilidade depende tambem de bateria e avarias."
+    note for PeriodoDeUso "Na recolha excecional, pode terminar sem hub de devolucao; a ocorrencia e registada no ticket."
+    note for TicketManutencao "Tipos: AVARIA, ACIDENTE, REVISAO_PREVENTIVA ou RECOLHA_NAO_DEVOLVIDA. Pode existir sem reporte."
