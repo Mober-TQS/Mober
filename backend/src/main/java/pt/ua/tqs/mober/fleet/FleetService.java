@@ -6,12 +6,13 @@ import java.util.Map;
 import java.util.Set;
 
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
-/** Inventário da frota (US-ADM-01): registo de hubs e bicicletas e mudanças administrativas de estado. */
+/**
+ * Inventário da frota (US-ADM-01): registo de hubs e bicicletas e mudanças administrativas de estado.
+ * As regras violadas são {@link FleetException}; este serviço não conhece HTTP.
+ */
 @Service
 class FleetService {
 
@@ -45,17 +46,17 @@ class FleetService {
 	@Transactional
 	HubView createHub(String identifier, String name, BigDecimal latitude, BigDecimal longitude, int capacity) {
 		if (hubs.existsByIdentifier(identifier)) {
-			throw conflict("Já existe um hub com este identificador");
+			throw new FleetException.Duplicate("Já existe um hub com este identificador");
 		}
 		if (hubs.existsByNameKey(Hub.nameKey(name))) {
-			throw conflict("Já existe um hub com este nome");
+			throw new FleetException.Duplicate("Já existe um hub com este nome");
 		}
 		Hub hub = new Hub(identifier, name.strip(), latitude, longitude, capacity);
 		try {
 			hubs.saveAndFlush(hub);
 		} catch (DataIntegrityViolationException e) {
 			// As restrições unique também protegem contra registos simultâneos
-			throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um hub com este identificador ou nome", e);
+			throw new FleetException.Duplicate("Já existe um hub com este identificador ou nome", e);
 		}
 		return view(hub);
 	}
@@ -67,7 +68,7 @@ class FleetService {
 
 	@Transactional(readOnly = true)
 	HubView getHub(String identifier) {
-		return view(hubs.findByIdentifier(identifier).orElseThrow(() -> notFound("Hub não encontrado")));
+		return view(hubs.findByIdentifier(identifier).orElseThrow(() -> new FleetException.NotFound("Hub não encontrado")));
 	}
 
 	@Transactional
@@ -75,14 +76,14 @@ class FleetService {
 		// O hub fica bloqueado até ao fim da transação: contar a ocupação e inserir é atómico
 		Hub hub = lockHub(hubIdentifier);
 		if (bicycles.existsByFleetId(fleetId)) {
-			throw conflict("Já existe uma bicicleta com este identificador");
+			throw new FleetException.Duplicate("Já existe uma bicicleta com este identificador");
 		}
 		requireFreeSlot(hub);
 		Bicycle bicycle = new Bicycle(fleetId, hub);
 		try {
 			bicycles.saveAndFlush(bicycle);
 		} catch (DataIntegrityViolationException e) {
-			throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe uma bicicleta com este identificador", e);
+			throw new FleetException.Duplicate("Já existe uma bicicleta com este identificador", e);
 		}
 		return view(bicycle);
 	}
@@ -114,13 +115,17 @@ class FleetService {
 	@Transactional
 	BicycleView changeStatus(String fleetId, BicycleStatus target, String hubIdentifier) {
 		if (!ADMIN_SOURCES.containsKey(target)) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-					"O administrador só pode pedir MANUTENCAO, DISPONIVEL ou RETIRADA");
+			throw new FleetException.InvalidRequest("O administrador só pode pedir MANUTENCAO, DISPONIVEL ou RETIRADA");
 		}
 		Bicycle bicycle = find(fleetId);
 		BicycleStatus current = bicycle.getStatus();
-		if (!current.canTransitionTo(target) || !ADMIN_SOURCES.get(target).contains(current)) {
-			throw conflict("Transição não permitida: %s -> %s".formatted(current, target));
+		if (!current.canTransitionTo(target)) {
+			throw new FleetException.InvalidTransition("Transição não permitida: %s -> %s".formatted(current, target));
+		}
+		if (!ADMIN_SOURCES.get(target).contains(current)) {
+			throw new FleetException.TransitionOfAnotherFlow(
+					"A transição %s -> %s existe, mas é feita por %s e não pelo pedido administrativo"
+							.formatted(current, target, flowOf(current, target)));
 		}
 		if (target == BicycleStatus.DISPONIVEL) {
 			activate(bicycle, hubIdentifier);
@@ -133,10 +138,10 @@ class FleetService {
 
 	private void activate(Bicycle bicycle, String hubIdentifier) {
 		if (hubIdentifier == null || hubIdentifier.isBlank()) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "É obrigatório indicar o hub de destino");
+			throw new FleetException.InvalidRequest("É obrigatório indicar o hub de destino");
 		}
 		if (bicycle.isFaultBlocked()) {
-			throw conflict("A bicicleta tem um impedimento por avaria por resolver");
+			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
 		}
 		Hub hub = lockHub(hubIdentifier);
 		requireFreeSlot(hub);
@@ -144,21 +149,21 @@ class FleetService {
 	}
 
 	private Hub lockHub(String identifier) {
-		Hub hub = hubs.findByIdentifierForUpdate(identifier).orElseThrow(() -> notFound("Hub não encontrado"));
+		Hub hub = hubs.findByIdentifierForUpdate(identifier).orElseThrow(() -> new FleetException.NotFound("Hub não encontrado"));
 		if (!hub.isActive()) {
-			throw conflict("O hub está inativo");
+			throw new FleetException.HubInactive("O hub está inativo");
 		}
 		return hub;
 	}
 
 	private void requireFreeSlot(Hub hub) {
 		if (bicycles.countByCurrentHub(hub) >= hub.getCapacity()) {
-			throw conflict("O hub não tem vagas livres");
+			throw new FleetException.HubFull("O hub não tem vagas livres");
 		}
 	}
 
 	private Bicycle find(String fleetId) {
-		return bicycles.findByFleetId(fleetId).orElseThrow(() -> notFound("Bicicleta não encontrada"));
+		return bicycles.findByFleetId(fleetId).orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
 	}
 
 	private HubView view(Hub hub) {
@@ -173,11 +178,18 @@ class FleetService {
 				bicycle.getBatteryPercent(), bicycle.isEligibleForBooking(properties.minBatteryPercent()));
 	}
 
-	private static ResponseStatusException conflict(String reason) {
-		return new ResponseStatusException(HttpStatus.CONFLICT, reason);
-	}
-
-	private static ResponseStatusException notFound(String reason) {
-		return new ResponseStatusException(HttpStatus.NOT_FOUND, reason);
+	/**
+	 * O fluxo que faz uma transição do diagrama que o administrador não pode pedir
+	 * (docs/base_de_dados/estados-bicicleta). Por exemplo, {@code SUSPEITA_AVARIA -> MANUTENCAO} é a recolha
+	 * pelo operador, que fecha o período de uso aberto e fica registada num ticket.
+	 */
+	private static String flowOf(BicycleStatus current, BicycleStatus target) {
+		return switch (current) {
+			case RESERVADA -> "o cancelamento ou a expiração da reserva";
+			case EM_USO -> target == BicycleStatus.DISPONIVEL ? "a devolução no hub"
+					: "a recolha confirmada pelo operador";
+			case SUSPEITA_AVARIA -> "a recolha confirmada pelo operador";
+			default -> "outro fluxo";
+		};
 	}
 }

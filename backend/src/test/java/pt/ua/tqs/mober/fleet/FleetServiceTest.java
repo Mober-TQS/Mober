@@ -11,10 +11,10 @@ import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import pt.ua.tqs.mober.fleet.FleetService.BicycleView;
 import pt.ua.tqs.mober.fleet.FleetService.HubView;
@@ -22,17 +22,17 @@ import pt.ua.tqs.mober.fleet.FleetService.HubView;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** Regras BR-INV-01 a BR-INV-07 e BR-INV-10, sem base de dados. */
+/** Regras BR-INV-01 a BR-INV-07 e BR-INV-10, sem base de dados: os repositórios são mocks. */
 @ExtendWith(MockitoExtension.class)
 class FleetServiceTest {
 
 	private static final BigDecimal LAT = new BigDecimal("40.6412");
 	private static final BigDecimal LON = new BigDecimal("-8.6501");
+	private static final String FLEET_ID = "mober-bike-0001";
 
 	@Mock
 	HubRepository hubs;
@@ -41,6 +41,11 @@ class FleetServiceTest {
 	BicycleRepository bicycles;
 
 	FleetService service;
+
+	/**
+	 * Hub de capacidade 3 onde estão as bicicletas dos testes de registo e de estado. É só um objeto em memória:
+	 * nada é gravado, e os testes de criação de hubs não o usam.
+	 */
 	Hub hub;
 
 	@BeforeEach
@@ -52,22 +57,28 @@ class FleetServiceTest {
 	// ---- hubs (BR-INV-01) ----
 
 	@Test
-	void createsAHubWithAllItsSlotsFree() {
-		HubView created = service.createHub("hub-forum", "  Forum Aveiro ", LAT, LON, 3);
+	void createsAnActiveHubWithAllItsSlotsFree() {
+		when(hubs.existsByIdentifier("hub-estacao")).thenReturn(false);
+		when(hubs.existsByNameKey("estação de aveiro")).thenReturn(false);
+		ArgumentCaptor<Hub> saved = ArgumentCaptor.forClass(Hub.class);
 
-		assertThat(created.identifier()).isEqualTo("hub-forum");
-		assertThat(created.name()).isEqualTo("Forum Aveiro");
+		HubView created = service.createHub("hub-estacao", "  Estação de Aveiro ", LAT, LON, 3);
+
+		verify(hubs).saveAndFlush(saved.capture());
+		assertThat(saved.getValue().getName()).isEqualTo("Estação de Aveiro");
+		assertThat(saved.getValue().isActive()).isTrue();
+		assertThat(created.identifier()).isEqualTo("hub-estacao");
+		assertThat(created.name()).isEqualTo("Estação de Aveiro");
 		assertThat(created.active()).isTrue();
 		assertThat(created.occupied()).isZero();
 		assertThat(created.freeSlots()).isEqualTo(3);
-		verify(hubs).saveAndFlush(any(Hub.class));
 	}
 
 	@Test
 	void rejectsADuplicateHubIdentifier() {
 		when(hubs.existsByIdentifier("hub-forum")).thenReturn(true);
 
-		assertStatus(() -> service.createHub("hub-forum", "Outro", LAT, LON, 3), HttpStatus.CONFLICT);
+		assertFails(() -> service.createHub("hub-forum", "Outro", LAT, LON, 3), FleetException.Duplicate.class);
 		verify(hubs, never()).saveAndFlush(any());
 	}
 
@@ -75,8 +86,16 @@ class FleetServiceTest {
 	void rejectsADuplicateHubNameIgnoringCase() {
 		when(hubs.existsByNameKey("forum aveiro")).thenReturn(true);
 
-		assertStatus(() -> service.createHub("hub-novo", "FORUM AVEIRO", LAT, LON, 3), HttpStatus.CONFLICT);
+		assertFails(() -> service.createHub("hub-novo", "FORUM AVEIRO", LAT, LON, 3), FleetException.Duplicate.class);
 		verify(hubs, never()).saveAndFlush(any());
+	}
+
+	/** Dois pedidos que passam as verificações ao mesmo tempo: a restrição unique da base decide. */
+	@Test
+	void aUniqueConstraintViolationIsReportedAsADuplicate() {
+		when(hubs.saveAndFlush(any(Hub.class))).thenThrow(new DataIntegrityViolationException("name_key"));
+
+		assertFails(() -> service.createHub("hub-novo", "Forum Aveiro", LAT, LON, 3), FleetException.Duplicate.class);
 	}
 
 	@Test
@@ -92,7 +111,7 @@ class FleetServiceTest {
 
 	@Test
 	void unknownHubIsNotFound() {
-		assertStatus(() -> service.getHub("hub-x"), HttpStatus.NOT_FOUND);
+		assertFails(() -> service.getHub("hub-x"), FleetException.NotFound.class);
 	}
 
 	// ---- registo de bicicletas (BR-INV-02 a BR-INV-04) ----
@@ -102,7 +121,7 @@ class FleetServiceTest {
 		when(hubs.findByIdentifierForUpdate("hub-forum")).thenReturn(Optional.of(hub));
 		when(bicycles.countByCurrentHub(hub)).thenReturn(2L); // capacidade 3: a última vaga
 
-		BicycleView created = service.registerBicycle("mober-bike-0001", "hub-forum");
+		BicycleView created = service.registerBicycle(FLEET_ID, "hub-forum");
 
 		assertThat(created.status()).isEqualTo(BicycleStatus.DISPONIVEL);
 		assertThat(created.hubIdentifier()).isEqualTo("hub-forum");
@@ -116,30 +135,30 @@ class FleetServiceTest {
 		when(hubs.findByIdentifierForUpdate("hub-forum")).thenReturn(Optional.of(hub));
 		when(bicycles.countByCurrentHub(hub)).thenReturn(3L);
 
-		assertStatus(() -> service.registerBicycle("mober-bike-0001", "hub-forum"), HttpStatus.CONFLICT);
+		assertFails(() -> service.registerBicycle(FLEET_ID, "hub-forum"), FleetException.HubFull.class);
 		verify(bicycles, never()).saveAndFlush(any());
 	}
 
 	@Test
 	void rejectsABicycleForAnUnknownHub() {
-		assertStatus(() -> service.registerBicycle("mober-bike-0001", "hub-x"), HttpStatus.NOT_FOUND);
+		assertFails(() -> service.registerBicycle(FLEET_ID, "hub-x"), FleetException.NotFound.class);
 	}
 
 	@Test
 	void rejectsABicycleForAnInactiveHub() {
-		Hub inactive = mock(Hub.class);
-		when(inactive.isActive()).thenReturn(false);
-		when(hubs.findByIdentifierForUpdate("hub-forum")).thenReturn(Optional.of(inactive));
+		hub.deactivate();
+		when(hubs.findByIdentifierForUpdate("hub-forum")).thenReturn(Optional.of(hub));
 
-		assertStatus(() -> service.registerBicycle("mober-bike-0001", "hub-forum"), HttpStatus.CONFLICT);
+		assertFails(() -> service.registerBicycle(FLEET_ID, "hub-forum"), FleetException.HubInactive.class);
+		verify(bicycles, never()).saveAndFlush(any());
 	}
 
 	@Test
 	void rejectsADuplicateFleetId() {
 		when(hubs.findByIdentifierForUpdate("hub-forum")).thenReturn(Optional.of(hub));
-		when(bicycles.existsByFleetId("mober-bike-0001")).thenReturn(true);
+		when(bicycles.existsByFleetId(FLEET_ID)).thenReturn(true);
 
-		assertStatus(() -> service.registerBicycle("mober-bike-0001", "hub-forum"), HttpStatus.CONFLICT);
+		assertFails(() -> service.registerBicycle(FLEET_ID, "hub-forum"), FleetException.Duplicate.class);
 		verify(bicycles, never()).saveAndFlush(any());
 	}
 
@@ -148,13 +167,13 @@ class FleetServiceTest {
 	@ParameterizedTest
 	@EnumSource(value = BicycleStatus.class, names = { "RESERVADA", "EM_USO", "SUSPEITA_AVARIA" })
 	void rejectsStatesThatBelongToOtherFlows(BicycleStatus target) {
-		assertStatus(() -> service.changeStatus("mober-bike-0001", target, null), HttpStatus.BAD_REQUEST);
+		assertFails(() -> service.changeStatus(FLEET_ID, target, null), FleetException.InvalidRequest.class);
 	}
 
 	@Test
 	void unknownBicycleIsNotFound() {
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.RETIRADA, null),
-				HttpStatus.NOT_FOUND);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.RETIRADA, null),
+				FleetException.NotFound.class);
 	}
 
 	// ---- desativar (BR-INV-05) ----
@@ -163,21 +182,38 @@ class FleetServiceTest {
 	void deactivatingAnAvailableBicycleFreesItsSlot() {
 		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
 
-		BicycleView view = service.changeStatus("mober-bike-0001", BicycleStatus.MANUTENCAO, null);
+		BicycleView view = service.changeStatus(FLEET_ID, BicycleStatus.MANUTENCAO, null);
 
 		assertThat(view.status()).isEqualTo(BicycleStatus.MANUTENCAO);
 		assertThat(view.hubIdentifier()).isNull();
 		assertThat(bicycle.getCurrentHub()).isNull();
 	}
 
+	/** Transições que nem o diagrama de estados permite. */
 	@ParameterizedTest
-	@EnumSource(value = BicycleStatus.class, names = { "RESERVADA", "EM_USO", "SUSPEITA_AVARIA", "MANUTENCAO",
-			"RETIRADA" })
-	void onlyAnAvailableBicycleCanBeDeactivated(BicycleStatus current) {
-		bicycleIn(current);
+	@EnumSource(value = BicycleStatus.class, names = { "RESERVADA", "MANUTENCAO", "RETIRADA" })
+	void deactivationIsRejectedWhenTheLifecycleForbidsIt(BicycleStatus current) {
+		Bicycle bicycle = bicycleIn(current);
 
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.MANUTENCAO, null),
-				HttpStatus.CONFLICT);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.MANUTENCAO, null),
+				FleetException.InvalidTransition.class);
+		assertThat(bicycle.getStatus()).isEqualTo(current);
+	}
+
+	/**
+	 * {@code EM_USO -> MANUTENCAO} e {@code SUSPEITA_AVARIA -> MANUTENCAO} existem no diagrama, mas são a recolha
+	 * confirmada pelo operador (Épico 7), que fecha o período de uso aberto e fica num ticket. Desativar pelo pedido
+	 * administrativo deixaria esse período aberto, por isso é recusado.
+	 */
+	@ParameterizedTest
+	@EnumSource(value = BicycleStatus.class, names = { "EM_USO", "SUSPEITA_AVARIA" })
+	void maintenanceAfterATripOrAFaultIsTheOperatorCollection(BicycleStatus current) {
+		Bicycle bicycle = bicycleIn(current);
+
+		assertThatThrownBy(() -> service.changeStatus(FLEET_ID, BicycleStatus.MANUTENCAO, null))
+				.isInstanceOf(FleetException.TransitionOfAnotherFlow.class)
+				.hasMessageContaining("recolha confirmada pelo operador");
+		assertThat(bicycle.getStatus()).isEqualTo(current);
 	}
 
 	// ---- ativar (BR-INV-06) ----
@@ -188,7 +224,7 @@ class FleetServiceTest {
 		when(hubs.findByIdentifierForUpdate("hub-forum")).thenReturn(Optional.of(hub));
 		when(bicycles.countByCurrentHub(hub)).thenReturn(2L);
 
-		BicycleView view = service.changeStatus("mober-bike-0001", BicycleStatus.DISPONIVEL, "hub-forum");
+		BicycleView view = service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, "hub-forum");
 
 		assertThat(view.status()).isEqualTo(BicycleStatus.DISPONIVEL);
 		assertThat(view.hubIdentifier()).isEqualTo("hub-forum");
@@ -199,10 +235,10 @@ class FleetServiceTest {
 	void activatingRequiresADestinationHub() {
 		bicycleIn(BicycleStatus.MANUTENCAO);
 
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.DISPONIVEL, null),
-				HttpStatus.BAD_REQUEST);
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.DISPONIVEL, " "),
-				HttpStatus.BAD_REQUEST);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, null),
+				FleetException.InvalidRequest.class);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, " "),
+				FleetException.InvalidRequest.class);
 	}
 
 	@Test
@@ -211,8 +247,8 @@ class FleetServiceTest {
 		when(hubs.findByIdentifierForUpdate("hub-forum")).thenReturn(Optional.of(hub));
 		when(bicycles.countByCurrentHub(hub)).thenReturn(3L);
 
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.DISPONIVEL, "hub-forum"),
-				HttpStatus.CONFLICT);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, "hub-forum"),
+				FleetException.HubFull.class);
 		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.MANUTENCAO);
 		assertThat(bicycle.getCurrentHub()).isNull();
 	}
@@ -221,8 +257,8 @@ class FleetServiceTest {
 	void activatingIntoAnUnknownHubIsNotFound() {
 		bicycleIn(BicycleStatus.MANUTENCAO);
 
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.DISPONIVEL, "hub-x"),
-				HttpStatus.NOT_FOUND);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, "hub-x"),
+				FleetException.NotFound.class);
 	}
 
 	@Test
@@ -230,18 +266,29 @@ class FleetServiceTest {
 		Bicycle bicycle = bicycleIn(BicycleStatus.MANUTENCAO);
 		bicycle.setFaultBlocked(true);
 
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.DISPONIVEL, "hub-forum"),
-				HttpStatus.CONFLICT);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, "hub-forum"),
+				FleetException.FaultBlocked.class);
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.MANUTENCAO);
 	}
 
 	@ParameterizedTest
-	@EnumSource(value = BicycleStatus.class, names = { "DISPONIVEL", "RESERVADA", "EM_USO", "SUSPEITA_AVARIA",
-			"RETIRADA" })
-	void onlyABicycleInMaintenanceCanBeActivatedByTheAdministrator(BicycleStatus current) {
+	@EnumSource(value = BicycleStatus.class, names = { "DISPONIVEL", "SUSPEITA_AVARIA", "RETIRADA" })
+	void activationIsRejectedWhenTheLifecycleForbidsIt(BicycleStatus current) {
 		bicycleIn(current);
 
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.DISPONIVEL, "hub-forum"),
-				HttpStatus.CONFLICT);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, "hub-forum"),
+				FleetException.InvalidTransition.class);
+	}
+
+	/** Voltar a DISPONIVEL a partir de uma reserva ou de uma viagem é o cancelamento ou a devolução. */
+	@ParameterizedTest
+	@CsvSource({ "RESERVADA, cancelamento ou a expiração da reserva", "EM_USO, devolução no hub" })
+	void availabilityAfterABookingOrATripBelongsToThoseFlows(BicycleStatus current, String flow) {
+		bicycleIn(current);
+
+		assertThatThrownBy(() -> service.changeStatus(FLEET_ID, BicycleStatus.DISPONIVEL, "hub-forum"))
+				.isInstanceOf(FleetException.TransitionOfAnotherFlow.class)
+				.hasMessageContaining(flow);
 	}
 
 	// ---- retirar (BR-INV-07) ----
@@ -251,7 +298,7 @@ class FleetServiceTest {
 	void retiringFreesTheSlotAndIsFinal(BicycleStatus current) {
 		Bicycle bicycle = bicycleIn(current);
 
-		BicycleView view = service.changeStatus("mober-bike-0001", BicycleStatus.RETIRADA, null);
+		BicycleView view = service.changeStatus(FLEET_ID, BicycleStatus.RETIRADA, null);
 
 		assertThat(view.status()).isEqualTo(BicycleStatus.RETIRADA);
 		assertThat(view.hubIdentifier()).isNull();
@@ -265,8 +312,8 @@ class FleetServiceTest {
 	void cannotRetireFromOtherStates(BicycleStatus current) {
 		Bicycle bicycle = bicycleIn(current);
 
-		assertStatus(() -> service.changeStatus("mober-bike-0001", BicycleStatus.RETIRADA, null),
-				HttpStatus.CONFLICT);
+		assertFails(() -> service.changeStatus(FLEET_ID, BicycleStatus.RETIRADA, null),
+				FleetException.InvalidTransition.class);
 		assertThat(bicycle.getStatus()).isEqualTo(current);
 	}
 
@@ -275,14 +322,14 @@ class FleetServiceTest {
 	void aRetiredBicycleNeverComesBack(BicycleStatus target) {
 		bicycleIn(BicycleStatus.RETIRADA);
 
-		assertStatus(() -> service.changeStatus("mober-bike-0001", target, "hub-forum"), HttpStatus.CONFLICT);
+		assertFails(() -> service.changeStatus(FLEET_ID, target, "hub-forum"), FleetException.InvalidTransition.class);
 	}
 
 	// ---- consulta ----
 
 	@Test
 	void listsBicyclesFilteredByStatusAndHub() {
-		Bicycle bicycle = new Bicycle("mober-bike-0001", hub);
+		Bicycle bicycle = new Bicycle(FLEET_ID, hub);
 		when(bicycles.findByStatusAndCurrentHubIdentifier(BicycleStatus.DISPONIVEL, "hub-forum"))
 				.thenReturn(List.of(bicycle));
 		when(bicycles.findByStatus(BicycleStatus.RETIRADA)).thenReturn(List.of());
@@ -299,33 +346,32 @@ class FleetServiceTest {
 	@CsvSource({ "79.99, false", "80, true" })
 	void eligibilityInTheViewUsesTheConfiguredMinimumBattery(String battery, boolean expected) {
 		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")));
-		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Bicycle bicycle = new Bicycle(FLEET_ID, hub);
 		bicycle.setBatteryPercent(new BigDecimal(battery));
+		when(bicycles.findByFleetId(FLEET_ID)).thenReturn(Optional.of(bicycle));
 
-		assertThat(strict.getBicycle("mober-bike-0001").eligibleForBooking()).isEqualTo(expected);
+		assertThat(strict.getBicycle(FLEET_ID).eligibleForBooking()).isEqualTo(expected);
 	}
 
 	@Test
 	void unknownBicycleLookupIsNotFound() {
-		assertStatus(() -> service.getBicycle("mober-bike-9999"), HttpStatus.NOT_FOUND);
+		assertFails(() -> service.getBicycle("mober-bike-9999"), FleetException.NotFound.class);
 	}
 
 	// ---- utilitários ----
 
-	/** Uma bicicleta no estado dado; só as que ocupam um lugar ficam associadas ao hub. */
+	/** Uma bicicleta no estado dado; só as que ocupam um lugar (disponível ou reservada) ficam no hub. */
 	private Bicycle bicycleIn(BicycleStatus status) {
-		Bicycle bicycle = new Bicycle("mober-bike-0001", hub);
+		Bicycle bicycle = new Bicycle(FLEET_ID, hub);
 		bicycle.setStatus(status);
-		if (status == BicycleStatus.MANUTENCAO || status == BicycleStatus.RETIRADA
-				|| status == BicycleStatus.EM_USO || status == BicycleStatus.SUSPEITA_AVARIA) {
+		if (status != BicycleStatus.DISPONIVEL && status != BicycleStatus.RESERVADA) {
 			bicycle.setCurrentHub(null);
 		}
-		when(bicycles.findByFleetId("mober-bike-0001")).thenReturn(Optional.of(bicycle));
+		when(bicycles.findByFleetId(FLEET_ID)).thenReturn(Optional.of(bicycle));
 		return bicycle;
 	}
 
-	private static void assertStatus(Executable action, HttpStatus expected) {
-		assertThatThrownBy(action::execute).isInstanceOfSatisfying(ResponseStatusException.class,
-				e -> assertThat(e.getStatusCode()).isEqualTo(expected));
+	private static void assertFails(Executable action, Class<? extends FleetException> expected) {
+		assertThatThrownBy(action::execute).isInstanceOf(expected);
 	}
 }

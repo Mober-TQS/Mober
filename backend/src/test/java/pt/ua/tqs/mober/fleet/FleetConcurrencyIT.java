@@ -18,7 +18,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 import pt.ua.tqs.mober.TestDatabaseConfig;
 
@@ -109,11 +108,11 @@ class FleetConcurrencyIT {
 		return outcomes.stream().filter(outcome -> outcome.error() == null).count();
 	}
 
-	/** Qualquer erro que não seja um 409 faz o teste falhar. */
+	/** Qualquer erro que não seja uma regra de inventário com 409 faz o teste falhar. */
 	private static long conflicts(List<Outcome> outcomes) {
 		return outcomes.stream()
-				.filter(outcome -> outcome.error() instanceof ResponseStatusException e
-						&& e.getStatusCode().isSameCodeAs(HttpStatus.CONFLICT))
+				.filter(outcome -> outcome.error() instanceof FleetException e
+						&& FleetExceptionHandler.statusOf(e) == HttpStatus.CONFLICT)
 				.count();
 	}
 
