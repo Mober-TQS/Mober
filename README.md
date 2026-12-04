@@ -77,8 +77,8 @@ Todos os membros da equipa desempenham ativamente a função de **Developer**, a
 ## 3. Project Bookmarks
 
 * **Gestão de Projeto & Backlog:** [Jira Backlog]([URL_A_DEFINIR])
-* **Ambiente de Produção / Aplicação:** [Möber Deployed Application]([URL_A_DEFINIR])
-* **Documentação de Engenharia & APIs:** [OpenAPI / Swagger UI Documentation]([URL_A_DEFINIR])
+* **Ambiente de Produção / Aplicação:** [Möber Deployed Application](http://deti-tqs-16.ua.pt:8080/api/status) (acessível na rede da UA ou por VPN; ver o [guia de deployment](docs/sqa/deployment.md))
+* **Documentação de Engenharia & APIs:** [OpenAPI / Swagger UI Documentation](http://deti-tqs-16.ua.pt:8080/swagger-ui.html)
 * **Qualidade de Código & Análise Estática:** [Dashboard do Mober no SonarQube Cloud](https://sonarcloud.io/dashboard?id=Mober-TQS_Mober)
 * **Observabilidade & Métricas:** [Grafana & Prometheus Dashboard]([URL_A_DEFINIR])
 * **Relatório de Especificação de Produto:** [Product Specification Report (PDF)]([URL_A_DEFINIR])
