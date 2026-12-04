@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Entrar</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main>
+  <div class="card center-card">
+    <h1>Entrar</h1>
+    <form id="login-form">
+      <label for="email">Email</label>
+      <input id="email" type="email" required autocomplete="username">
+      <label for="password">Password</label>
+      <input id="password" type="password" required autocomplete="current-password">
+      <div class="actions">
+        <button type="submit" id="submit-btn">Entrar</button>
+      </div>
+    </form>
+    <div id="msg" class="msg"></div>
+    <p class="muted">Ainda não tens conta? <a href="register.html">Criar conta</a></p>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script>
+  Mober.renderNav("index.html");
+
+  const params = new URLSearchParams(location.search);
+  const msg = document.getElementById("msg");
+
+  if (Mober.getSession() && !params.get("expired")) {
+    // Já tem sessão iniciada
+    location.replace("profile.html");
+  } else if (params.get("expired")) {
+    Mober.clearSession();
+    Mober.showMsg(msg, "A sessão expirou. Inicia sessão novamente.");
+  }
+
+  document.getElementById("login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = document.getElementById("submit-btn");
+    button.disabled = true;
+    Mober.clearSession(); // um token antigo inválido faria o pedido falhar mesmo sem ser necessário
+    try {
+      const session = await Mober.api.login(
+        document.getElementById("email").value,
+        document.getElementById("password").value
+      );
+      Mober.saveSession(session);
+      location.href = "profile.html";
+    } catch (e) {
+      Mober.showMsg(msg, e.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
