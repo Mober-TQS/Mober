@@ -86,7 +86,7 @@ class FleetControllersTest {
 	@Test
 	void creatingAHubAnswers201WithItsLocation() throws Exception {
 		when(service.createHub("hub-forum", "Forum Aveiro", LAT, LON, 3))
-				.thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 0, 3));
+				.thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 0, 3, 0));
 
 		mvc.perform(as(ADMIN, post("/api/hubs"), hub("hub-forum", "Forum Aveiro", "40.6412", "-8.6501", "3")))
 				.andExpect(status().isCreated())
@@ -98,7 +98,7 @@ class FleetControllersTest {
 	@Test
 	void theBoundaryValuesOfAHubAreAccepted() throws Exception {
 		when(service.createHub(ID_64, "Limite", new BigDecimal("90"), new BigDecimal("-180"), 1))
-				.thenReturn(new HubView(ID_64, "Limite", BigDecimal.ONE, BigDecimal.ONE, 1, true, 0, 1));
+				.thenReturn(new HubView(ID_64, "Limite", BigDecimal.ONE, BigDecimal.ONE, 1, true, 0, 1, 0));
 
 		mvc.perform(as(ADMIN, post("/api/hubs"), hub(ID_64, "Limite", "90", "-180", "1")))
 				.andExpect(status().isCreated());
@@ -126,13 +126,14 @@ class FleetControllersTest {
 	}
 
 	@Test
-	void readingAHubShowsItsOccupancy() throws Exception {
-		when(service.getHub("hub-forum")).thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 2, 1));
+	void readingAHubShowsItsOccupancyAndEligibleBicycles() throws Exception {
+		when(service.getHub("hub-forum")).thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 2, 1, 1));
 
 		mvc.perform(as(OPERATOR, get("/api/hubs/hub-forum"), null))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.occupied").value(2))
-				.andExpect(jsonPath("$.freeSlots").value(1));
+				.andExpect(jsonPath("$.freeSlots").value(1))
+				.andExpect(jsonPath("$.eligibleBicycles").value(1));
 	}
 
 	@Test

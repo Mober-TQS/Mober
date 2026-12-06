@@ -116,6 +116,27 @@ class FleetServiceTest {
 		assertThat(view.freeSlots()).isEqualTo(1);
 	}
 
+	/**
+	 * Só conta as bicicletas que se podem reservar; os limites da elegibilidade (74 %, 75 %, avaria, hub inativo)
+	 * estão em {@code BicycleTest}.
+	 */
+	@Test
+	void aHubCountsOnlyItsEligibleBicycles() {
+		Bicycle charged = new Bicycle("mober-bike-0001", hub);
+		charged.setBatteryPercent(new BigDecimal("80"));
+		Bicycle lowBattery = new Bicycle("mober-bike-0002", hub);
+		lowBattery.setBatteryPercent(new BigDecimal("40"));
+		Bicycle unknownBattery = new Bicycle("mober-bike-0003", hub);
+		when(hubs.findByIdentifier("hub-forum")).thenReturn(Optional.of(hub));
+		when(bicycles.countByCurrentHub(hub)).thenReturn(3L);
+		when(bicycles.findByCurrentHubIdentifier("hub-forum")).thenReturn(List.of(charged, lowBattery, unknownBattery));
+
+		HubView view = service.getHub("hub-forum");
+
+		assertThat(view.occupied()).isEqualTo(3);
+		assertThat(view.eligibleBicycles()).isEqualTo(1);
+	}
+
 	@Test
 	void listsEveryHubWithItsOccupancy() {
 		when(hubs.findAll()).thenReturn(List.of(hub));

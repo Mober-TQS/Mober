@@ -28,7 +28,7 @@ class FleetService {
 			BicycleStatus.RETIRADA, Set.of(BicycleStatus.DISPONIVEL, BicycleStatus.MANUTENCAO));
 
 	record HubView(String identifier, String name, BigDecimal latitude, BigDecimal longitude, int capacity,
-			boolean active, long occupied, long freeSlots) {
+			boolean active, long occupied, long freeSlots, long eligibleBicycles) {
 	}
 
 	record BicycleView(String fleetId, String hubIdentifier, BicycleStatus status, BigDecimal batteryPercent,
@@ -229,8 +229,11 @@ class FleetService {
 
 	private HubView view(Hub hub) {
 		long occupied = bicycles.countByCurrentHub(hub);
+		// A regra de elegibilidade fica num só sítio (Bicycle.isEligibleForBooking)
+		long eligible = bicycles.findByCurrentHubIdentifier(hub.getIdentifier()).stream()
+				.filter(bicycle -> bicycle.isEligibleForBooking(properties.minBatteryPercent())).count();
 		return new HubView(hub.getIdentifier(), hub.getName(), hub.getLatitude(), hub.getLongitude(),
-				hub.getCapacity(), hub.isActive(), occupied, hub.getCapacity() - occupied);
+				hub.getCapacity(), hub.isActive(), occupied, hub.getCapacity() - occupied, eligible);
 	}
 
 	private BicycleView view(Bicycle bicycle) {
