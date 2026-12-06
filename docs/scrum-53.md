@@ -47,6 +47,30 @@ Todas as rotas exigem token Bearer. Escrita de localização e bateria para `OPE
 - **`eligibleBicycles`** no hub conta as bicicletas elegíveis com `Bicycle.isEligibleForBooking`, para a regra de elegibilidade existir num só sítio. A ocupação continua a ser `countByCurrentHub`.
 - **Segurança**: um matcher novo em `SecurityConfig` abre só estas duas rotas ao operador; todas as outras escritas continuam a ser só do administrador.
 
+## Testes
+
+Segue a mesma divisão da [SCRUM-52](scrum-52.md#testes): cada regra é testada na camada mais estreita que a consegue verificar, e os limites já cobertos (por exemplo 74 % e 75 % da elegibilidade) não são repetidos. Os testes foram escritos antes do código de cada passo.
+
+| Tipo | Ficheiros | Base de dados | O que cobre |
+| :--- | :--- | :--- | :--- |
+| Unitários (Mockito) | `FleetServiceTest` | — | BR-INV-11: sucesso, mesmo hub, bicicleta e destino desconhecidos, os 5 estados que não são `DISPONIVEL`, origem errada, avaria, destino cheio ou inativo (a bicicleta fica onde estava) e sair de um hub inativo. BR-INV-12: valor e hora gravados com um `Clock` fixo, os 5 estados que não são `DISPONIVEL`, bicicleta desconhecida e avaria. `eligibleBicycles` com uma bicicleta elegível, uma com bateria baixa e uma com bateria desconhecida |
+| Camada web (`@WebMvcTest`) | `FleetControllersTest` | — | Argumentos que chegam ao serviço, 400 sem chegar ao serviço (origem ou destino em falta ou com `/`; bateria -1, 101, **80,5**, em falta, nula ou não numérica), 0 e 100 aceites, as duas exceções novas traduzidas para 409, operador e administrador 200, estafeta 403 e sem sessão 401 |
+| Concorrência | `FleetConcurrencyIT` | PostgreSQL | 4 corridas repetidas 10 vezes (ver abaixo) |
+| Aceitação (BDD) | `rebalanceamento.feature`, `FleetSteps` | PostgreSQL | 7 cenários `@REQ_SCRUM-53` pela API real: os dois critérios de aceitação, hub cheio, bicicleta reservada, origem errada, bateria que torna a bicicleta elegível, bicicleta em manutenção e estafeta |
+
+O teste do 80,5 apanhou um defeito real: com `Integer`, o Jackson aceita `80.5` e grava `80`. O campo é por isso um `BigDecimal` com `@Digits(integer = 3, fraction = 0)`. O mesmo acontece com a capacidade de um hub (`HubController`), que não faz parte desta issue e fica por corrigir.
+
+### Corridas e o que as faz falhar
+
+Cada teste foi confirmado à mão: com a alteração indicada, falha em todas as repetições (ou quase), e com o código real passa sempre.
+
+| Corrida | Resultado esperado | Falha quando... |
+| :--- | :--- | :--- |
+| Duas bicicletas diferentes movidas para a última vaga do mesmo hub | Só uma entra; a outra recebe `HubFull` e fica na origem | o hub de destino não é bloqueado (10/10) |
+| A mesma bicicleta movida de A para B e de A para C | Só uma é aceite; a outra recebe `LocationMismatch`; ocupação total 1 | a bicicleta não é bloqueada ao mover (10/10) |
+| Registo de bateria em simultâneo com uma retirada | A bicicleta acaba `RETIRADA` e fora de qualquer hub | a bicicleta não é bloqueada ao registar a bateria (10/10) |
+| A→B e B→A ao mesmo tempo, com vaga | Os dois são aceites, sem impasse | a origem também é bloqueada (9/10) |
+
 ## Fora do âmbito
 
 - Passar as mudanças de estado (manutenção, reparação) do administrador para o operador: pertence à US-OP-02.
