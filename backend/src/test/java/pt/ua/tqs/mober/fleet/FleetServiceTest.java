@@ -345,6 +345,115 @@ class FleetServiceTest {
 		assertFails(() -> service.changeStatus(FLEET_ID, target, "hub-forum"), FleetException.InvalidTransition.class);
 	}
 
+	// ---- mover entre hubs (BR-INV-11) ----
+
+	private Hub destination() {
+		return new Hub("hub-estacao", "Estação de Aveiro", LAT, LON, 2);
+	}
+
+	@Test
+	void movingAnAvailableBicycleChangesItsHubAndKeepsItAvailable() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Hub target = destination();
+		when(hubs.findByIdentifierForUpdate("hub-estacao")).thenReturn(Optional.of(target));
+		when(bicycles.countByCurrentHub(target)).thenReturn(1L); // capacidade 2: a última vaga
+
+		BicycleView view = service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao");
+
+		assertThat(view.hubIdentifier()).isEqualTo("hub-estacao");
+		assertThat(view.status()).isEqualTo(BicycleStatus.DISPONIVEL);
+		assertThat(bicycle.getCurrentHub()).isSameAs(target);
+	}
+
+	/** Não há nada a mover: recusa antes de bloquear ou ler o que quer que seja. */
+	@Test
+	void movingToTheSameHubIsAnInvalidRequestThatDoesNotTouchTheDatabase() {
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-forum"), FleetException.InvalidRequest.class);
+		verify(bicycles, never()).findByFleetIdForUpdate(any());
+	}
+
+	@Test
+	void movingAnUnknownBicycleIsNotFound() {
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.NotFound.class);
+	}
+
+	/** Uma reservada já foi prometida a um estafeta; as restantes não estão (ou não ficam) num hub. */
+	@ParameterizedTest
+	@EnumSource(value = BicycleStatus.class, names = { "RESERVADA", "EM_USO", "SUSPEITA_AVARIA", "MANUTENCAO",
+			"RETIRADA" })
+	void onlyAnAvailableBicycleCanBeMoved(BicycleStatus current) {
+		Bicycle bicycle = bicycleIn(current);
+		Hub before = bicycle.getCurrentHub();
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.NotAvailable.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(before);
+		assertThat(bicycle.getStatus()).isEqualTo(current);
+	}
+
+	/** O operador indicou uma origem que não é onde a bicicleta está: identificador errado ou vista desatualizada. */
+	@Test
+	void movingFromTheWrongHubIsALocationMismatch() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-outro", "hub-estacao"), FleetException.LocationMismatch.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+	}
+
+	@Test
+	void aBicycleBlockedByAFaultCannotBeMoved() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		bicycle.setFaultBlocked(true);
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.FaultBlocked.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+	}
+
+	@Test
+	void movingIntoAFullHubIsRejectedAndKeepsTheBicycleWhereItWas() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Hub target = destination();
+		when(hubs.findByIdentifierForUpdate("hub-estacao")).thenReturn(Optional.of(target));
+		when(bicycles.countByCurrentHub(target)).thenReturn(2L);
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.HubFull.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+	}
+
+	@Test
+	void movingIntoAnInactiveHubIsRejected() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Hub target = destination();
+		target.deactivate();
+		when(hubs.findByIdentifierForUpdate("hub-estacao")).thenReturn(Optional.of(target));
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.HubInactive.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+	}
+
+	@Test
+	void movingIntoAnUnknownHubIsNotFound() {
+		bicycleIn(BicycleStatus.DISPONIVEL);
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-x"), FleetException.NotFound.class);
+	}
+
+	/**
+	 * Esvaziar um hub inativo é permitido: a origem nunca é bloqueada nem validada (libertar uma vaga não precisa
+	 * de bloqueio, e assim dois movimentos cruzados não se esperam um ao outro).
+	 */
+	@Test
+	void aBicycleCanLeaveAnInactiveHub() {
+		hub.deactivate();
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Hub target = destination();
+		when(hubs.findByIdentifierForUpdate("hub-estacao")).thenReturn(Optional.of(target));
+
+		service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao");
+
+		assertThat(bicycle.getCurrentHub()).isSameAs(target);
+		verify(hubs, never()).findByIdentifierForUpdate("hub-forum");
+	}
+
 	// ---- consulta ----
 
 	/** Cada combinação de filtros usa a sua consulta; a filtragem em si está em {@code BicycleRepositoryTest}. */

@@ -10,7 +10,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Inventário da frota (US-ADM-01): registo de hubs e bicicletas e mudanças administrativas de estado.
+ * Inventário da frota: registo de hubs e bicicletas e mudanças administrativas de estado (US-ADM-01), e
+ * rebalanceamento entre hubs (US-OP-03).
  * As regras violadas são {@link FleetException}; este serviço não conhece HTTP.
  */
 @Service
@@ -136,6 +137,33 @@ class FleetService {
 			bicycle.setCurrentHub(null);
 		}
 		bicycle.setStatus(target);
+		return view(bicycle);
+	}
+
+	/**
+	 * Mover uma bicicleta disponível de um hub para outro (BR-INV-11). A bicicleta fica bloqueada e é verificada
+	 * antes de o destino ser bloqueado (ordem: bicicleta, depois hub). A origem não é bloqueada: libertar uma vaga
+	 * não precisa disso, e assim dois movimentos cruzados nunca ficam um à espera do outro.
+	 */
+	@Transactional
+	BicycleView moveBicycle(String fleetId, String fromHubIdentifier, String toHubIdentifier) {
+		if (fromHubIdentifier.equals(toHubIdentifier)) {
+			throw new FleetException.InvalidRequest("O hub de destino tem de ser diferente do hub de origem");
+		}
+		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
+				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		if (bicycle.getStatus() != BicycleStatus.DISPONIVEL) {
+			throw new FleetException.NotAvailable(
+					"Só se movem bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
+		}
+		Hub current = bicycle.getCurrentHub();
+		if (current == null || !current.getIdentifier().equals(fromHubIdentifier)) {
+			throw new FleetException.LocationMismatch("A bicicleta não está no hub de origem indicado");
+		}
+		if (bicycle.isFaultBlocked()) {
+			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
+		}
+		placeInHub(bicycle, toHubIdentifier);
 		return view(bicycle);
 	}
 

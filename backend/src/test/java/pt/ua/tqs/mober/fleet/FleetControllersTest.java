@@ -223,6 +223,9 @@ class FleetControllersTest {
 				arguments(new FleetException.FaultBlocked("Impedimento por avaria"), HttpStatus.CONFLICT),
 				arguments(new FleetException.InvalidTransition("Transição não permitida"), HttpStatus.CONFLICT),
 				arguments(new FleetException.TransitionOfAnotherFlow("Recolha do operador"), HttpStatus.CONFLICT),
+				arguments(new FleetException.NotAvailable("A bicicleta não está disponível"), HttpStatus.CONFLICT),
+				arguments(new FleetException.LocationMismatch("A bicicleta não está no hub indicado"),
+						HttpStatus.CONFLICT),
 				arguments(new FleetException.Duplicate("Duplicada"), HttpStatus.CONFLICT));
 	}
 

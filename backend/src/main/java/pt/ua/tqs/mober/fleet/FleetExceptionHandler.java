@@ -26,6 +26,8 @@ class FleetExceptionHandler {
 			case FleetException.FaultBlocked e -> HttpStatus.CONFLICT;
 			case FleetException.InvalidTransition e -> HttpStatus.CONFLICT;
 			case FleetException.TransitionOfAnotherFlow e -> HttpStatus.CONFLICT;
+			case FleetException.NotAvailable e -> HttpStatus.CONFLICT;
+			case FleetException.LocationMismatch e -> HttpStatus.CONFLICT;
 		};
 	}
 }
