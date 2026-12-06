@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,11 +38,13 @@ class FleetService {
 	private final HubRepository hubs;
 	private final BicycleRepository bicycles;
 	private final FleetProperties properties;
+	private final Clock clock;
 
-	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties) {
+	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties, Clock clock) {
 		this.hubs = hubs;
 		this.bicycles = bicycles;
 		this.properties = properties;
+		this.clock = clock;
 	}
 
 	@Transactional
@@ -164,6 +167,23 @@ class FleetService {
 			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
 		}
 		placeInHub(bicycle, toHubIdentifier);
+		return view(bicycle);
+	}
+
+	/**
+	 * Registar a bateria depois de uma troca no local (BR-INV-12). A bicicleta é bloqueada: o Hibernate grava a
+	 * linha inteira, e sem bloqueio uma retirada simultânea podia ser desfeita por esta gravação.
+	 */
+	@Transactional
+	BicycleView recordBattery(String fleetId, int percent) {
+		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
+				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		if (bicycle.getStatus() != BicycleStatus.DISPONIVEL) {
+			throw new FleetException.NotAvailable(
+					"Só se regista a bateria de bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
+		}
+		bicycle.setBatteryPercent(BigDecimal.valueOf(percent));
+		bicycle.setBatteryUpdatedAt(clock.instant());
 		return view(bicycle);
 	}
 

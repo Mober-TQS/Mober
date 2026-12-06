@@ -1,6 +1,9 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -35,6 +38,8 @@ class FleetServiceTest {
 	private static final BigDecimal LAT = new BigDecimal("40.6412");
 	private static final BigDecimal LON = new BigDecimal("-8.6501");
 	private static final String FLEET_ID = "mober-bike-0001";
+	private static final Instant NOW = Instant.parse("2026-12-06T10:15:30Z");
+	private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
 	@Mock
 	HubRepository hubs;
@@ -52,7 +57,7 @@ class FleetServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")));
+		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")), CLOCK);
 		hub = new Hub("hub-forum", "Forum Aveiro", LAT, LON, 3);
 	}
 
@@ -454,6 +459,49 @@ class FleetServiceTest {
 		verify(hubs, never()).findByIdentifierForUpdate("hub-forum");
 	}
 
+	// ---- registar a bateria após uma troca no local (BR-INV-12) ----
+
+	@Test
+	void recordingTheBatteryStoresTheValueAndWhenItWasRecordedAndMakesTheBicycleEligible() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+
+		BicycleView view = service.recordBattery(FLEET_ID, 80);
+
+		assertThat(view.batteryPercent()).isEqualByComparingTo("80");
+		assertThat(view.eligibleForBooking()).isTrue();
+		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("80");
+		assertThat(bicycle.getBatteryUpdatedAt()).isEqualTo(NOW);
+	}
+
+	/** Só as disponíveis: as outras estão reservadas, em viagem, em manutenção ou retiradas (outros fluxos). */
+	@ParameterizedTest
+	@EnumSource(value = BicycleStatus.class, names = { "RESERVADA", "EM_USO", "SUSPEITA_AVARIA", "MANUTENCAO",
+			"RETIRADA" })
+	void theBatteryOfABicycleThatIsNotAvailableIsNotRecorded(BicycleStatus current) {
+		Bicycle bicycle = bicycleIn(current);
+
+		assertFails(() -> service.recordBattery(FLEET_ID, 80), FleetException.NotAvailable.class);
+		assertThat(bicycle.getBatteryPercent()).isNull();
+		assertThat(bicycle.getBatteryUpdatedAt()).isNull();
+	}
+
+	@Test
+	void recordingTheBatteryOfAnUnknownBicycleIsNotFound() {
+		assertFails(() -> service.recordBattery(FLEET_ID, 80), FleetException.NotFound.class);
+	}
+
+	/** A bateria é um facto sobre a bicicleta; o impedimento por avaria é que a mantém fora das reservas. */
+	@Test
+	void aBicycleBlockedByAFaultKeepsTheRecordedBatteryButIsNotEligible() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		bicycle.setFaultBlocked(true);
+
+		BicycleView view = service.recordBattery(FLEET_ID, 100);
+
+		assertThat(view.batteryPercent()).isEqualByComparingTo("100");
+		assertThat(view.eligibleForBooking()).isFalse();
+	}
+
 	// ---- consulta ----
 
 	/** Cada combinação de filtros usa a sua consulta; a filtragem em si está em {@code BicycleRepositoryTest}. */
@@ -492,7 +540,7 @@ class FleetServiceTest {
 	@ParameterizedTest(name = "bateria {0} % com mínimo configurado de 80 % elegível: {1}")
 	@CsvSource({ "79.99, false", "80, true" })
 	void eligibilityInTheViewUsesTheConfiguredMinimumBattery(String battery, boolean expected) {
-		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")));
+		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")), CLOCK);
 		Bicycle bicycle = new Bicycle(FLEET_ID, hub);
 		bicycle.setBatteryPercent(new BigDecimal(battery));
 		when(bicycles.findByFleetId(FLEET_ID)).thenReturn(Optional.of(bicycle));
