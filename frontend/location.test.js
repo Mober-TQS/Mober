@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availabilityUrl, requestLocation } from "./location.js";
+import { availabilityUrl, requestLocation } from "../backend/src/main/resources/static/js/location.js";
 
 test("pede coordenadas com limite de tempo e usa-as na consulta", async () => {
   let options;

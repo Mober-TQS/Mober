@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { JSDOM } from "jsdom";
+import { JSDOM, VirtualConsole } from "jsdom";
 
-const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
+const staticDir = new URL("../backend/src/main/resources/static/", import.meta.url);
+const html = await readFile(new URL("map.html", staticDir), "utf8");
+const apiScript = await readFile(new URL("js/api.js", staticDir), "utf8");
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 const response = (status, body) => ({
   status,
@@ -13,54 +15,54 @@ const response = (status, body) => ({
 
 let sequence = 0;
 
-async function setup(fetchHandler, geolocation) {
-  const dom = new JSDOM(html, { url: "http://localhost:5173/" });
+async function setup(fetchHandler, { geolocation, loggedIn = true } = {}) {
+  // O jsdom não navega: cada redirecionamento chega aqui como "not implemented"
+  const redirects = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on("jsdomError", (error) => redirects.push(error.message));
+  const dom = new JSDOM(html, {
+    url: "http://localhost:8080/map.html",
+    runScripts: "outside-only",
+    virtualConsole,
+  });
+  if (loggedIn)
+    dom.window.sessionStorage.setItem(
+      "mober-session",
+      JSON.stringify({ token: "test-token", user: { name: "Rita", role: "COURIER" } }),
+    );
+  dom.window.fetch = (...args) => globalThis.fetch(...args);
+  globalThis.Mober = dom.window.eval(`${apiScript};Mober`);
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   Object.defineProperty(globalThis, "navigator", {
     value: dom.window.navigator,
     configurable: true,
   });
-  globalThis.FormData = dom.window.FormData;
   globalThis.requestAnimationFrame = (callback) => callback();
   globalThis.fetch = fetchHandler;
   if (geolocation)
     Object.defineProperty(dom.window.navigator, "geolocation", {
       value: geolocation,
     });
-  await import(`./app.js?test=${sequence++}`);
+  await import(new URL(`js/map.js?test=${sequence++}`, staticDir));
+  await flush();
   const $ = (id) => dom.window.document.getElementById(id);
-  return { dom, $ };
+  return { dom, $, redirects };
 }
 
-async function login(
-  $,
-  email = "courier@example.test",
-  password = "password123",
-) {
-  $("login-form").elements.email.value = email;
-  $("login-form").elements.password.value = password;
-  $("login-form").dispatchEvent(
-    new window.Event("submit", { bubbles: true, cancelable: true }),
-  );
-  await flush();
-  await flush();
-}
-
-test("sem sessão não consulta nem apresenta postos fictícios", async () => {
-  const { $ } = await setup(() => assert.fail("não deve chamar a API"));
-  assert.match($("notice").textContent, /Inicia sessão/);
-  assert.equal($("count").textContent, "0");
+test("sem sessão vai para o login e não consulta os postos", async () => {
+  const { $, redirects } = await setup(() => assert.fail("não deve chamar a API"), {
+    loggedIn: false,
+  });
+  assert.equal(redirects.length, 1);
+  assert.match(redirects[0], /navigation/i);
   assert.equal($("stations").querySelectorAll("button").length, 0);
-  assert.equal($("demo-mode"), null);
 });
 
-test("login, consulta autenticada, lista real e terminar sessão", async () => {
+test("usa a sessão das outras páginas e mostra a lista real", async () => {
   const calls = [];
   const { $ } = await setup(async (url, options) => {
     calls.push({ url, options });
-    if (url === "/api/auth/login")
-      return response(200, { token: "test-token" });
     return response(200, [
       {
         identifier: "hub-42",
@@ -73,57 +75,32 @@ test("login, consulta autenticada, lista real e terminar sessão", async () => {
       },
     ]);
   });
-  await login($);
-  assert.equal($("login-form").hidden, true);
-  assert.equal($("logout").hidden, false);
-  assert.equal(calls[1].options.headers.Authorization, "Bearer test-token");
+  assert.equal(calls[0].url, "/api/hubs/availability");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer test-token");
+  assert.match($("topbar").textContent, /Encontrar bicicleta/);
   $("stations").querySelector("button").click();
   assert.match($("details").textContent, /Bicicleta bike-7 · 80%/);
-  $("logout").click();
-  assert.equal($("login-form").hidden, false);
-  assert.equal($("logout").hidden, true);
-  assert.match($("notice").textContent, /Inicia sessão/);
-});
-
-test("credenciais inválidas e erro de rede mantêm o formulário disponível", async () => {
-  const { $ } = await setup(async () => response(401));
-  await login($);
-  assert.match($("notice").textContent, /Email ou palavra-passe incorretos/);
-  assert.equal($("login-form").hidden, false);
-  assert.equal($("login-form").querySelector("button").disabled, false);
-  globalThis.fetch = async () => {
-    throw new Error("Rede indisponível");
-  };
-  await login($);
-  assert.match($("notice").textContent, /Rede indisponível/);
 });
 
 test("503 e sessão expirada são apresentadas sem inventar postos", async () => {
   let status = 503;
-  const { $ } = await setup(async (url) =>
-    url === "/api/auth/login"
-      ? response(200, { token: "token" })
-      : response(status),
-  );
-  await login($);
+  const { $, dom, redirects } = await setup(async () => response(status));
   assert.match($("notice").textContent, /temporariamente indisponível/);
   assert.equal($("count").textContent, "0");
   status = 401;
   $("refresh").click();
   await flush();
   assert.match($("notice").textContent, /sessão expirou/i);
-  assert.equal($("login-form").hidden, false);
-  assert.equal($("logout").hidden, true);
+  assert.equal(dom.window.sessionStorage.getItem("mober-session"), null);
+  assert.equal(redirects.length, 1);
 });
 
 test("lista vazia e erro de rede na consulta dão informação útil", async () => {
   let networkError = false;
-  const { $ } = await setup(async (url) => {
-    if (url === "/api/auth/login") return response(200, { token: "token" });
+  const { $ } = await setup(async () => {
     if (networkError) throw new Error("Sem ligação");
     return response(200, []);
   });
-  await login($);
   assert.match($("notice").textContent, /Não foram encontrados postos/);
   networkError = true;
   $("refresh").click();
@@ -133,12 +110,9 @@ test("lista vazia e erro de rede na consulta dão informação útil", async () 
 });
 
 test("localização recusada mantém a consulta autenticada utilizável", async () => {
-  const { $ } = await setup(async (url) => url === "/api/auth/login"
-    ? response(200, { token: "token" })
-    : response(200, [{ identifier: "hub-1", name: "Central", distanceKm: null, bikes: [], availableCount: 0 }]), {
+  const { $ } = await setup(async () => response(200, [{ identifier: "hub-1", name: "Central", distanceKm: null, bikes: [], availableCount: 0 }]), { geolocation: {
     getCurrentPosition(success, failure) { failure({ code: 1 }); },
-  });
-  await login($);
+  } });
   $("location").click();
   await flush(); await flush();
   assert.match($("location-status").textContent, /Localização recusada/);
@@ -151,17 +125,14 @@ test("localização permitida é enviada à API", async () => {
   const { $ } = await setup(
     async (url) => {
       calls.push(url);
-      return url === "/api/auth/login"
-        ? response(200, { token: "token" })
-        : response(200, []);
+      return response(200, []);
     },
-    {
+    { geolocation: {
       getCurrentPosition(success) {
         success({ coords: { latitude: 40.6435, longitude: -8.6389 } });
       },
-    },
+    } },
   );
-  await login($);
   $("location").click();
   await flush();
   await flush();
@@ -176,15 +147,12 @@ test("localização permitida é enviada à API", async () => {
 });
 
 test("o raio configurável filtra postos reais e permite ver todos", async () => {
-  const { $ } = await setup(async (url) => url === "/api/auth/login"
-    ? response(200, { token: "token" })
-    : response(200, [
+  const { $ } = await setup(async () => response(200, [
         { identifier: "a", name: "Perto", distanceKm: 5, bikes: [], availableCount: 0 },
         { identifier: "b", name: "Longe", distanceKm: 6, bikes: [], availableCount: 0 },
-      ]), {
+      ]), { geolocation: {
     getCurrentPosition(success) { success({ coords: { latitude: 40, longitude: -8 } }); },
-  });
-  await login($);
+  } });
   $("location").click();
   await flush(); await flush();
   assert.equal($("count").textContent, "1");

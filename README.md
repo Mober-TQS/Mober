@@ -47,16 +47,11 @@ A bateria usa `numeric(5,2)`, conforme o modelo da SCRUM-52. Valores com mais de
 
 ### Interface do estafeta
 
-Com Node.js instalado, inicia a interface num terminal a partir da raiz:
+As páginas são servidas pelo próprio backend (`backend/src/main/resources/static/`): abre `http://localhost:8080` e inicia sessão. O estafeta entra no mapa (`map.html`), o administrador na gestão de contas e o operador no seu perfil. A sessão é partilhada por todas as páginas do mesmo separador.
 
-```bash
-cd frontend
-npm start
-```
+O mapa usa Leaflet e imagens OpenStreetMap pela internet; se não carregar, a lista permanece acessível. A localização é opcional, requer autorização no navegador e, fora de `localhost`, HTTPS. Quando utilizada, a interface mostra inicialmente postos até 5 km em linha reta; o utilizador pode alterar o raio ou escolher ver todos. Sem localização, mostra todos os postos. A preferência dura apenas enquanto a página estiver aberta.
 
-Abre `http://127.0.0.1:5173`. A consulta requer iniciar sessão e um backend a correr em `http://localhost:8080`, ligado ao PostgreSQL. O servidor local encaminha os pedidos de autenticação e disponibilidade para esse backend; para usar outro endereço HTTP define `MOBER_BACKEND_URL` antes de o iniciar. A sessão fica apenas na memória da página e termina ao recarregá-la. O mapa usa Leaflet e imagens OpenStreetMap pela internet; se não carregar, a lista permanece acessível. A localização é opcional e requer autorização no navegador. Quando utilizada, a interface mostra inicialmente postos até 5 km em linha reta; o utilizador pode alterar o raio ou escolher ver todos. Sem localização, mostra todos os postos. A preferência dura apenas enquanto a página estiver aberta.
-
-Para executar os testes do frontend, usa Node.js 22.13 ou superior e executa `npm ci` e depois `npm test` na pasta `frontend/`. Os testes de interface simulam o DOM, a API e a geolocalização; não substituem a validação num navegador real.
+Os testes JavaScript do mapa estão em `frontend/`: usa Node.js 22.13 ou superior e executa `npm ci` e depois `npm test` nessa pasta. Simulam o DOM, a API e a geolocalização. Os testes no navegador (Playwright) estão em `AccountWebIT` e correm com `./mvnw verify`.
 
 Para experimentar a consulta com dados fictícios **persistidos**, existe `backend/examples/availability-demo.sql`. Usa-o apenas numa base de dados local de demonstração, depois de arrancar o backend e criar o esquema. O script exige que as tabelas `hub` e `bicycle` estejam vazias, e não é carregado automaticamente. Por exemplo, para a base do serviço `database` do Compose:
 
@@ -66,15 +61,7 @@ docker compose exec -T database psql -v ON_ERROR_STOP=1 -U mober -d mober < back
 
 Se configuraste outro utilizador ou outra base de dados, ajusta o comando. Os postos carregados têm nomes começados por `Demo` e não são dados operacionais. Esta carga não implementa a criação e gestão de hubs e bicicletas por administradores.
 
-Para preparar a imagem do frontend para um ambiente de deploy, a partir da raiz:
-
-```bash
-docker build -t mober-frontend frontend
-```
-
-O contentor escuta por omissão na porta `5173`. Define `MOBER_BACKEND_URL` como a origem HTTP ou HTTPS acessível **a partir do contentor** (por exemplo, `http://backend:8080` se o serviço `backend` existir na mesma rede Docker). `localhost` dentro do contentor refere-se ao próprio contentor, não ao computador anfitrião. O `docker-compose.yml` configura o backend e a base de dados, mas ainda não configura um serviço frontend; a ligação do frontend e a sua publicação têm de ser integradas no ambiente escolhido pela equipa. O frontend requer internet para o Leaflet e o mapa OpenStreetMap. A geolocalização no ambiente publicado requer HTTPS.
-
-O workflow `frontend-ci.yml` instala as dependências, executa os testes e constrói a imagem em pushes e pull requests. A configuração só será executada no GitHub depois de esta alteração ser enviada; o deploy automático e os checks obrigatórios de branch são configurados separadamente.
+O workflow `frontend-ci.yml` instala as dependências e executa os testes JavaScript em pushes e pull requests.
 
 Para parar a aplicação, usa `Ctrl+C` no primeiro terminal. Nesse terminal, ainda na pasta `backend/`, executa os testes (precisam do Docker, para o PostgreSQL descartável) e gera o JAR com o mesmo objetivo Maven usado no CI:
 

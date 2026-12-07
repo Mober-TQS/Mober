@@ -2,7 +2,6 @@ import { availabilityUrl, requestLocation } from "./location.js";
 
 const $ = (id) => document.getElementById(id);
 
-let token = null;
 let location = null;
 let hubs = [];
 let showAll = false;
@@ -28,8 +27,6 @@ const make = (tag, className, value) => {
 };
 
 function initializeMap() {
-  if (window.location.protocol === "file:") return;
-
   if (!window.L) {
     $("map-message").hidden = false;
     return;
@@ -179,28 +176,9 @@ async function load() {
   hubs = [];
   loaded = false;
   render();
-  if (!token) {
-    notice(
-      "Inicia sessão para consultar a disponibilidade dos postos.",
-    );
-    return;
-  }
   notice("A carregar os postos…");
   try {
-    const response = await fetch(availabilityUrl(location), {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (current !== requestId) return;
-    if (response.status === 401) {
-      token = null;
-      updateSession();
-      throw new Error("A sessão expirou. Inicia sessão novamente.");
-    }
-    if (response.status === 503)
-      throw new Error("A disponibilidade está temporariamente indisponível.");
-    if (!response.ok)
-      throw new Error("Não foi possível carregar os postos. Tenta novamente.");
-    const data = await response.json();
+    const data = await Mober.api.availability(availabilityUrl(location));
     if (current !== requestId) return;
     if (!Array.isArray(data))
       throw new Error("A resposta dos postos é inválida.");
@@ -216,11 +194,6 @@ async function load() {
     if (current === requestId)
       notice(error.message || "Não foi possível contactar a aplicação.", true);
   }
-}
-
-function updateSession() {
-  $("login-form").hidden = !!token;
-  $("logout").hidden = !token;
 }
 
 $("refresh").addEventListener("click", load);
@@ -270,45 +243,9 @@ $("show-all").addEventListener("click", () => {
   render();
 });
 
-$("login-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const data = new FormData(form);
-  const button = form.querySelector("button");
-  button.disabled = true;
-  try {
-    const response = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: data.get("email"),
-        password: data.get("password"),
-      }),
-    });
-    if (!response.ok)
-      throw new Error(
-        response.status === 401
-          ? "Email ou palavra-passe incorretos."
-          : "Não foi possível iniciar sessão.",
-      );
-    const body = await response.json();
-    if (!body.token) throw new Error("Resposta de autenticação inválida.");
-    token = body.token;
-    form.reset();
-    updateSession();
-    load();
-  } catch (error) {
-    notice(error.message || "Não foi possível contactar a aplicação.", true);
-  } finally {
-    button.disabled = false;
-  }
-});
-
-$("logout").addEventListener("click", () => {
-  token = null;
-  updateSession();
-  load();
-});
-initializeMap();
-updateSession();
-load();
+// A sessão é a mesma das restantes páginas (js/api.js); sem ela, requireLogin vai para o login
+Mober.renderNav("map.html");
+if (Mober.requireLogin()) {
+  initializeMap();
+  await load();
+}

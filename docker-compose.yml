@@ -28,29 +28,14 @@ services:
       DB_USER: ${DB_USER:-mober}
       DB_PASSWORD: ${DB_PASSWORD:-mober}
       MOBER_JWT_SECRET: ${MOBER_JWT_SECRET:-}
-    ports:
-      - "8080:8080"
-    depends_on:
-      database:
-        condition: service_healthy
-    mem_limit: 768m
-    restart: unless-stopped
-
-  backend:
-    build:
-      context: ./backend
-    container_name: mober-backend
-    environment:
-      DB_URL: jdbc:postgresql://database:5432/mober
-      DB_USER: ${DB_USER:-mober}
-      DB_PASSWORD: ${DB_PASSWORD:-mober}
-      MOBER_JWT_SECRET: ${MOBER_JWT_SECRET:?Define MOBER_JWT_SECRET (mínimo 32 caracteres)}
       MOBER_ADMIN_EMAIL: ${MOBER_ADMIN_EMAIL:-}
       MOBER_ADMIN_PASSWORD: ${MOBER_ADMIN_PASSWORD:-}
     ports:
       - "${MOBER_PORT:-8080}:8080"
     depends_on:
-      - database
+      database:
+        condition: service_healthy
+    mem_limit: 768m
     restart: unless-stopped
 
   broker:

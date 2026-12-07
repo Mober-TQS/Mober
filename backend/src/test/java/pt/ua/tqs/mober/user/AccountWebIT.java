@@ -20,6 +20,7 @@ import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.Route;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import com.microsoft.playwright.options.AriaRole;
 
@@ -67,6 +68,8 @@ class AccountWebIT {
 	@BeforeEach
 	void newContext() {
 		context = browser.newContext();
+		// O mapa usa Leaflet e OpenStreetMap: os testes não dependem da internet
+		context.route(url -> !url.startsWith("http://localhost"), Route::abort);
 		baseUrl = "http://localhost:" + port;
 	}
 
@@ -82,9 +85,45 @@ class AccountWebIT {
 
 		login(page, courier.getEmail(), PASSWORD);
 
+		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
+		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("A minha conta")).click();
+
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText("Rita Costa");
 		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText("Estafeta");
+	}
+
+	@Test
+	void courierSessionIsSharedWithTheMapAndSurvivesAReload() {
+		User courier = arrange("Vera Pinto", Role.COURIER, false);
+		Page page = context.newPage();
+		login(page, courier.getEmail(), PASSWORD);
+		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
+
+		page.reload();
+
+		PlaywrightAssertions.assertThat(page.locator("#topbar")).containsText("Vera Pinto");
+		PlaywrightAssertions.assertThat(page.locator("#notice"))
+				.hasText(Pattern.compile("Disponibilidade obtida|Não foram encontrados postos"));
+	}
+
+	@Test
+	void operatorGoesToTheirProfileAfterLoggingIn() {
+		User operator = arrange("Carlos Mendes", Role.OPERATOR, false);
+		Page page = context.newPage();
+
+		login(page, operator.getEmail(), PASSWORD);
+
+		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
+	}
+
+	@Test
+	void mapWithoutSessionRedirectsToTheLoginPage() {
+		Page page = context.newPage();
+
+		page.navigate(baseUrl + "/map.html");
+
+		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/index\\.html$"));
 	}
 
 	@Test
@@ -114,7 +153,7 @@ class AccountWebIT {
 		User courier = arrange("Tomás Reis", Role.COURIER, false);
 		Page page = context.newPage();
 		login(page, courier.getEmail(), PASSWORD);
-		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
+		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
 
 		page.navigate(baseUrl + "/admin-users.html");
 
@@ -130,8 +169,7 @@ class AccountWebIT {
 
 		Page adminPage = context.newPage();
 		login(adminPage, admin.getEmail(), PASSWORD);
-		PlaywrightAssertions.assertThat(adminPage).hasURL(Pattern.compile(".*/profile\\.html"));
-		adminPage.navigate(baseUrl + "/admin-users.html");
+		PlaywrightAssertions.assertThat(adminPage).hasURL(Pattern.compile(".*/admin-users\\.html"));
 		adminPage.getByLabel("Pesquisar contas").fill(courier.getEmail());
 
 		Locator row = adminPage.locator("tr").filter(new Locator.FilterOptions().setHasText(courier.getEmail()));

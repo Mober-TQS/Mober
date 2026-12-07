@@ -12,8 +12,12 @@ const Mober = (() => {
     403: "Não tens permissão para fazer isto.",
     404: "Não encontrado.",
     409: "Já existe uma conta com este email.",
+    503: "Serviço temporariamente indisponível. Tenta novamente.",
     423: "Esta conta está suspensa. Contacta um administrador.",
   };
+
+  // Página inicial de cada role depois do login; o operador ainda não tem dashboard (US-OP-01)
+  const HOME_PAGES = { COURIER: "map.html", OPERATOR: "profile.html", ADMIN: "admin-users.html" };
 
   // ---------- Sessão ----------
 
@@ -31,6 +35,10 @@ const Mober = (() => {
 
   function clearSession() {
     sessionStorage.removeItem(SESSION_KEY);
+  }
+
+  function homePage(session) {
+    return HOME_PAGES[session.user.role] || "profile.html";
   }
 
   /** Redireciona para o login se não houver sessão. Devolve a sessão atual. */
@@ -91,6 +99,7 @@ const Mober = (() => {
     refresh: () => request("/api/auth/refresh", { method: "POST" }),
     register: (name, email, password) =>
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
+    availability: (path) => request(path),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
     createUser: (name, email, password, role) =>
@@ -140,6 +149,7 @@ const Mober = (() => {
   function renderNav(active) {
     const session = getSession();
     const links = [
+      ["map.html", "Encontrar bicicleta", true],
       ["profile.html", "A minha conta", true],
       ["admin-users.html", "Gestão de contas", true, "ADMIN"],
     ];
@@ -175,7 +185,7 @@ const Mober = (() => {
   }
 
   return {
-    api, getSession, saveSession, clearSession, requireLogin, requireRole,
+    api, getSession, saveSession, clearSession, homePage, requireLogin, requireRole,
     el, showMsg, roleBadge, statusBadge, formatDate, renderNav, logout,
     ROLE_LABELS, ROLE_VALUES: Object.keys(ROLE_LABELS),
   };

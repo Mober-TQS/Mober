@@ -10,31 +10,18 @@
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/map.css" />
     <script
       defer
       src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
       integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
       crossorigin="anonymous"
     ></script>
-    <script type="module" src="./app.js"></script>
   </head>
   <body>
-    <header class="topbar">
-      <a class="brand" href="/" aria-label="Möber, início"
-        ><span class="brand-mark">m<span>ö</span></span
-        ><span>möber<small>mobilidade para o teu dia</small></span></a
-      ><span class="header-label"
-        >ESTAFETAS <span> / </span> ENCONTRAR BICICLETA</span
-      ><span class="header-tag">AVEIRO, PT</span>
-    </header>
+    <header class="topbar" id="topbar"></header>
     <main class="shell">
-      <div id="file-warning" class="file-warning" role="alert" hidden>
-        Esta página foi aberta como ficheiro. Inicia o servidor com
-        <code>cd frontend &amp;&amp; npm start</code> e abre
-        <a href="http://127.0.0.1:5173/">http://127.0.0.1:5173/</a> para usar o
-        mapa e o login.
-      </div>
       <section class="intro">
         <div>
           <div class="eyebrow"><span></span> A TUA REDE DE MOBILIDADE</div>
@@ -108,49 +95,13 @@
           </aside>
         </div>
       </section>
-      <section id="login-section" class="login-section">
-        <div>
-          <span class="eyebrow">JÁ FAZES PARTE DA MÖBER?</span>
-          <h2>Inicia sessão para consultar a rede.</h2>
-          <p>
-            Os teus dados de acesso são enviados apenas para o backend
-            configurado.
-          </p>
-        </div>
-        <form id="login-form" class="login-form">
-          <label
-            >Email<input
-              name="email"
-              type="email"
-              autocomplete="username"
-              required
-              placeholder="nome@email.pt" /></label
-          ><label
-            >Palavra-passe<input
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              required
-              placeholder="••••••••" /></label
-          ><button class="button dark" type="submit">Iniciar sessão</button>
-        </form>
-        <button class="button secondary" type="button" id="logout" hidden>
-          Terminar sessão
-        </button>
-      </section>
     </main>
     <footer>
       <span class="brand-footer">möber<span>®</span></span
       ><span>MAIS MOVIMENTO. MENOS INTERRUPÇÕES.</span
       ><span>MOBILIDADE PARA QUEM NÃO PÁRA.</span>
     </footer>
-    <script>
-      if (location.protocol === "file:") {
-        document.getElementById("file-warning").hidden = false;
-        document.getElementById("map-message").textContent =
-          "Para usar o mapa, abre a aplicação através do servidor local indicado acima.";
-        document.getElementById("map-message").hidden = false;
-      }
-    </script>
+    <script src="js/api.js"></script>
+    <script type="module" src="js/map.js"></script>
   </body>
 </html>
