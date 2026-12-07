@@ -40,6 +40,7 @@ jobs:
             -Dsonar.projectKey=Mober-TQS_Mober
             -Dsonar.java.binaries=target/classes
             -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+            -Dsonar.coverage.exclusions=src/main/resources/static/**
             -Dsonar.qualitygate.wait=true
 
       - name: Import test results into Xray
