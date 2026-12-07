@@ -290,9 +290,8 @@ async function load() {
   }
 }
 
-$("refresh").addEventListener("click", () => {
-  if (courier) loadReservation();
-  load();
+$("refresh").addEventListener("click", async () => {
+  await Promise.all([load(), ...(courier ? [loadReservation()] : [])]);
 });
 
 $("location").addEventListener("click", async () => {
