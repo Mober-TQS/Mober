@@ -247,5 +247,5 @@ $("show-all").addEventListener("click", () => {
 Mober.renderNav("map.html");
 if (Mober.requireLogin()) {
   initializeMap();
-  load();
+  await load();
 }

@@ -68,7 +68,7 @@ footer {
   font-weight: 700;
 }
 .intro-note strong {
-  font: 500 21px/1.3 "Space Grotesk";
+  font: 500 21px/1.3 "Space Grotesk", sans-serif;
   margin-top: 17px;
 }
 .line-art {
@@ -97,7 +97,7 @@ footer {
 }
 .toolbar h2,
 .panel h3 {
-  font: 600 25px "Space Grotesk";
+  font: 600 25px "Space Grotesk", sans-serif;
   letter-spacing: -0.04em;
   margin: 7px 0 0;
 }
@@ -259,7 +259,7 @@ footer {
 }
 .station-count {
   margin-left: auto;
-  font: 700 19px "Space Grotesk";
+  font: 700 19px "Space Grotesk", sans-serif;
   color: #345c32;
 }
 .details {
@@ -286,7 +286,7 @@ footer {
   gap: 15px;
 }
 .brand-footer {
-  font: 700 24px "Space Grotesk";
+  font: 700 24px "Space Grotesk", sans-serif;
   letter-spacing: -1px;
   color: #e0ffab;
 }
