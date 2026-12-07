@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Criar conta</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main>
+  <div class="card center-card">
+    <h1>Junta-te à Möber</h1>
+    <p class="muted">Cria a tua conta em menos de um minuto.</p>
+    <form id="register-form">
+      <label for="name">Nome</label>
+      <input id="name" required maxlength="255" autocomplete="name">
+      <label for="email">Email</label>
+      <input id="email" type="email" required maxlength="254" autocomplete="email">
+      <label for="password">Password (mínimo 8 caracteres)</label>
+      <input id="password" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+      <div class="actions">
+        <button type="submit" id="submit-btn">Criar conta</button>
+      </div>
+    </form>
+    <div id="msg" class="msg"></div>
+    <p class="muted">Já tens conta? <a href="index.html">Entrar</a></p>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script>
+  Mober.renderNav("register.html");
+
+  document.getElementById("register-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = document.getElementById("submit-btn");
+    const msg = document.getElementById("msg");
+    button.disabled = true;
+    Mober.clearSession(); // o registo é público: não enviar um token antigo
+    try {
+      await Mober.api.register(
+        document.getElementById("name").value,
+        document.getElementById("email").value,
+        document.getElementById("password").value
+      );
+      Mober.showMsg(msg, "Conta criada! Já podes iniciar sessão.", true);
+      event.target.reset();
+    } catch (e) {
+      Mober.showMsg(msg, e.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
