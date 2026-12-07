@@ -1,6 +1,8 @@
 package pt.ua.tqs.mober.fleet;
 
+
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -27,7 +29,7 @@ class AvailabilityConsistencyTest {
 		when(hubs.findAll()).thenReturn(List.of(hub));
 		when(bicycles.findAll()).thenReturn(all);
 
-		var fleet = new FleetService(hubs, bicycles, properties).listBicycles(null, null);
+		var fleet = new FleetService(hubs, bicycles, properties, Clock.systemUTC()).listBicycles(null, null);
 		var source = new PersistentAvailabilitySource(hubs, bicycles, properties);
 		var available = new HubAvailabilityService(source).findAvailability().get(0).bikes();
 		assertThat(fleet).filteredOn(FleetService.BicycleView::eligibleForBooking)
