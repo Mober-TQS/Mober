@@ -11,17 +11,20 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
     And que existe o hub "hub-forum" com a capacidade 5
     And que existe a bicicleta "bike-1" no hub "hub-forum"
 
+  @TEST_SCRUM-149
   @BR-MAN-01
   Scenario: O administrador cria um ticket
     When o administrador cria um ticket "AVARIA" para a bicicleta "bike-1"
     Then os tickets respondem com o código 201
     And o ticket está "ABERTO" com o SLA "DENTRO_DO_PRAZO" e sem responsável
 
+  @TEST_SCRUM-145
   @BR-MAN-01
   Scenario: Não se cria um ticket para uma bicicleta que não existe
     When o administrador cria um ticket "AVARIA" para a bicicleta "bike-9"
     Then os tickets respondem com o código 404
 
+  @TEST_SCRUM-150
   @BR-MAN-02
   Scenario Outline: Só bicicletas paradas recebem tickets manuais
     Given que a bicicleta "bike-1" está no estado "<estado>"
@@ -37,6 +40,7 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
       | SUSPEITA_AVARIA | 409    |
       | RETIRADA        | 409    |
 
+  @TEST_SCRUM-147
   @BR-MAN-03
   Scenario: Não se repete um ticket do mesmo tipo por concluir
     When o administrador cria um ticket "AVARIA" para a bicicleta "bike-1"
@@ -45,12 +49,14 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
     When o administrador cria um ticket "REVISAO_PREVENTIVA" para a bicicleta "bike-1"
     Then os tickets respondem com o código 201
 
+  @TEST_SCRUM-142
   @BR-MAN-03
   Scenario: Um ticket concluído não impede um novo
     Given que a bicicleta "bike-1" tem um ticket concluído
     When o administrador cria um ticket "AVARIA" para a bicicleta "bike-1"
     Then os tickets respondem com o código 201
 
+  @TEST_SCRUM-143
   @BR-MAN-04
   Scenario Outline: Uma avaria ou um acidente impede reservas, uma revisão não
     Given "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-1"
@@ -65,6 +71,7 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
       | ACIDENTE           | 0         |
       | REVISAO_PREVENTIVA | 1         |
 
+  @TEST_SCRUM-151
   @BR-MAN-05
   Scenario: Os tickets em risco de violar o SLA destacam-se
     Given que existe a bicicleta "bike-2" no hub "hub-forum"
@@ -80,6 +87,7 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
     When o administrador lista os tickets com o SLA "EM_RISCO"
     Then a lista de tickets mostra por ordem as bicicletas "bike-3"
 
+  @TEST_SCRUM-148
   @BR-MAN-06
   Scenario: O administrador atribui um ticket urgente e depois reatribui-o
     Given que existe o utilizador "dina@mober.test" com o role "OPERATOR" e sessão iniciada
@@ -91,6 +99,7 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
     Then os tickets respondem com o código 200
     And o ticket está "EM_CURSO" e o responsável é "dina@mober.test"
 
+  @TEST_SCRUM-152
   @BR-MAN-06
   Scenario: Não se atribui um ticket a um estafeta
     Given que existe o utilizador "andre@mober.test" com o role "COURIER" e sessão iniciada
@@ -98,12 +107,14 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
     When o administrador atribui o ticket da bicicleta "bike-1" a "andre@mober.test"
     Then os tickets respondem com o código 409
 
+  @TEST_SCRUM-146
   @BR-MAN-06
   Scenario: Não se atribui um ticket concluído
     Given que a bicicleta "bike-1" tem um ticket concluído
     When o administrador atribui o ticket da bicicleta "bike-1" a "carlos@mober.test"
     Then os tickets respondem com o código 409
 
+  @TEST_SCRUM-144
   @BR-MAN-07
   Scenario: Um operador não supervisiona tickets
     When "carlos@mober.test" tenta listar os tickets
