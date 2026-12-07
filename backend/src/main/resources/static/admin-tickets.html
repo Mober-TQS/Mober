@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Tickets de manutenção</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main class="wide">
+  <h1>Tickets de manutenção</h1>
+  <p class="muted">Acompanha os prazos, cria tickets e atribui-os a operadores.</p>
+
+  <div class="grid">
+    <div class="card"><div class="stat-label">Por atribuir</div><div class="stat" id="s-open">—</div></div>
+    <div class="card"><div class="stat-label">Em curso</div><div class="stat" id="s-progress">—</div></div>
+    <div class="card"><div class="stat-label">SLA em risco</div><div class="stat" id="s-risk">—</div></div>
+    <div class="card"><div class="stat-label">Atrasados</div><div class="stat" id="s-late">—</div></div>
+  </div>
+
+  <div class="card">
+    <div class="toolbar">
+      <h2 style="margin:0">Tickets</h2>
+      <label for="f-status">Estado</label>
+      <select id="f-status"><option value="">Todos</option></select>
+      <label for="f-sla">SLA</label>
+      <select id="f-sla"><option value="">Todos</option></select>
+      <button class="ghost" id="reload-btn">Atualizar</button>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>N.º</th><th>Bicicleta</th><th>Problema</th><th>Origem</th><th>Estado</th><th>Prazo (SLA)</th><th>Responsável</th></tr>
+        </thead>
+        <tbody id="tickets-body"><tr><td colspan="7" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+    <div id="table-msg" class="msg" role="status"></div>
+  </div>
+
+  <div class="card">
+    <h2>Criar ticket</h2>
+    <form id="create-form">
+      <div class="form-row">
+        <div><label for="new-bike">Bicicleta</label><select id="new-bike" required></select></div>
+        <div><label for="new-type">Tipo</label><select id="new-type" required></select></div>
+      </div>
+      <label for="new-description">Descrição</label>
+      <textarea id="new-description" required maxlength="1000"></textarea>
+      <p class="muted">Uma avaria ou um acidente impede logo novas reservas da bicicleta.</p>
+      <div class="actions"><button type="submit" id="create-btn">Criar ticket</button></div>
+    </form>
+    <div id="create-msg" class="msg" role="status"></div>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script type="module">
+  const TYPES = { AVARIA: "Avaria", ACIDENTE: "Acidente", REVISAO_PREVENTIVA: "Revisão preventiva" };
+  const ALL_TYPES = { ...TYPES, RECOLHA_NAO_DEVOLVIDA: "Recolha" };
+  const STATUSES = { ABERTO: "Por atribuir", EM_CURSO: "Em curso", CONCLUIDO: "Concluído" };
+  const ORIGINS = { MANUAL: "Manual", REPORTE: "Reporte", TELEMETRIA: "Telemetria" };
+  const SLAS = {
+    DENTRO_DO_PRAZO: "Dentro do prazo", EM_RISCO: "Em risco", ATRASADO: "Atrasado",
+    CUMPRIDO: "Cumprido", INCUMPRIDO: "Incumprido",
+  };
+  const TICKETABLE = ["DISPONIVEL", "MANUTENCAO"];
+
+  const { el, api, showMsg } = Mober;
+  const $ = (id) => document.getElementById(id);
+
+  let tickets = [];
+  let operators = [];
+
+  function addOptions(select, labels) {
+    Object.entries(labels).forEach(([value, label]) => select.append(el("option", { value }, label)));
+  }
+
+  function renderStats() {
+    const count = (test) => tickets.filter(test).length;
+    $("s-open").textContent = count(t => t.status === "ABERTO");
+    $("s-progress").textContent = count(t => t.status === "EM_CURSO");
+    $("s-risk").textContent = count(t => t.sla === "EM_RISCO");
+    $("s-late").textContent = count(t => t.sla === "ATRASADO");
+  }
+
+  /** "faltam 3 h 20 min" ou "há 1 h 5 min"; nos concluídos só interessa se o prazo foi cumprido. */
+  function remaining(ticket) {
+    if (ticket.status === "CONCLUIDO") return "";
+    const minutes = Math.floor(Math.abs(new Date(ticket.dueAt) - Date.now()) / 60000);
+    const time = Math.floor(minutes / 60) + " h " + (minutes % 60) + " min";
+    return ticket.sla === "ATRASADO" ? "há " + time : "faltam " + time;
+  }
+
+  function assigneeCell(ticket) {
+    if (ticket.status === "CONCLUIDO") {
+      return el("td", {}, ticket.assignee ? ticket.assignee.name : "—");
+    }
+    const current = ticket.assignee;
+    const select = el("select", { "aria-label": "Operador do ticket " + ticket.id },
+      el("option", { value: "" }, "Escolher operador"),
+      operators.map(o => el("option", {
+        value: o.id, selected: current && current.id === o.id ? "selected" : null,
+      }, o.name)));
+    const button = el("button", {
+      onclick: () => assign(ticket, select.value),
+    }, current ? "Reatribuir" : "Atribuir");
+    return el("td", { class: "assign" },
+      current ? el("div", {}, current.name) : null, select, button);
+  }
+
+  function ticketRow(t) {
+    return el("tr", { class: "sla-" + t.sla },
+      el("td", {}, t.id),
+      el("td", {}, t.fleetId, el("div", { class: "muted" }, t.hubName || "Fora de um hub")),
+      el("td", { class: "ticket-description" }, el("strong", {}, ALL_TYPES[t.type]), el("div", {}, t.description)),
+      el("td", {}, ORIGINS[t.origin]),
+      el("td", {}, el("span", { class: "badge" }, STATUSES[t.status])),
+      el("td", {}, el("span", { class: "badge sla-" + t.sla }, SLAS[t.sla]),
+        el("div", {}, remaining(t)),
+        el("div", { class: "muted" }, Mober.formatDate(t.dueAt))),
+      assigneeCell(t));
+  }
+
+  function renderTable() {
+    const status = $("f-status").value;
+    const sla = $("f-sla").value;
+    const visible = tickets.filter(t => (!status || t.status === status) && (!sla || t.sla === sla));
+    $("tickets-body").replaceChildren(...(visible.length
+      ? visible.map(ticketRow)
+      : [el("tr", {}, el("td", { colspan: 7, class: "muted" }, "Nenhum ticket encontrado."))]));
+  }
+
+  async function loadTickets() {
+    try {
+      tickets = await api.listTickets();
+      renderStats();
+      renderTable();
+    } catch (e) {
+      showMsg("table-msg", e.message);
+    }
+  }
+
+  async function loadChoices() {
+    try {
+      const [users, bicycles] = await Promise.all([api.listUsers(), api.listBicycles()]);
+      operators = users.filter(u => u.role === "OPERATOR" && !u.suspended);
+      const usable = bicycles.filter(b => TICKETABLE.includes(b.status));
+      $("new-bike").replaceChildren(el("option", { value: "" }, "Escolher bicicleta"),
+        ...usable.map(b => el("option", { value: b.fleetId }, b.fleetId)));
+    } catch (e) {
+      showMsg("create-msg", e.message);
+    }
+  }
+
+  async function assign(ticket, operatorId) {
+    if (!operatorId) {
+      showMsg("table-msg", "Escolhe primeiro um operador.");
+      return;
+    }
+    try {
+      await api.assignTicket(ticket.id, Number(operatorId));
+      showMsg("table-msg", "Ticket " + ticket.id + " atribuído.", true);
+    } catch (e) {
+      showMsg("table-msg", e.message);
+    }
+    await loadTickets(); // mostra o estado real, também em caso de erro
+  }
+
+  async function reload() {
+    showMsg("table-msg", "");
+    await loadChoices(); // os operadores são precisos para desenhar a tabela
+    await loadTickets();
+  }
+
+  Mober.renderNav("admin-tickets.html");
+  if (Mober.requireRole("ADMIN")) {
+    addOptions($("f-status"), STATUSES);
+    addOptions($("f-sla"), SLAS);
+    addOptions($("new-type"), TYPES);
+    $("f-status").addEventListener("change", renderTable);
+    $("f-sla").addEventListener("change", renderTable);
+    $("reload-btn").addEventListener("click", reload);
+    $("create-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.target;
+      $("create-btn").disabled = true;
+      try {
+        await api.createTicket($("new-bike").value, $("new-type").value, $("new-description").value);
+        showMsg("create-msg", "Ticket criado.", true);
+        form.reset();
+        await loadTickets();
+      } catch (e) {
+        showMsg("create-msg", e.message);
+      } finally {
+        $("create-btn").disabled = false;
+      }
+    });
+    await reload();
+  }
+</script>
+</body>
+</html>

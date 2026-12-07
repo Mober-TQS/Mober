@@ -24,8 +24,8 @@ h2 { font-size: 18px; margin: 0 0 12px; }
 
 /* Formulários */
 label { display: block; margin: 12px 0 4px; font-weight: 600; font-size: 14px; }
-input, select { width: 100%; padding: 9px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; background: #fff; }
-input:focus, select:focus { outline: 2px solid #93c5fd; border-color: #2563eb; }
+input, select, textarea { width: 100%; padding: 9px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; background: #fff; }
+input:focus, select:focus, textarea:focus { outline: 2px solid #93c5fd; border-color: #2563eb; }
 .form-row { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .actions { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 
@@ -95,3 +95,18 @@ a.btn-ghost { background: #fff; color: #0f766e; border: 1px solid #0f766e; }
   .hero-title { font-size: 32px; }
   .features { margin-top: -24px; }
 }
+
+/* Tickets: alertas de SLA */
+textarea { font-family: inherit; resize: vertical; min-height: 70px; }
+main.wide { max-width: 1280px; }
+.table-scroll { overflow-x: auto; }
+.toolbar select { width: auto; }
+.toolbar label { margin: 0; }
+td.assign { white-space: nowrap; }
+td.assign button { margin-left: 6px; }
+.ticket-description { max-width: 260px; overflow-wrap: anywhere; }
+.badge.sla-EM_RISCO { background: #fef3c7; color: #92400e; font-weight: 600; }
+.badge.sla-ATRASADO, .badge.sla-INCUMPRIDO { background: #fee2e2; color: #991b1b; font-weight: 600; }
+.badge.sla-DENTRO_DO_PRAZO, .badge.sla-CUMPRIDO { background: #dcfce7; color: #166534; }
+tr.sla-EM_RISCO { background: #fffbeb; }
+tr.sla-ATRASADO { background: #fef2f2; }

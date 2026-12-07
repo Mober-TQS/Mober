@@ -100,6 +100,12 @@ const Mober = (() => {
     register: (name, email, password) =>
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
+    listBicycles: () => request("/api/bicycles"),
+    listTickets: () => request("/api/tickets"),
+    createTicket: (fleetId, type, description) =>
+      request("/api/tickets", { method: "POST", body: JSON.stringify({ fleetId, type, description }) }),
+    assignTicket: (id, operatorId) =>
+      request("/api/tickets/" + id + "/assignee", { method: "PATCH", body: JSON.stringify({ operatorId }) }),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
     createUser: (name, email, password, role) =>
@@ -151,6 +157,7 @@ const Mober = (() => {
     const links = [
       ["map.html", "Encontrar bicicleta", true],
       ["profile.html", "A minha conta", true],
+      ["admin-tickets.html", "Tickets", true, "ADMIN"],
       ["admin-users.html", "Gestão de contas", true, "ADMIN"],
     ];
 

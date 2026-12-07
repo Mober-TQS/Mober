@@ -1,0 +1,152 @@
+package pt.ua.tqs.mober.maintenance;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.Route;
+import com.microsoft.playwright.options.AriaRole;
+
+import pt.ua.tqs.mober.TestDatabaseConfig;
+import pt.ua.tqs.mober.fleet.Bicycle;
+import pt.ua.tqs.mober.fleet.BicycleRepository;
+import pt.ua.tqs.mober.fleet.Hub;
+import pt.ua.tqs.mober.fleet.HubRepository;
+import pt.ua.tqs.mober.user.Role;
+import pt.ua.tqs.mober.user.User;
+import pt.ua.tqs.mober.user.UserRepository;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+
+/** A página de tickets do administrador, no browser (US-ADM-02). */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestDatabaseConfig.class)
+class TicketWebIT {
+
+	@LocalServerPort
+	int port;
+
+	@Autowired
+	TicketRepository tickets;
+
+	@Autowired
+	BicycleRepository bicycles;
+
+	@Autowired
+	HubRepository hubs;
+
+	@Autowired
+	UserRepository users;
+
+	@Autowired
+	PasswordEncoder encoder;
+
+	private final String unique = UUID.randomUUID().toString().substring(0, 8);
+	private Playwright playwright;
+	private Page page;
+	private Hub hub;
+
+	@BeforeEach
+	void openBrowser() {
+		hub = hubs.save(new Hub("hub-" + unique, "Hub " + unique, new BigDecimal("40.6"), new BigDecimal("-8.6"), 5));
+		playwright = Playwright.create();
+		page = playwright.chromium().launch().newPage();
+		page.route(url -> !url.startsWith("http://localhost"), Route::abort);
+	}
+
+	@AfterEach
+	void cleanUp() {
+		playwright.close();
+		tickets.deleteAll();
+		bicycles.deleteAll();
+		hubs.deleteAll();
+	}
+
+	@Test
+	void administratorCreatesAndAssignsATicket() {
+		bicycles.save(new Bicycle("bike-" + unique, hub));
+		String operator = account("Carlos " + unique, Role.OPERATOR).getName();
+		logIn(Role.ADMIN);
+		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Tickets")).click();
+
+		page.getByLabel("Bicicleta").selectOption("bike-" + unique);
+		page.getByLabel("Tipo").selectOption("AVARIA");
+		page.getByLabel("Descrição").fill("<b>Travões</b> gastos");
+		page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Criar ticket")).click();
+
+		Locator row = row("bike-" + unique);
+		assertThat(row).containsText("<b>Travões</b> gastos"); // como texto, e não como HTML
+		assertThat(row).containsText("Por atribuir");
+		assertThat(row).containsText("Dentro do prazo");
+		row.locator("select").selectOption(new com.microsoft.playwright.options.SelectOption().setLabel(operator));
+		row.getByRole(AriaRole.BUTTON).click();
+
+		assertThat(row).containsText("Em curso");
+		assertThat(row.getByRole(AriaRole.BUTTON)).hasText("Reatribuir");
+		assertThat(page.locator("#s-progress")).hasText("1");
+	}
+
+	@Test
+	void ticketsAtRiskOrLateStandOut() {
+		TicketTestData.dueIn(tickets, bicycles.save(new Bicycle("risco-" + unique, hub)), 60);
+		TicketTestData.dueIn(tickets, bicycles.save(new Bicycle("atraso-" + unique, hub)), -60);
+		TicketTestData.closedOnTime(tickets, bicycles.save(new Bicycle("feito-" + unique, hub)));
+		logIn(Role.ADMIN);
+		page.navigate(url("admin-tickets.html"));
+
+		assertThat(page.locator("#tickets-body tr")).hasCount(3);
+		assertThat(page.locator("#tickets-body tr").first()).containsText("atraso-" + unique);
+		assertThat(row("atraso-" + unique)).hasClass("sla-ATRASADO");
+		assertThat(row("risco-" + unique)).hasClass("sla-EM_RISCO");
+		assertThat(row("feito-" + unique)).containsText("Cumprido");
+		assertThat(page.locator("#s-risk")).hasText("1");
+		assertThat(page.locator("#s-late")).hasText("1");
+
+		page.getByLabel("SLA", new Page.GetByLabelOptions().setExact(true)).selectOption("EM_RISCO");
+
+		assertThat(page.locator("#tickets-body tr")).hasCount(1);
+		assertThat(row("risco-" + unique)).isVisible();
+	}
+
+	@Test
+	void anOperatorCannotOpenThePage() {
+		logIn(Role.OPERATOR);
+
+		page.navigate(url("admin-tickets.html"));
+
+		assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
+		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Tickets"))).hasCount(0);
+	}
+
+	private Locator row(String text) {
+		return page.locator("#tickets-body tr").filter(new Locator.FilterOptions().setHasText(text));
+	}
+
+	private String url(String file) {
+		return "http://localhost:" + port + "/" + file;
+	}
+
+	private User account(String name, Role role) {
+		return users.save(new User(name, UUID.randomUUID() + "@mober.test", encoder.encode(unique), role));
+	}
+
+	private void logIn(Role role) {
+		page.navigate(url("index.html"));
+		page.locator("#email").fill(account("Conta " + unique, role).getEmail());
+		page.locator("#password").fill(unique);
+		page.locator("#submit-btn").click();
+		page.waitForURL(Pattern.compile(".*/(admin-users|profile)\\.html"));
+	}
+}
