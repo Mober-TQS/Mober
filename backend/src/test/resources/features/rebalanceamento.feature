@@ -10,6 +10,7 @@ Feature: Movimentação de bicicletas entre hubs e atualização de bateria (US-
     And que existe o utilizador "carlos@mober.test" com o role "OPERATOR" e sessão iniciada
 
   @BR-INV-11
+  @TEST_SCRUM-127
   Scenario: Mover uma bicicleta atualiza logo as vagas dos dois hubs
     Given que existe o hub "hub-forum" com a capacidade 2
     And que existe o hub "hub-estacao" com a capacidade 2
@@ -23,6 +24,7 @@ Feature: Movimentação de bicicletas entre hubs e atualização de bateria (US-
     Then o hub "hub-estacao" tem 1 vaga livre
 
   @BR-INV-11
+  @TEST_SCRUM-125
   Scenario: Mover para um hub cheio é recusado e nada muda
     Given que existe o hub "hub-forum" com a capacidade 2
     And que existe o hub "hub-estacao" com a capacidade 1
@@ -34,6 +36,7 @@ Feature: Movimentação de bicicletas entre hubs e atualização de bateria (US-
     Then a bicicleta "mober-bike-0001" está "DISPONIVEL" no hub "hub-forum"
 
   @BR-INV-11
+  @TEST_SCRUM-131
   Scenario: Uma bicicleta reservada não se move
     Given que existe o hub "hub-forum" com a capacidade 2
     And que existe o hub "hub-estacao" com a capacidade 2
@@ -46,6 +49,7 @@ Feature: Movimentação de bicicletas entre hubs e atualização de bateria (US-
     Then a bicicleta "mober-bike-0001" está "RESERVADA" no hub "hub-forum"
 
   @BR-INV-11
+  @TEST_SCRUM-130
   Scenario: Indicar o hub de origem errado é recusado
     Given que existe o hub "hub-forum" com a capacidade 2
     And que existe o hub "hub-estacao" com a capacidade 2
@@ -58,6 +62,7 @@ Feature: Movimentação de bicicletas entre hubs e atualização de bateria (US-
     Then a bicicleta "mober-bike-0001" está "DISPONIVEL" no hub "hub-forum"
 
   @BR-INV-12
+  @TEST_SCRUM-126
   Scenario: Registar a bateria após a troca torna a bicicleta elegível para reserva
     Given que existe o hub "hub-forum" com a capacidade 2
     And que existe a bicicleta "mober-bike-0001" no hub "hub-forum"
@@ -70,6 +75,7 @@ Feature: Movimentação de bicicletas entre hubs e atualização de bateria (US-
     Then o hub "hub-forum" tem 1 bicicleta elegível
 
   @BR-INV-12
+  @TEST_SCRUM-129
   Scenario: Não se regista a bateria de uma bicicleta em manutenção
     Given que existe o hub "hub-forum" com a capacidade 2
     And que existe a bicicleta "mober-bike-0001" no hub "hub-forum"
@@ -80,6 +86,7 @@ Feature: Movimentação de bicicletas entre hubs e atualização de bateria (US-
     Then a bateria da bicicleta "mober-bike-0001" é desconhecida e não é elegível para reserva
 
   @BR-INV-13
+  @TEST_SCRUM-128
   Scenario: Um estafeta não move bicicletas nem regista a bateria
     Given que existe o utilizador "andre@mober.test" com o role "COURIER" e sessão iniciada
     And que existe o hub "hub-forum" com a capacidade 2

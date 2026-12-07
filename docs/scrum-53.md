@@ -58,7 +58,7 @@ Segue a mesma divisão da [SCRUM-52](scrum-52.md#testes): cada regra é testada 
 | Concorrência | `FleetConcurrencyIT` | PostgreSQL | 4 corridas repetidas 10 vezes (ver abaixo) |
 | Aceitação (BDD) | `rebalanceamento.feature`, `FleetSteps` | PostgreSQL | 7 cenários `@REQ_SCRUM-53` pela API real: os dois critérios de aceitação, hub cheio, bicicleta reservada, origem errada, bateria que torna a bicicleta elegível, bicicleta em manutenção e estafeta |
 
-O teste do 80,5 apanhou um defeito real: com `Integer`, o Jackson aceita `80.5` e grava `80`. O campo é por isso um `BigDecimal` com `@Digits(integer = 3, fraction = 0)`. O mesmo acontece com a capacidade de um hub (`HubController`), que não faz parte desta issue e fica por corrigir.
+O teste do 80,5 apanhou um defeito real: com `Integer`, o Jackson aceita `80.5` e grava `80`. O campo é por isso um `BigDecimal` com `@Digits(integer = 3, fraction = 0)`.
 
 ### Corridas e o que as faz falhar
 
