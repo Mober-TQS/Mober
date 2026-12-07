@@ -10,6 +10,31 @@ services:
       - "127.0.0.1:5432:5432"
     volumes:
       - database-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    # Em CI/CD a imagem vem do GHCR (IMAGE_TAG = commit); localmente é construída a partir de ./backend
+    image: ghcr.io/mober-tqs/mober-backend:${IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+    container_name: mober-backend
+    environment:
+      DB_URL: jdbc:postgresql://database:5432/mober
+      DB_USER: ${DB_USER:-mober}
+      DB_PASSWORD: ${DB_PASSWORD:-mober}
+      MOBER_JWT_SECRET: ${MOBER_JWT_SECRET:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      database:
+        condition: service_healthy
+    mem_limit: 768m
+    restart: unless-stopped
 
   broker:
     image: eclipse-mosquitto:2.0.22
