@@ -35,6 +35,47 @@ A resposta esperada tem o código HTTP `200` e o corpo JSON `{"status":"ok"}`.
 
 Para explorar e testar os endpoints interativamente no browser, abre o Swagger UI em `http://localhost:8080/swagger-ui.html` (usa o botão **Authorize** para colar o token JWT obtido no login).
 
+### Consulta de disponibilidade dos postos (em desenvolvimento)
+
+`GET /api/hubs/availability` requer um token válido e devolve uma lista de postos ativos, cada um com `identifier`, `name`, `latitude`, `longitude`, `availableCount` e `bikes` (lista de objetos com `fleetId` e `battery`). A contagem e a lista incluem apenas bicicletas elegíveis; um posto sem bicicletas elegíveis tem contagem zero e lista vazia. O mínimo de bateria é configurável pela propriedade `mober.fleet.min-battery-percent`, com valor inicial 75.
+
+Os parâmetros opcionais `latitude` e `longitude` devem ser fornecidos em conjunto. Quando presentes, os postos são ordenados por distância em linha reta, devolvida em `distanceKm`; sem eles, `distanceKm` é nulo. A API não aplica um raio de pesquisa; o frontend filtra os resultados localmente. Coordenadas inválidas produzem `400`.
+
+A consulta lê as tabelas `hub` e `bicycle` do modelo da SCRUM-52. Uma base sem postos devolve uma lista vazia. O Hibernate usa `ddl-auto=update`; dados das antigas tabelas `hubs` e `bikes` não são migrados automaticamente. Preserva-os e define uma migração revista se forem necessários.
+
+A bateria usa `numeric(5,2)`, conforme o modelo da SCRUM-52. Valores com mais de duas casas podem ser arredondados na persistência; a elegibilidade é calculada sobre o valor persistido.
+
+### Interface do estafeta
+
+Com Node.js instalado, inicia a interface num terminal a partir da raiz:
+
+```bash
+cd frontend
+npm start
+```
+
+Abre `http://127.0.0.1:5173`. A consulta requer iniciar sessão e um backend a correr em `http://localhost:8080`, ligado ao PostgreSQL. O servidor local encaminha os pedidos de autenticação e disponibilidade para esse backend; para usar outro endereço HTTP define `MOBER_BACKEND_URL` antes de o iniciar. A sessão fica apenas na memória da página e termina ao recarregá-la. O mapa usa Leaflet e imagens OpenStreetMap pela internet; se não carregar, a lista permanece acessível. A localização é opcional e requer autorização no navegador. Quando utilizada, a interface mostra inicialmente postos até 5 km em linha reta; o utilizador pode alterar o raio ou escolher ver todos. Sem localização, mostra todos os postos. A preferência dura apenas enquanto a página estiver aberta.
+
+Para executar os testes do frontend, usa Node.js 22.13 ou superior e executa `npm ci` e depois `npm test` na pasta `frontend/`. Os testes de interface simulam o DOM, a API e a geolocalização; não substituem a validação num navegador real.
+
+Para experimentar a consulta com dados fictícios **persistidos**, existe `backend/examples/availability-demo.sql`. Usa-o apenas numa base de dados local de demonstração, depois de arrancar o backend e criar o esquema. O script exige que as tabelas `hub` e `bicycle` estejam vazias, e não é carregado automaticamente. Por exemplo, para a base do serviço `database` do Compose:
+
+```bash
+docker compose exec -T database psql -v ON_ERROR_STOP=1 -U mober -d mober < backend/examples/availability-demo.sql
+```
+
+Se configuraste outro utilizador ou outra base de dados, ajusta o comando. Os postos carregados têm nomes começados por `Demo` e não são dados operacionais. Esta carga não implementa a criação e gestão de hubs e bicicletas por administradores.
+
+Para preparar a imagem do frontend para um ambiente de deploy, a partir da raiz:
+
+```bash
+docker build -t mober-frontend frontend
+```
+
+O contentor escuta por omissão na porta `5173`. Define `MOBER_BACKEND_URL` como a origem HTTP ou HTTPS acessível **a partir do contentor** (por exemplo, `http://backend:8080` se o serviço `backend` existir na mesma rede Docker). `localhost` dentro do contentor refere-se ao próprio contentor, não ao computador anfitrião. O `docker-compose.yml` configura o backend e a base de dados, mas ainda não configura um serviço frontend; a ligação do frontend e a sua publicação têm de ser integradas no ambiente escolhido pela equipa. O frontend requer internet para o Leaflet e o mapa OpenStreetMap. A geolocalização no ambiente publicado requer HTTPS.
+
+O workflow `frontend-ci.yml` instala as dependências, executa os testes e constrói a imagem em pushes e pull requests. A configuração só será executada no GitHub depois de esta alteração ser enviada; o deploy automático e os checks obrigatórios de branch são configurados separadamente.
+
 Para parar a aplicação, usa `Ctrl+C` no primeiro terminal. Nesse terminal, ainda na pasta `backend/`, executa os testes (precisam do Docker, para o PostgreSQL descartável) e gera o JAR com o mesmo objetivo Maven usado no CI:
 
 ```bash
