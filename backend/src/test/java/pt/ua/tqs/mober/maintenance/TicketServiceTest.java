@@ -120,18 +120,22 @@ class TicketServiceTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(BicycleStatus.class)
-	void onlyAvailableOrMaintenanceBicyclesGetTickets(BicycleStatus status) {
+	@EnumSource(names = { "DISPONIVEL", "MANUTENCAO" })
+	void anIdleBicycleGetsATicket(BicycleStatus status) {
 		when(bicycle.getStatus()).thenReturn(status);
 
-		if (status == BicycleStatus.DISPONIVEL || status == BicycleStatus.MANUTENCAO) {
-			assertThat(service.create(BIKE, TicketType.AVARIA, "Travões").bicycleStatus()).isEqualTo(status);
-		} else {
-			assertThatThrownBy(() -> service.create(BIKE, TicketType.AVARIA, "Travões"))
-					.isInstanceOf(TicketException.Conflict.class).hasMessageContaining(status.name());
-			verify(tickets, never()).save(any());
-			verify(bicycles, never()).blockForFault(any());
-		}
+		assertThat(service.create(BIKE, TicketType.AVARIA, "Travões").bicycleStatus()).isEqualTo(status);
+	}
+
+	@ParameterizedTest
+	@EnumSource(mode = EnumSource.Mode.EXCLUDE, names = { "DISPONIVEL", "MANUTENCAO" })
+	void anyOtherBicycleDoesNotGetATicket(BicycleStatus status) {
+		when(bicycle.getStatus()).thenReturn(status);
+
+		assertThatThrownBy(() -> service.create(BIKE, TicketType.AVARIA, "Travões"))
+				.isInstanceOf(TicketException.Conflict.class).hasMessageContaining(status.name());
+		verify(tickets, never()).save(any());
+		verify(bicycles, never()).blockForFault(any());
 	}
 
 	@Test
@@ -189,8 +193,10 @@ class TicketServiceTest {
 	void theTicketAndTheOperatorHaveToExist() {
 		existing(1, NOW);
 
-		assertThatThrownBy(() -> service.assign(99L, 7L)).isInstanceOf(TicketException.NotFound.class);
-		assertThatThrownBy(() -> service.assign(1L, 99L)).isInstanceOf(TicketException.NotFound.class);
+		assertThatThrownBy(() -> service.assign(99L, 7L)).isInstanceOf(TicketException.NotFound.class)
+				.hasMessageContaining("Ticket");
+		assertThatThrownBy(() -> service.assign(1L, 99L)).isInstanceOf(TicketException.NotFound.class)
+				.hasMessageContaining("Operador");
 	}
 
 	// ---- listar ----

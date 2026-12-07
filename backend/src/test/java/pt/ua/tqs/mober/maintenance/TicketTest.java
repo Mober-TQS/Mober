@@ -22,13 +22,6 @@ class TicketTest {
 
 	private final Ticket ticket = new Ticket(null, TicketType.AVARIA, TicketOrigin.MANUAL, "Travões", CREATED, SLA);
 
-	@Test
-	void startsOpenAndIsDueTwentyFourHoursLater() {
-		assertThat(ticket.getStatus()).isEqualTo(TicketStatus.ABERTO);
-		assertThat(ticket.getAssignee()).isNull();
-		assertThat(ticket.getDueAt()).isEqualTo(Instant.parse("2026-12-08T10:00:00Z"));
-	}
-
 	@ParameterizedTest
 	@CsvSource({
 			"2026-12-07T10:00:00Z, DENTRO_DO_PRAZO",

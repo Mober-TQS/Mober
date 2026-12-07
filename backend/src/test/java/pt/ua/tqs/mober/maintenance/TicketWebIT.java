@@ -127,6 +127,8 @@ class TicketWebIT {
 		page.navigate(url("admin-tickets.html"));
 
 		assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
+		// só com o menu já desenhado é que a falta do link prova alguma coisa
+		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("A minha conta"))).isVisible();
 		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Tickets"))).hasCount(0);
 	}
 

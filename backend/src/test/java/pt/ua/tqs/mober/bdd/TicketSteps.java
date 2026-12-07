@@ -93,11 +93,6 @@ public class TicketSteps {
 		send(UserSteps.ADMIN_EMAIL, get("/api/tickets?sla=" + sla));
 	}
 
-	@Then("os tickets respondem com o código {int}")
-	public void respondsWith(int status) {
-		assertThat(context.lastStatus()).isEqualTo(status);
-	}
-
 	@Then("o ticket está {string} com o SLA {string} e sem responsável")
 	public void ticketIsUnassigned(String status, String sla) {
 		assertThat(context.<String>read("$.status")).isEqualTo(status);
@@ -105,10 +100,11 @@ public class TicketSteps {
 		assertThat(context.<Object>read("$.assignee")).isNull();
 	}
 
-	@Then("o ticket está {string} e tem responsável")
-	public void ticketIsAssigned(String status) {
+	@Then("o ticket está {string} e o responsável é {string}")
+	public void ticketIsAssigned(String status, String email) {
 		assertThat(context.<String>read("$.status")).isEqualTo(status);
-		assertThat(context.<Object>read("$.assignee")).isNotNull();
+		assertThat(context.<Number>read("$.assignee.id").longValue())
+				.isEqualTo(users.findByEmail(email).orElseThrow().getId());
 	}
 
 	@Then("a lista de tickets mostra por ordem as bicicletas {string}")

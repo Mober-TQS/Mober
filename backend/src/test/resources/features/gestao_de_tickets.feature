@@ -86,9 +86,10 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
     And que a bicicleta "bike-1" tem um ticket a 30 minutos do prazo
     When o administrador atribui o ticket da bicicleta "bike-1" a "carlos@mober.test"
     Then os tickets respondem com o código 200
-    And o ticket está "EM_CURSO" e tem responsável
+    And o ticket está "EM_CURSO" e o responsável é "carlos@mober.test"
     When o administrador atribui o ticket da bicicleta "bike-1" a "dina@mober.test"
     Then os tickets respondem com o código 200
+    And o ticket está "EM_CURSO" e o responsável é "dina@mober.test"
 
   @BR-MAN-06
   Scenario: Não se atribui um ticket a um estafeta

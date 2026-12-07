@@ -91,8 +91,10 @@ class TicketControllerTest {
 	}
 
 	static Stream<String> invalidTickets() {
-		return Stream.of(ticket("", "AVARIA", "Travões"), ticket("bike-1", "OUTRO", "Travões"),
-				ticket("bike-1", "AVARIA", " "), ticket("bike-1", "AVARIA", "a".repeat(1001)), "{}");
+		// cada pedido tem um só campo errado, para cada validação ter um teste que só ela faz passar
+		return Stream.of(ticket("", "AVARIA", "Travões"), ticket("b".repeat(65), "AVARIA", "Travões"),
+				ticket("bike-1", "OUTRO", "Travões"), "{\"fleetId\":\"bike-1\",\"description\":\"Travões\"}",
+				ticket("bike-1", "AVARIA", " "), ticket("bike-1", "AVARIA", "a".repeat(1001)));
 	}
 
 	@ParameterizedTest
@@ -126,11 +128,9 @@ class TicketControllerTest {
 				.thenThrow(new TicketException.Conflict("concluído"))
 				.thenThrow(new TicketException.InvalidRequest("inválido"));
 
-		for (int expected : new int[] { 404, 409, 400 }) {
-			send(Role.ADMIN, patch("/api/tickets/1/assignee"), "{\"operatorId\":7}")
-					.andExpect(status().is(expected))
-					.andExpect(jsonPath("$.detail").isNotEmpty());
-		}
+		expectProblem(404, "não existe");
+		expectProblem(409, "concluído");
+		expectProblem(400, "inválido");
 	}
 
 	@ParameterizedTest
@@ -148,6 +148,12 @@ class TicketControllerTest {
 		mvc.perform(get("/api/tickets")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/api/tickets")).andExpect(status().isUnauthorized());
 		mvc.perform(patch("/api/tickets/1/assignee")).andExpect(status().isUnauthorized());
+	}
+
+	private void expectProblem(int expected, String detail) throws Exception {
+		send(Role.ADMIN, patch("/api/tickets/1/assignee"), "{\"operatorId\":7}")
+				.andExpect(status().is(expected))
+				.andExpect(jsonPath("$.detail").value(detail));
 	}
 
 	private static String ticket(String fleetId, String type, String description) {
