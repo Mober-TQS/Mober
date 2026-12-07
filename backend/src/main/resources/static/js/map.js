@@ -11,6 +11,14 @@ let selectedId = null;
 let map;
 let markers = [];
 let requestId = 0;
+let courier = false;
+let activeReservation = null;
+let reservationKnown = false;
+let reservationPending = false;
+let reservationRequestId = 0;
+let expirationTimer;
+let reservationMessage = "";
+let reservationError = false;
 
 const notice = (message, error = false) => {
   $("notice").textContent = message;
@@ -162,17 +170,103 @@ function showDetails() {
     return;
   }
   const list = make("ul");
-  hub.bikes.forEach((bike) =>
-    list.append(
-      make("li", "", `Bicicleta ${bike.fleetId} · ${bike.battery}% de bateria`),
-    ),
-  );
+  hub.bikes.forEach((bike) => {
+    const item = make("li", "bike-row");
+    item.append(make("span", "", `Bicicleta ${bike.fleetId} · ${bike.battery}% de bateria`));
+    if (courier) {
+      const button = make("button", "button dark", "Reservar");
+      button.type = "button";
+      button.setAttribute("aria-label", `Reservar bicicleta ${bike.fleetId}`);
+      button.disabled = !reservationKnown || reservationPending || !!activeReservation;
+      button.addEventListener("click", () => reserve(bike.fleetId));
+      item.append(button);
+    }
+    list.append(item);
+  });
   box.append(list);
+}
+
+function renderReservation() {
+  if (!courier) return;
+  const status = $("reservation-status");
+  status.replaceChildren();
+  if (activeReservation) {
+    const date = new Date(activeReservation.expiresAt);
+    status.append(make("p", "", `Bicicleta ${activeReservation.bicycleFleetId} · ${activeReservation.hub.name}`));
+    status.append(make("p", "", `Levanta até ${date.toLocaleString("pt-PT")}.`));
+  } else if (!reservationMessage) {
+    status.append(make("p", "", reservationKnown ? "Não tens uma reserva ativa." : "A consultar a tua reserva…"));
+  }
+  if (reservationMessage) status.append(make("p", reservationError ? "error" : "", reservationMessage));
+  if (selectedId != null) showDetails();
+}
+
+function scheduleExpirationCheck(reservation) {
+  window.clearTimeout(expirationTimer);
+  const delay = Date.parse(reservation.expiresAt) - Date.now();
+  if (Number.isFinite(delay) && delay > 0) {
+    expirationTimer = window.setTimeout(async () => {
+      await loadReservation();
+      await load();
+      // A libertação física pode ocorrer depois do prazo, até à próxima execução periódica.
+      window.setTimeout(load, 16000);
+      window.setTimeout(load, 61000);
+    }, Math.min(delay + 1000, 2147483647));
+  }
+}
+
+async function loadReservation() {
+  const current = ++reservationRequestId;
+  try {
+    const result = await Mober.api.activeReservation();
+    if (current !== reservationRequestId) return;
+    activeReservation = result;
+    reservationKnown = true;
+    if (reservationError || !result) reservationMessage = "";
+    reservationError = false;
+    if (result) scheduleExpirationCheck(result);
+    else window.clearTimeout(expirationTimer);
+  } catch (error) {
+    if (current !== reservationRequestId) return;
+    reservationKnown = false;
+    reservationMessage = error.message || "Não foi possível consultar a reserva.";
+    reservationError = true;
+  }
+  renderReservation();
+}
+
+async function reserve(fleetId) {
+  if (reservationPending || !reservationKnown || activeReservation) return;
+  reservationPending = true;
+  reservationMessage = "A reservar bicicleta…";
+  reservationError = false;
+  renderReservation();
+  try {
+    const result = await Mober.api.reserve(fleetId);
+    ++reservationRequestId;
+    activeReservation = result;
+    reservationKnown = true;
+    reservationMessage = "Reserva confirmada.";
+    scheduleExpirationCheck(result);
+  } catch (error) {
+    const message = error.code === "ACTIVE_RESERVATION_EXISTS"
+      ? "Já tens uma reserva ativa."
+      : error.code === "BICYCLE_NOT_ELIGIBLE"
+        ? "Esta bicicleta deixou de estar disponível. Escolhe outra."
+        : error.message || "Não foi possível reservar a bicicleta.";
+    // Mesmo após erro de rede, a reserva pode ter sido criada no servidor.
+    await loadReservation();
+    reservationMessage = message;
+    reservationError = true;
+  } finally {
+    reservationPending = false;
+    renderReservation();
+    await load();
+  }
 }
 
 async function load() {
   const current = ++requestId;
-  selectedId = null;
   hubs = [];
   loaded = false;
   render();
@@ -196,7 +290,10 @@ async function load() {
   }
 }
 
-$("refresh").addEventListener("click", load);
+$("refresh").addEventListener("click", () => {
+  if (courier) loadReservation();
+  load();
+});
 
 $("location").addEventListener("click", async () => {
   $("location").disabled = true;
@@ -245,7 +342,11 @@ $("show-all").addEventListener("click", () => {
 
 // A sessão é a mesma das restantes páginas (js/api.js); sem ela, requireLogin vai para o login
 Mober.renderNav("map.html");
-if (Mober.requireLogin()) {
+const session = Mober.requireLogin();
+if (session) {
+  courier = session.user.role === "COURIER";
+  $("reservation-panel").hidden = !courier;
   initializeMap();
   await load();
+  if (courier) await loadReservation();
 }
