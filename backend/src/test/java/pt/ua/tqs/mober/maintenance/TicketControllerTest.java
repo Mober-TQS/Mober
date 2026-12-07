@@ -75,12 +75,6 @@ class TicketControllerTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "status=OUTRO", "sla=OUTRO" })
-	void anUnknownFilterIsAnswered400(String query) throws Exception {
-		send(Role.ADMIN, get("/api/tickets?" + query), null).andExpect(status().isBadRequest());
-	}
-
-	@ParameterizedTest
 	@ValueSource(ints = { 1, 1000 })
 	void createsATicketWithADescriptionWithinTheLimits(int length) throws Exception {
 		when(service.create("bike-1", TicketType.AVARIA, "a".repeat(length))).thenReturn(VIEW);

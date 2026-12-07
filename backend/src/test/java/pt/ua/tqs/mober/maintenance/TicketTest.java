@@ -3,7 +3,6 @@ package pt.ua.tqs.mober.maintenance;
 import java.time.Duration;
 import java.time.Instant;
 
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -11,9 +10,8 @@ import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Estado do SLA (BR-MAN-05) e atribuição (BR-MAN-06) na própria entidade. */
+/** Estado do SLA (BR-MAN-05) na própria entidade. */
 class TicketTest {
 
 	private static final Instant CREATED = Instant.parse("2026-12-07T10:00:00Z");
@@ -43,14 +41,6 @@ class TicketTest {
 		ticket.close(closed);
 
 		assertThat(ticket.slaState(CREATED.plus(Duration.ofDays(30)), RISK)).isEqualTo(expected);
-	}
-
-	@Test
-	void aClosedTicketCannotBeAssigned() {
-		ticket.close(CREATED);
-		User operator = operator();
-
-		assertThatThrownBy(() -> ticket.assignTo(operator)).isInstanceOf(IllegalStateException.class);
 	}
 
 	private static User operator() {

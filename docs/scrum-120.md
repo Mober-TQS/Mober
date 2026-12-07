@@ -31,7 +31,7 @@ A página do administrador é `admin-tickets.html`.
 
 | Tipo | Ficheiros |
 | :--- | :--- |
-| Unitários | `TicketTest`, `TicketServiceTest`, `TicketPropertiesTest` |
+| Unitários | `TicketTest`, `TicketServiceTest` |
 | Camada web | `TicketControllerTest` |
 | Concorrência (PostgreSQL) | `TicketConcurrencyIT` |
 | Browser (Playwright) | `TicketWebIT` |

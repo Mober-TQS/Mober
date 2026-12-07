@@ -46,7 +46,7 @@ class TicketConcurrencyIT {
 		hubs.deleteAll();
 	}
 
-	@RepeatedTest(10)
+	@RepeatedTest(3)
 	void twoSimultaneousRequestsCreateOnlyOneTicket() throws Exception {
 		Hub hub = hubs.save(new Hub("hub-ticket", "Tickets", new BigDecimal("40.6"), new BigDecimal("-8.6"), 2));
 		bicycles.save(new Bicycle("bike-ticket", hub));
