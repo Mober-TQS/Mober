@@ -35,7 +35,7 @@
 
   if (Mober.getSession() && !params.get("expired")) {
     // Já tem sessão iniciada
-    location.replace("profile.html");
+    location.replace(Mober.homePage(Mober.getSession()));
   } else if (params.get("expired")) {
     Mober.clearSession();
     Mober.showMsg(msg, "A sessão expirou. Inicia sessão novamente.");
@@ -52,7 +52,7 @@
         document.getElementById("password").value
       );
       Mober.saveSession(session);
-      location.href = "profile.html";
+      location.href = Mober.homePage(session);
     } catch (e) {
       Mober.showMsg(msg, e.message);
     } finally {
