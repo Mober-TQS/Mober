@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * Passos da gestão de frota (US-ADM-01). O contexto Spring é o de {@link UserSteps}; todas as ações passam pela
+ * Passos da gestão de frota (US-ADM-01) e do rebalanceamento (US-OP-03). O contexto Spring é o de {@link UserSteps}; todas as ações passam pela
  * API real, com segurança e base de dados.
  *
  * <p>Os passos {@code @When} fazem os pedidos; os passos {@code @Then} só verificam a última resposta, guardada
@@ -163,6 +163,28 @@ public class FleetSteps {
 		send(get("/api/bicycles"), context.tokenOf(email), null);
 	}
 
+	@When("{string} move a bicicleta {string} do hub {string} para o hub {string}")
+	public void userMovesBicycle(String email, String fleetId, String from, String to) throws Exception {
+		send(patch("/api/bicycles/" + fleetId + "/hub"), context.tokenOf(email), """
+				{"fromHubIdentifier":"%s","toHubIdentifier":"%s"}""".formatted(from, to));
+	}
+
+	@When("{string} regista {int} % de bateria na bicicleta {string}")
+	public void userRecordsBattery(String email, int percent, String fleetId) throws Exception {
+		send(patch("/api/bicycles/" + fleetId + "/battery"), context.tokenOf(email),
+				"{\"batteryPercent\":%d}".formatted(percent));
+	}
+
+	@When("{string} consulta o hub {string}")
+	public void userReadsHub(String email, String identifier) throws Exception {
+		send(get("/api/hubs/" + identifier), context.tokenOf(email), null);
+	}
+
+	@When("{string} consulta a bicicleta {string}")
+	public void userReadsBicycle(String email, String fleetId) throws Exception {
+		send(get("/api/bicycles/" + fleetId), context.tokenOf(email), null);
+	}
+
 	@When("alguém sem sessão consulta os hubs")
 	public void anonymousListsHubs() throws Exception {
 		send(get("/api/hubs"), null, null);
@@ -184,6 +206,19 @@ public class FleetSteps {
 	public void hubHasFreeSlots(String identifier, int freeSlots) {
 		assertThat(context.<String>read("$.identifier")).isEqualTo(identifier);
 		assertThat(context.<Integer>read("$.freeSlots")).isEqualTo(freeSlots);
+	}
+
+	@Then("o hub {string} tem {int} bicicleta(s) elegível/elegíveis")
+	public void hubHasEligibleBicycles(String identifier, int eligible) {
+		assertThat(context.<String>read("$.identifier")).isEqualTo(identifier);
+		assertThat(context.<Integer>read("$.eligibleBicycles")).isEqualTo(eligible);
+	}
+
+	@Then("a bicicleta {string} tem a bateria {int} e é elegível para reserva")
+	public void batteryIsRecordedAndEligible(String fleetId, int percent) {
+		assertThat(context.<String>read("$.fleetId")).isEqualTo(fleetId);
+		assertThat(context.<Number>read("$.batteryPercent").intValue()).isEqualTo(percent);
+		assertThat(context.<Boolean>read("$.eligibleForBooking")).isTrue();
 	}
 
 	@Then("a lista de hubs está vazia")

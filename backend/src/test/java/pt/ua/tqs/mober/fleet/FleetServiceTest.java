@@ -1,6 +1,9 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -35,6 +38,8 @@ class FleetServiceTest {
 	private static final BigDecimal LAT = new BigDecimal("40.6412");
 	private static final BigDecimal LON = new BigDecimal("-8.6501");
 	private static final String FLEET_ID = "mober-bike-0001";
+	private static final Instant NOW = Instant.parse("2026-12-06T10:15:30Z");
+	private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
 	@Mock
 	HubRepository hubs;
@@ -52,7 +57,7 @@ class FleetServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")));
+		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")), CLOCK);
 		hub = new Hub("hub-forum", "Forum Aveiro", LAT, LON, 3);
 	}
 
@@ -109,6 +114,27 @@ class FleetServiceTest {
 
 		assertThat(view.occupied()).isEqualTo(2);
 		assertThat(view.freeSlots()).isEqualTo(1);
+	}
+
+	/**
+	 * Só conta as bicicletas que se podem reservar; os limites da elegibilidade (74 %, 75 %, avaria, hub inativo)
+	 * estão em {@code BicycleTest}.
+	 */
+	@Test
+	void aHubCountsOnlyItsEligibleBicycles() {
+		Bicycle charged = new Bicycle("mober-bike-0001", hub);
+		charged.setBatteryPercent(new BigDecimal("80"));
+		Bicycle lowBattery = new Bicycle("mober-bike-0002", hub);
+		lowBattery.setBatteryPercent(new BigDecimal("40"));
+		Bicycle unknownBattery = new Bicycle("mober-bike-0003", hub);
+		when(hubs.findByIdentifier("hub-forum")).thenReturn(Optional.of(hub));
+		when(bicycles.countByCurrentHub(hub)).thenReturn(3L);
+		when(bicycles.findByCurrentHubIdentifier("hub-forum")).thenReturn(List.of(charged, lowBattery, unknownBattery));
+
+		HubView view = service.getHub("hub-forum");
+
+		assertThat(view.occupied()).isEqualTo(3);
+		assertThat(view.eligibleBicycles()).isEqualTo(1);
 	}
 
 	@Test
@@ -345,6 +371,158 @@ class FleetServiceTest {
 		assertFails(() -> service.changeStatus(FLEET_ID, target, "hub-forum"), FleetException.InvalidTransition.class);
 	}
 
+	// ---- mover entre hubs (BR-INV-11) ----
+
+	private Hub destination() {
+		return new Hub("hub-estacao", "Estação de Aveiro", LAT, LON, 2);
+	}
+
+	@Test
+	void movingAnAvailableBicycleChangesItsHubAndKeepsItAvailable() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Hub target = destination();
+		when(hubs.findByIdentifierForUpdate("hub-estacao")).thenReturn(Optional.of(target));
+		when(bicycles.countByCurrentHub(target)).thenReturn(1L); // capacidade 2: a última vaga
+
+		BicycleView view = service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao");
+
+		assertThat(view.hubIdentifier()).isEqualTo("hub-estacao");
+		assertThat(view.status()).isEqualTo(BicycleStatus.DISPONIVEL);
+		assertThat(bicycle.getCurrentHub()).isSameAs(target);
+	}
+
+	/** Não há nada a mover: recusa antes de bloquear ou ler o que quer que seja. */
+	@Test
+	void movingToTheSameHubIsAnInvalidRequestThatDoesNotTouchTheDatabase() {
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-forum"), FleetException.InvalidRequest.class);
+		verify(bicycles, never()).findByFleetIdForUpdate(any());
+	}
+
+	@Test
+	void movingAnUnknownBicycleIsNotFound() {
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.NotFound.class);
+	}
+
+	/** Uma reservada já foi prometida a um estafeta; as restantes não estão (ou não ficam) num hub. */
+	@ParameterizedTest
+	@EnumSource(value = BicycleStatus.class, names = { "RESERVADA", "EM_USO", "SUSPEITA_AVARIA", "MANUTENCAO",
+			"RETIRADA" })
+	void onlyAnAvailableBicycleCanBeMoved(BicycleStatus current) {
+		Bicycle bicycle = bicycleIn(current);
+		Hub before = bicycle.getCurrentHub();
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.NotAvailable.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(before);
+		assertThat(bicycle.getStatus()).isEqualTo(current);
+	}
+
+	/** O operador indicou uma origem que não é onde a bicicleta está: identificador errado ou vista desatualizada. */
+	@Test
+	void movingFromTheWrongHubIsALocationMismatch() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-outro", "hub-estacao"), FleetException.LocationMismatch.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+	}
+
+	@Test
+	void aBicycleBlockedByAFaultCannotBeMoved() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		bicycle.setFaultBlocked(true);
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.FaultBlocked.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+	}
+
+	@Test
+	void movingIntoAFullHubIsRejectedAndKeepsTheBicycleWhereItWas() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Hub target = destination();
+		when(hubs.findByIdentifierForUpdate("hub-estacao")).thenReturn(Optional.of(target));
+		when(bicycles.countByCurrentHub(target)).thenReturn(2L);
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.HubFull.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+	}
+
+	@Test
+	void movingIntoAnInactiveHubIsRejected() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Hub target = destination();
+		target.deactivate();
+		when(hubs.findByIdentifierForUpdate("hub-estacao")).thenReturn(Optional.of(target));
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao"), FleetException.HubInactive.class);
+		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+	}
+
+	@Test
+	void movingIntoAnUnknownHubIsNotFound() {
+		bicycleIn(BicycleStatus.DISPONIVEL);
+
+		assertFails(() -> service.moveBicycle(FLEET_ID, "hub-forum", "hub-x"), FleetException.NotFound.class);
+	}
+
+	/**
+	 * Esvaziar um hub inativo é permitido: a origem nunca é bloqueada nem validada (libertar uma vaga não precisa
+	 * de bloqueio, e assim dois movimentos cruzados não se esperam um ao outro).
+	 */
+	@Test
+	void aBicycleCanLeaveAnInactiveHub() {
+		hub.deactivate();
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		Hub target = destination();
+		when(hubs.findByIdentifierForUpdate("hub-estacao")).thenReturn(Optional.of(target));
+
+		service.moveBicycle(FLEET_ID, "hub-forum", "hub-estacao");
+
+		assertThat(bicycle.getCurrentHub()).isSameAs(target);
+		verify(hubs, never()).findByIdentifierForUpdate("hub-forum");
+	}
+
+	// ---- registar a bateria após uma troca no local (BR-INV-12) ----
+
+	@Test
+	void recordingTheBatteryStoresTheValueAndWhenItWasRecordedAndMakesTheBicycleEligible() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+
+		BicycleView view = service.recordBattery(FLEET_ID, 80);
+
+		assertThat(view.batteryPercent()).isEqualByComparingTo("80");
+		assertThat(view.eligibleForBooking()).isTrue();
+		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("80");
+		assertThat(bicycle.getBatteryUpdatedAt()).isEqualTo(NOW);
+	}
+
+	/** Só as disponíveis: as outras estão reservadas, em viagem, em manutenção ou retiradas (outros fluxos). */
+	@ParameterizedTest
+	@EnumSource(value = BicycleStatus.class, names = { "RESERVADA", "EM_USO", "SUSPEITA_AVARIA", "MANUTENCAO",
+			"RETIRADA" })
+	void theBatteryOfABicycleThatIsNotAvailableIsNotRecorded(BicycleStatus current) {
+		Bicycle bicycle = bicycleIn(current);
+
+		assertFails(() -> service.recordBattery(FLEET_ID, 80), FleetException.NotAvailable.class);
+		assertThat(bicycle.getBatteryPercent()).isNull();
+		assertThat(bicycle.getBatteryUpdatedAt()).isNull();
+	}
+
+	@Test
+	void recordingTheBatteryOfAnUnknownBicycleIsNotFound() {
+		assertFails(() -> service.recordBattery(FLEET_ID, 80), FleetException.NotFound.class);
+	}
+
+	/** A bateria é um facto sobre a bicicleta; o impedimento por avaria é que a mantém fora das reservas. */
+	@Test
+	void aBicycleBlockedByAFaultKeepsTheRecordedBatteryButIsNotEligible() {
+		Bicycle bicycle = bicycleIn(BicycleStatus.DISPONIVEL);
+		bicycle.setFaultBlocked(true);
+
+		BicycleView view = service.recordBattery(FLEET_ID, 100);
+
+		assertThat(view.batteryPercent()).isEqualByComparingTo("100");
+		assertThat(view.eligibleForBooking()).isFalse();
+	}
+
 	// ---- consulta ----
 
 	/** Cada combinação de filtros usa a sua consulta; a filtragem em si está em {@code BicycleRepositoryTest}. */
@@ -383,7 +561,7 @@ class FleetServiceTest {
 	@ParameterizedTest(name = "bateria {0} % com mínimo configurado de 80 % elegível: {1}")
 	@CsvSource({ "79.99, false", "80, true" })
 	void eligibilityInTheViewUsesTheConfiguredMinimumBattery(String battery, boolean expected) {
-		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")));
+		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")), CLOCK);
 		Bicycle bicycle = new Bicycle(FLEET_ID, hub);
 		bicycle.setBatteryPercent(new BigDecimal(battery));
 		when(bicycles.findByFleetId(FLEET_ID)).thenReturn(Optional.of(bicycle));

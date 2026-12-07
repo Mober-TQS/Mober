@@ -73,4 +73,18 @@ public abstract sealed class FleetException extends RuntimeException {
 			super(message);
 		}
 	}
+
+	/** Bicicleta que não está {@code DISPONIVEL}: não se move nem se lhe regista a bateria (BR-INV-11, BR-INV-12). */
+	public static final class NotAvailable extends FleetException {
+		NotAvailable(String message) {
+			super(message);
+		}
+	}
+
+	/** O hub de origem indicado no pedido não é onde a bicicleta está (BR-INV-11). */
+	public static final class LocationMismatch extends FleetException {
+		LocationMismatch(String message) {
+			super(message);
+		}
+	}
 }

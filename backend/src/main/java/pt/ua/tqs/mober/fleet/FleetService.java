@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -10,7 +11,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Inventário da frota (US-ADM-01): registo de hubs e bicicletas e mudanças administrativas de estado.
+ * Inventário da frota: registo de hubs e bicicletas e mudanças administrativas de estado (US-ADM-01), e
+ * rebalanceamento entre hubs (US-OP-03).
  * As regras violadas são {@link FleetException}; este serviço não conhece HTTP.
  */
 @Service
@@ -26,7 +28,7 @@ class FleetService {
 			BicycleStatus.RETIRADA, Set.of(BicycleStatus.DISPONIVEL, BicycleStatus.MANUTENCAO));
 
 	record HubView(String identifier, String name, BigDecimal latitude, BigDecimal longitude, int capacity,
-			boolean active, long occupied, long freeSlots) {
+			boolean active, long occupied, long freeSlots, long eligibleBicycles) {
 	}
 
 	record BicycleView(String fleetId, String hubIdentifier, BicycleStatus status, BigDecimal batteryPercent,
@@ -36,11 +38,13 @@ class FleetService {
 	private final HubRepository hubs;
 	private final BicycleRepository bicycles;
 	private final FleetProperties properties;
+	private final Clock clock;
 
-	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties) {
+	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties, Clock clock) {
 		this.hubs = hubs;
 		this.bicycles = bicycles;
 		this.properties = properties;
+		this.clock = clock;
 	}
 
 	@Transactional
@@ -139,6 +143,50 @@ class FleetService {
 		return view(bicycle);
 	}
 
+	/**
+	 * Mover uma bicicleta disponível de um hub para outro (BR-INV-11). A bicicleta fica bloqueada e é verificada
+	 * antes de o destino ser bloqueado (ordem: bicicleta, depois hub). A origem não é bloqueada: libertar uma vaga
+	 * não precisa disso, e assim dois movimentos cruzados nunca ficam um à espera do outro.
+	 */
+	@Transactional
+	BicycleView moveBicycle(String fleetId, String fromHubIdentifier, String toHubIdentifier) {
+		if (fromHubIdentifier.equals(toHubIdentifier)) {
+			throw new FleetException.InvalidRequest("O hub de destino tem de ser diferente do hub de origem");
+		}
+		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
+				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		if (bicycle.getStatus() != BicycleStatus.DISPONIVEL) {
+			throw new FleetException.NotAvailable(
+					"Só se movem bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
+		}
+		Hub current = bicycle.getCurrentHub();
+		if (current == null || !current.getIdentifier().equals(fromHubIdentifier)) {
+			throw new FleetException.LocationMismatch("A bicicleta não está no hub de origem indicado");
+		}
+		if (bicycle.isFaultBlocked()) {
+			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
+		}
+		placeInHub(bicycle, toHubIdentifier);
+		return view(bicycle);
+	}
+
+	/**
+	 * Registar a bateria depois de uma troca no local (BR-INV-12). A bicicleta é bloqueada: o Hibernate grava a
+	 * linha inteira, e sem bloqueio uma retirada simultânea podia ser desfeita por esta gravação.
+	 */
+	@Transactional
+	BicycleView recordBattery(String fleetId, int percent) {
+		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
+				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		if (bicycle.getStatus() != BicycleStatus.DISPONIVEL) {
+			throw new FleetException.NotAvailable(
+					"Só se regista a bateria de bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
+		}
+		bicycle.setBatteryPercent(BigDecimal.valueOf(percent));
+		bicycle.setBatteryUpdatedAt(clock.instant());
+		return view(bicycle);
+	}
+
 	private void activate(Bicycle bicycle, String hubIdentifier) {
 		if (hubIdentifier == null || hubIdentifier.isBlank()) {
 			throw new FleetException.InvalidRequest("É obrigatório indicar o hub de destino");
@@ -181,8 +229,11 @@ class FleetService {
 
 	private HubView view(Hub hub) {
 		long occupied = bicycles.countByCurrentHub(hub);
+		// A regra de elegibilidade fica num só sítio (Bicycle.isEligibleForBooking)
+		long eligible = bicycles.findByCurrentHubIdentifier(hub.getIdentifier()).stream()
+				.filter(bicycle -> bicycle.isEligibleForBooking(properties.minBatteryPercent())).count();
 		return new HubView(hub.getIdentifier(), hub.getName(), hub.getLatitude(), hub.getLongitude(),
-				hub.getCapacity(), hub.isActive(), occupied, hub.getCapacity() - occupied);
+				hub.getCapacity(), hub.isActive(), occupied, hub.getCapacity() - occupied, eligible);
 	}
 
 	private BicycleView view(Bicycle bicycle) {
