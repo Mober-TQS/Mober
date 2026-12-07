@@ -51,6 +51,11 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
 						.requestMatchers("/api/users/me").authenticated()
 						.requestMatchers("/api/users/**").hasRole(Role.ADMIN.name())
+						.requestMatchers(HttpMethod.GET, "/api/hubs/availability").authenticated()
+						// Frota (US-ADM-01): o administrador gere; o operador só consulta
+						.requestMatchers(HttpMethod.GET, "/api/hubs/**", "/api/bicycles/**")
+						.hasAnyRole(Role.ADMIN.name(), Role.OPERATOR.name())
+						.requestMatchers("/api/hubs/**", "/api/bicycles/**").hasRole(Role.ADMIN.name())
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(server -> server
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> authenticate(token, users))))

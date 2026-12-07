@@ -1,8 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
-
-import org.hibernate.annotations.Check;
+import java.util.Locale;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -10,61 +9,66 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-import jakarta.validation.constraints.DecimalMax;
-import jakarta.validation.constraints.DecimalMin;
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 
+/** Posto fixo de levantamento, devolução e carregamento. */
 @Entity
-@Table(name = "hubs")
-@Check(constraints = "capacidade > 0 and latitude between -90 and 90 and longitude between -180 and 180")
+@Table(name = "hub")
 public class Hub {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	@NotBlank
-	@Column(name = "nome", nullable = false)
-	private String nome;
+	/** Identificador de negócio escolhido pelo administrador; é o que o simulador envia em {@code hubId}. */
+	@Column(nullable = false, unique = true, length = 64)
+	private String identifier;
 
-	@NotNull
-	@DecimalMin("-90")
-	@DecimalMax("90")
+	@Column(nullable = false, length = 100)
+	private String name;
+
+	/** Nome em minúsculas: a restrição unique garante nomes únicos mesmo com pedidos simultâneos. */
+	@Column(nullable = false, unique = true, length = 100)
+	private String nameKey;
+
 	@Column(nullable = false, precision = 10, scale = 7)
 	private BigDecimal latitude;
 
-	@NotNull
-	@DecimalMin("-180")
-	@DecimalMax("180")
 	@Column(nullable = false, precision = 10, scale = 7)
 	private BigDecimal longitude;
 
-	@Min(1)
 	@Column(nullable = false)
-	private int capacidade;
+	private int capacity;
 
 	@Column(nullable = false)
-	private boolean ativo;
+	private boolean active = true;
 
 	protected Hub() {
+		// exigido pelo JPA
 	}
 
-	public Hub(String nome, BigDecimal latitude, BigDecimal longitude, int capacidade, boolean ativo) {
-		this.nome = nome;
+	public Hub(String identifier, String name, BigDecimal latitude, BigDecimal longitude, int capacity) {
+		this.identifier = identifier;
+		this.name = name;
+		this.nameKey = nameKey(name);
 		this.latitude = latitude;
 		this.longitude = longitude;
-		this.capacidade = capacidade;
-		this.ativo = ativo;
+		this.capacity = capacity;
+	}
+
+	static String nameKey(String name) {
+		return name.strip().toLowerCase(Locale.ROOT);
 	}
 
 	public Long getId() {
 		return id;
 	}
 
-	public String getNome() {
-		return nome;
+	public String getIdentifier() {
+		return identifier;
+	}
+
+	public String getName() {
+		return name;
 	}
 
 	public BigDecimal getLatitude() {
@@ -75,7 +79,16 @@ public class Hub {
 		return longitude;
 	}
 
-	public boolean isAtivo() {
-		return ativo;
+	public int getCapacity() {
+		return capacity;
+	}
+
+	public boolean isActive() {
+		return active;
+	}
+
+	/** Um hub inativo não recebe bicicletas e as que lá estão deixam de ser elegíveis. */
+	void deactivate() {
+		this.active = false;
 	}
 }

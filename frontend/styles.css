@@ -62,7 +62,6 @@ button {
 .header-label,
 .header-tag,
 .eyebrow,
-.mode-label,
 .map-caption,
 footer {
   font-size: 11px;
@@ -192,30 +191,6 @@ footer {
   display: flex;
   align-items: center;
   gap: 13px;
-}
-.mode-switch {
-  display: flex;
-  background: #f1f5ee;
-  padding: 3px;
-  border-radius: 7px;
-}
-.mode {
-  border: 0;
-  background: transparent;
-  padding: 7px 11px;
-  border-radius: 5px;
-  font-size: 13px;
-  color: #687b6b;
-}
-.mode.active {
-  background: white;
-  box-shadow: 0 1px 5px #1f38221c;
-  color: #20452e;
-  font-weight: 700;
-}
-.mode-label {
-  color: #507b37;
-  margin-left: auto;
 }
 .location-status {
   font-size: 12px;
@@ -470,9 +445,6 @@ footer {
     padding: 14px 20px;
     flex-wrap: wrap;
   }
-  .mode-label {
-    margin-left: 0;
-  }
   .location-status {
     width: 100%;
   }
@@ -501,3 +473,7 @@ footer {
   color: #244e2f;
   font-weight: 700;
 }
+
+.radius-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; }
+.radius-controls[hidden] { display: none; }
+.radius-controls input { width: 5.5rem; padding: 0.45rem; }

@@ -16,9 +16,10 @@ import io.cucumber.java.Before;
 import io.cucumber.java.pt.Dado;
 import io.cucumber.java.pt.Então;
 import io.cucumber.java.pt.Quando;
-import pt.ua.tqs.mober.fleet.Bike;
-import pt.ua.tqs.mober.fleet.BikeRepository;
-import pt.ua.tqs.mober.fleet.BikeState;
+import pt.ua.tqs.mober.fleet.Bicycle;
+import pt.ua.tqs.mober.fleet.AvailabilityFixtures;
+import pt.ua.tqs.mober.fleet.BicycleRepository;
+import pt.ua.tqs.mober.fleet.BicycleStatus;
 import pt.ua.tqs.mober.fleet.Hub;
 import pt.ua.tqs.mober.fleet.HubRepository;
 
@@ -32,8 +33,8 @@ public class BikeAvailabilitySteps {
 
 	@Autowired MockMvc mvc;
 	@Autowired HubRepository hubs;
-	@Autowired BikeRepository bikes;
-	@Value("${mober.availability.minimum-battery:75}") BigDecimal minimumBattery;
+	@Autowired BicycleRepository bikes;
+	@Value("${mober.fleet.min-battery-percent:75}") BigDecimal minimumBattery;
 
 	private Hub activeHub;
 	private int bikeNumber;
@@ -53,43 +54,43 @@ public class BikeAvailabilitySteps {
 
 	@Dado("que existe um posto ativo chamado {string}")
 	public void activeHub(String name) {
-		activeHub = hubs.save(new Hub(name, BigDecimal.ZERO, BigDecimal.ZERO, 20, true));
+		activeHub = hubs.save(AvailabilityFixtures.hub(name, BigDecimal.ZERO, BigDecimal.ZERO, 20, true));
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta disponível sem impedimento e com bateria de {int}%")
 	public void availableBike(String hub, int battery) {
-		addBike(hub, BikeState.DISPONIVEL, false, BigDecimal.valueOf(battery));
+		addBike(hub, BicycleStatus.DISPONIVEL, false, BigDecimal.valueOf(battery));
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta disponível sem impedimento e com bateria desconhecida")
 	public void unknownBattery(String hub) {
-		addBike(hub, BikeState.DISPONIVEL, false, null);
+		addBike(hub, BicycleStatus.DISPONIVEL, false, null);
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta no estado {string} sem impedimento e com bateria de {int}%")
 	public void bikeWithState(String hub, String state, int battery) {
-		addBike(hub, BikeState.valueOf(state), false, BigDecimal.valueOf(battery));
+		addBike(hub, BicycleStatus.valueOf(state), false, BigDecimal.valueOf(battery));
 	}
 
 	@Dado("que existe uma bicicleta no estado {string} e sem posto")
 	public void bikeWithoutHubInState(String state) {
-		addBike(null, BikeState.valueOf(state), false, BigDecimal.valueOf(100));
+		addBike(null, BicycleStatus.valueOf(state), false, BigDecimal.valueOf(100));
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta disponível com impedimento por avaria e bateria de {int}%")
 	public void blockedBike(String hub, int battery) {
-		addBike(hub, BikeState.DISPONIVEL, true, BigDecimal.valueOf(battery));
+		addBike(hub, BicycleStatus.DISPONIVEL, true, BigDecimal.valueOf(battery));
 	}
 
 	@Dado("que existe uma bicicleta disponível sem impedimento, com bateria de {int}% e sem posto")
 	public void bikeWithoutHub(int battery) {
-		addBike(null, BikeState.DISPONIVEL, false, BigDecimal.valueOf(battery));
+		addBike(null, BicycleStatus.DISPONIVEL, false, BigDecimal.valueOf(battery));
 	}
 
 	@Dado("que existe um posto inativo chamado {string} com uma bicicleta disponível sem impedimento e bateria de {int}%")
 	public void inactiveHub(String name, int battery) {
-		Hub inactive = hubs.save(new Hub(name, BigDecimal.ONE, BigDecimal.ONE, 10, false));
-		bikes.save(new Bike(nextId(), inactive, BikeState.DISPONIVEL, BigDecimal.valueOf(battery), false));
+		Hub inactive = hubs.save(AvailabilityFixtures.hub(name, BigDecimal.ONE, BigDecimal.ONE, 10, false));
+		bikes.save(AvailabilityFixtures.bike(nextId(), inactive, BicycleStatus.DISPONIVEL, BigDecimal.valueOf(battery), false));
 	}
 
 	@Quando("consulto as bicicletas do posto {string}")
@@ -128,11 +129,11 @@ public class BikeAvailabilitySteps {
 		assertThat(new BigDecimal(bike.get("battery").toString())).isEqualByComparingTo(BigDecimal.valueOf(battery));
 	}
 
-	private void addBike(String name, BikeState state, boolean fault, BigDecimal battery) {
+	private void addBike(String name, BicycleStatus state, boolean fault, BigDecimal battery) {
 		if (name != null) {
-			assertThat(activeHub.getNome()).isEqualTo(name);
+			assertThat(activeHub.getName()).isEqualTo(name);
 		}
-		bikes.save(new Bike(nextId(), name == null ? null : activeHub, state, battery, fault));
+		bikes.save(AvailabilityFixtures.bike(nextId(), name == null ? null : activeHub, state, battery, fault));
 	}
 
 	private String nextId() {

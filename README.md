@@ -37,13 +37,13 @@ Para explorar e testar os endpoints interativamente no browser, abre o Swagger U
 
 ### Consulta de disponibilidade dos postos (em desenvolvimento)
 
-`GET /api/hubs/availability` requer um token válido e devolve uma lista de postos ativos, cada um com `id`, `name`, `latitude`, `longitude`, `availableCount` e `bikes` (lista de objetos com `id` e `battery`). A contagem e a lista incluem apenas bicicletas elegíveis; um posto sem bicicletas elegíveis tem contagem zero e lista vazia. O mínimo de bateria é configurável pela propriedade `mober.availability.minimum-battery`, com valor inicial 75.
+`GET /api/hubs/availability` requer um token válido e devolve uma lista de postos ativos, cada um com `identifier`, `name`, `latitude`, `longitude`, `availableCount` e `bikes` (lista de objetos com `fleetId` e `battery`). A contagem e a lista incluem apenas bicicletas elegíveis; um posto sem bicicletas elegíveis tem contagem zero e lista vazia. O mínimo de bateria é configurável pela propriedade `mober.fleet.min-battery-percent`, com valor inicial 75.
 
-Os parâmetros opcionais `latitude` e `longitude` devem ser fornecidos em conjunto. Quando presentes, os postos são ordenados por distância em linha reta, devolvida em `distanceKm`; sem eles, `distanceKm` é nulo. Não é aplicado um raio de pesquisa. Coordenadas inválidas produzem `400`.
+Os parâmetros opcionais `latitude` e `longitude` devem ser fornecidos em conjunto. Quando presentes, os postos são ordenados por distância em linha reta, devolvida em `distanceKm`; sem eles, `distanceKm` é nulo. A API não aplica um raio de pesquisa; o frontend filtra os resultados localmente. Coordenadas inválidas produzem `400`.
 
-A consulta lê as tabelas `hubs` e `bikes` em PostgreSQL. As entidades implementam apenas os campos necessários a esta consulta e não substituem a gestão de frota da SCRUM-52. Uma base de dados sem postos devolve uma lista vazia. A implementação usa o esquema criado pelo Hibernate (`ddl-auto=update`); antes de integrar a SCRUM-52, é necessário reconciliar o modelo e definir migrações adequadas para dados existentes.
+A consulta lê as tabelas `hub` e `bicycle` do modelo da SCRUM-52. Uma base sem postos devolve uma lista vazia. O Hibernate usa `ddl-auto=update`; dados das antigas tabelas `hubs` e `bikes` não são migrados automaticamente. Preserva-os e define uma migração revista se forem necessários.
 
-A bateria é armazenada como `numeric` sem arredondamento a duas casas, para que um valor como 74,995% não seja tratado como 75%. Numa base de desenvolvimento que já tenha a coluna `bikes.nivel_bateria` como `numeric(5,2)`, o Hibernate pode não alterar o tipo automaticamente. Depois de confirmar o esquema e salvaguardar os dados, atualiza-o explicitamente com `ALTER TABLE bikes ALTER COLUMN nivel_bateria TYPE numeric;`. Valores já arredondados anteriormente não podem ser recuperados por esta alteração. Em ambientes partilhados, aplica a alteração por uma migração revista pela equipa.
+A bateria usa `numeric(5,2)`, conforme o modelo da SCRUM-52. Valores com mais de duas casas podem ser arredondados na persistência; a elegibilidade é calculada sobre o valor persistido.
 
 ### Interface do estafeta
 
@@ -54,11 +54,11 @@ cd frontend
 npm start
 ```
 
-Abre `http://127.0.0.1:5173`. O botão **Demonstração** mostra dados de teste claramente identificados; os dados reais requerem iniciar sessão e um backend a correr em `http://localhost:8080`. O servidor local encaminha os pedidos de autenticação e disponibilidade para esse backend; para usar outro endereço HTTP define `MOBER_BACKEND_URL` antes de o iniciar. A sessão fica apenas na memória da página e termina ao recarregá-la. O mapa usa Leaflet e imagens OpenStreetMap pela internet; se não carregar, a lista permanece acessível. A localização é opcional e requer autorização no navegador.
+Abre `http://127.0.0.1:5173`. A consulta requer iniciar sessão e um backend a correr em `http://localhost:8080`, ligado ao PostgreSQL. O servidor local encaminha os pedidos de autenticação e disponibilidade para esse backend; para usar outro endereço HTTP define `MOBER_BACKEND_URL` antes de o iniciar. A sessão fica apenas na memória da página e termina ao recarregá-la. O mapa usa Leaflet e imagens OpenStreetMap pela internet; se não carregar, a lista permanece acessível. A localização é opcional e requer autorização no navegador. Quando utilizada, a interface mostra inicialmente postos até 5 km em linha reta; o utilizador pode alterar o raio ou escolher ver todos. Sem localização, mostra todos os postos. A preferência dura apenas enquanto a página estiver aberta.
 
-Para executar os testes do frontend, usa Node.js 22.13 ou superior e executa `npm ci` e depois `npm test` na pasta `frontend/`. Os testes de interface simulam o DOM, a API e a geolocalização; não substituem a validação num navegador real. O modo de demonstração do frontend não representa disponibilidade real.
+Para executar os testes do frontend, usa Node.js 22.13 ou superior e executa `npm ci` e depois `npm test` na pasta `frontend/`. Os testes de interface simulam o DOM, a API e a geolocalização; não substituem a validação num navegador real.
 
-Para experimentar a consulta com dados fictícios **persistidos**, existe `backend/examples/availability-demo.sql`. Usa-o apenas numa base de dados local de demonstração, depois de arrancar o backend e criar o esquema. O script exige que as tabelas `hubs` e `bikes` estejam vazias, e não é carregado automaticamente. Por exemplo, para a base do serviço `database` do Compose:
+Para experimentar a consulta com dados fictícios **persistidos**, existe `backend/examples/availability-demo.sql`. Usa-o apenas numa base de dados local de demonstração, depois de arrancar o backend e criar o esquema. O script exige que as tabelas `hub` e `bicycle` estejam vazias, e não é carregado automaticamente. Por exemplo, para a base do serviço `database` do Compose:
 
 ```bash
 docker compose exec -T database psql -v ON_ERROR_STOP=1 -U mober -d mober < backend/examples/availability-demo.sql

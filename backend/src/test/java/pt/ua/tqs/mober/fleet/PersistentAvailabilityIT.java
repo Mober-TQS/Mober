@@ -33,52 +33,32 @@ class PersistentAvailabilityIT {
 
 	@Autowired MockMvc mvc;
 	@Autowired HubRepository hubs;
-	@Autowired BikeRepository bikes;
+	@Autowired BicycleRepository bikes;
 	@Autowired JdbcTemplate jdbc;
 
 	@AfterEach
 	void removeFixtures() {
-		jdbc.update("delete from bikes where identificador_frota like 'IT-%'");
-		jdbc.update("delete from hubs where nome in ('Perto', 'Vazio', 'Inativo')");
+		jdbc.update("delete from bicycle where fleet_id like 'IT-%'");
+		jdbc.update("delete from hub where name in ('Perto', 'Vazio', 'Inativo')");
 		jdbc.update("delete from users where email = 'availability-it@mober.test'");
 	}
 
 	@Test
-	void databaseRejectsInvalidValues() {
-		assertThatThrownBy(() -> jdbc.update("""
-				insert into hubs (nome, latitude, longitude, capacidade, ativo)
-				values ('Inválido', 91, 0, 1, true)
-				""")).isInstanceOf(DataIntegrityViolationException.class);
-		assertThatThrownBy(() -> jdbc.update("""
-				insert into hubs (nome, latitude, longitude, capacidade, ativo)
-				values ('Inválido', 0, 0, 0, true)
-				""")).isInstanceOf(DataIntegrityViolationException.class);
-		assertThatThrownBy(() -> jdbc.update("""
-				insert into bikes (identificador_frota, estado_operacional, nivel_bateria, impedida_avaria)
-				values ('IT-INVALID', 'DISPONIVEL', 101, false)
-				""")).isInstanceOf(DataIntegrityViolationException.class);
-		assertThatThrownBy(() -> jdbc.update("""
-				insert into bikes (identificador_frota, estado_operacional, nivel_bateria, impedida_avaria)
-				values ('IT-INVALID', 'INEXISTENTE', 75, false)
-				""")).isInstanceOf(DataIntegrityViolationException.class);
-	}
-
-	@Test
 	void loginAndAvailabilityUsePersistedData() throws Exception {
-		Hub near = hubs.save(new Hub("Perto", number("0"), number("0"), 10, true));
-		Hub empty = hubs.save(new Hub("Vazio", number("1"), number("0"), 10, true));
-		Hub inactive = hubs.save(new Hub("Inativo", number("2"), number("0"), 10, false));
+		Hub near = hubs.save(AvailabilityFixtures.hub("Perto", number("0"), number("0"), 10, true));
+		Hub empty = hubs.save(AvailabilityFixtures.hub("Vazio", number("1"), number("0"), 10, true));
+		Hub inactive = hubs.save(AvailabilityFixtures.hub("Inativo", number("2"), number("0"), 10, false));
 
-		Bike eligible = bikes.save(new Bike("IT-75", near, BikeState.DISPONIVEL, number("75"), false));
-		bikes.save(new Bike("IT-74", near, BikeState.DISPONIVEL, number("74"), false));
-		Bike fractional = bikes.save(new Bike("IT-74-995", near, BikeState.DISPONIVEL, number("74.995"), false));
-		bikes.save(new Bike("IT-UNKNOWN", near, BikeState.DISPONIVEL, null, false));
-		bikes.save(new Bike("IT-FAULT", near, BikeState.DISPONIVEL, number("100"), true));
-		bikes.save(new Bike("IT-RESERVED", near, BikeState.RESERVADA, number("100"), false));
-		bikes.save(new Bike("IT-INACTIVE", inactive, BikeState.DISPONIVEL, number("100"), false));
-		bikes.save(new Bike("IT-NO-HUB", null, BikeState.DISPONIVEL, number("100"), false));
-		assertThat(bikes.findById(fractional.getId()).orElseThrow().getNivelBateria())
-				.isEqualByComparingTo("74.995");
+		Bicycle eligible = bikes.save(AvailabilityFixtures.bike("IT-75", near, BicycleStatus.DISPONIVEL, number("75"), false));
+		bikes.save(AvailabilityFixtures.bike("IT-74", near, BicycleStatus.DISPONIVEL, number("74"), false));
+		Bicycle fractional = bikes.save(AvailabilityFixtures.bike("IT-74-99", near, BicycleStatus.DISPONIVEL, number("74.99"), false));
+		bikes.save(AvailabilityFixtures.bike("IT-UNKNOWN", near, BicycleStatus.DISPONIVEL, null, false));
+		bikes.save(AvailabilityFixtures.bike("IT-FAULT", near, BicycleStatus.DISPONIVEL, number("100"), true));
+		bikes.save(AvailabilityFixtures.bike("IT-RESERVED", near, BicycleStatus.RESERVADA, number("100"), false));
+		bikes.save(AvailabilityFixtures.bike("IT-INACTIVE", inactive, BicycleStatus.DISPONIVEL, number("100"), false));
+		bikes.save(AvailabilityFixtures.bike("IT-NO-HUB", null, BicycleStatus.DISPONIVEL, number("100"), false));
+		assertThat(bikes.findById(fractional.getId()).orElseThrow().getBatteryPercent())
+				.isEqualByComparingTo("74.99");
 
 		mvc.perform(get("/api/hubs/availability")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
@@ -95,8 +75,9 @@ class PersistentAvailabilityIT {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.length()").value(2))
 				.andExpect(jsonPath("$[0].name").value("Perto"))
+				.andExpect(jsonPath("$[0].identifier").value(near.getIdentifier()))
 				.andExpect(jsonPath("$[0].availableCount").value(1))
-				.andExpect(jsonPath("$[0].bikes[0].id").value(eligible.getId()))
+				.andExpect(jsonPath("$[0].bikes[0].fleetId").value(eligible.getFleetId()))
 				.andExpect(jsonPath("$[0].bikes[0].battery").value(75))
 				.andExpect(jsonPath("$[0].distanceKm").value(0.0))
 				.andExpect(jsonPath("$[1].name").value("Vazio"))

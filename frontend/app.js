@@ -1,12 +1,13 @@
-import { demoAvailability } from "./data.js";
 import { availabilityUrl, requestLocation } from "./location.js";
 
 const $ = (id) => document.getElementById(id);
 
-let mode = "real";
 let token = null;
 let location = null;
 let hubs = [];
+let showAll = false;
+let radiusKm = 5;
+let loaded = false;
 let selectedId = null;
 let map;
 let markers = [];
@@ -50,7 +51,16 @@ function initializeMap() {
 }
 
 function render() {
-  $("count").textContent = String(hubs.length);
+  const visibleHubs = location && !showAll
+    ? hubs.filter((hub) => Number.isFinite(hub.distanceKm) && hub.distanceKm <= radiusKm)
+    : hubs;
+  $("radius-controls").hidden = !location;
+  $("show-all").textContent = showAll ? "Aplicar raio" : "Ver todos os postos";
+  $("show-all").setAttribute("aria-pressed", String(showAll));
+  $("radius-status").textContent = location && loaded
+    ? showAll ? "A mostrar todos os postos." : `Postos até ${radiusKm} km em linha reta.`
+    : "";
+  $("count").textContent = String(visibleHubs.length);
   $("stations").replaceChildren();
   $("details").hidden = true;
 
@@ -59,22 +69,24 @@ function render() {
     markers = [];
   }
 
-  if (!hubs.length) {
+  if (!visibleHubs.length) {
     $("stations").append(
-      make("p", "panel-copy", "Não há postos para apresentar."),
+      make("p", "panel-copy", location && !showAll && loaded
+        ? `Não há postos num raio de ${radiusKm} km. Podes ver todos os postos.`
+        : "Não há postos para apresentar."),
     );
     return;
   }
 
   const bounds = [];
 
-  hubs.forEach((hub) => {
+  visibleHubs.forEach((hub) => {
     const button = make(
       "button",
-      `station${hub.id === selectedId ? " selected" : ""}`,
+      `station${hub.identifier === selectedId ? " selected" : ""}`,
     );
     button.type = "button";
-    button.setAttribute("aria-pressed", String(hub.id === selectedId));
+    button.setAttribute("aria-pressed", String(hub.identifier === selectedId));
 
     const icon = make("span", "station-icon", "◉");
     icon.setAttribute("aria-hidden", "true");
@@ -95,7 +107,7 @@ function render() {
       text,
       make("span", "station-count", String(hub.availableCount)),
     );
-    button.addEventListener("click", () => selectHub(hub.id));
+    button.addEventListener("click", () => selectHub(hub.identifier));
     $("stations").append(button);
 
     if (
@@ -113,7 +125,7 @@ function render() {
         fillColor: hub.availableCount ? "#326c38" : "#829381",
         fillOpacity: 1,
       }).addTo(map);
-      marker.on("click", () => selectHub(hub.id));
+      marker.on("click", () => selectHub(hub.identifier));
       marker.bindTooltip(make("span", "", hub.name));
       markers.push(marker);
     }
@@ -134,7 +146,7 @@ function selectHub(id) {
 }
 
 function showDetails() {
-  const hub = hubs.find((item) => item.id === selectedId);
+  const hub = hubs.find((item) => item.identifier === selectedId);
   if (!hub) return;
   const box = $("details");
   box.hidden = false;
@@ -155,7 +167,7 @@ function showDetails() {
   const list = make("ul");
   hub.bikes.forEach((bike) =>
     list.append(
-      make("li", "", `Bicicleta ${bike.id} · ${bike.battery}% de bateria`),
+      make("li", "", `Bicicleta ${bike.fleetId} · ${bike.battery}% de bateria`),
     ),
   );
   box.append(list);
@@ -165,18 +177,11 @@ async function load() {
   const current = ++requestId;
   selectedId = null;
   hubs = [];
+  loaded = false;
   render();
-  if (mode === "demo") {
-    hubs = demoAvailability(location);
-    notice(
-      "Dados de demonstração: estes postos e bicicletas não representam disponibilidade real.",
-    );
-    render();
-    return;
-  }
   if (!token) {
     notice(
-      "Inicia sessão para consultar a disponibilidade real ou escolhe Demonstração.",
+      "Inicia sessão para consultar a disponibilidade dos postos.",
     );
     return;
   }
@@ -200,6 +205,7 @@ async function load() {
     if (!Array.isArray(data))
       throw new Error("A resposta dos postos é inválida.");
     hubs = data;
+    loaded = true;
     notice(
       hubs.length
         ? "Disponibilidade obtida a partir da aplicação."
@@ -212,28 +218,10 @@ async function load() {
   }
 }
 
-function setMode(next) {
-  mode = next;
-  for (const [id, value] of [
-    ["real-mode", "real"],
-    ["demo-mode", "demo"],
-  ]) {
-    $(id).classList.toggle("active", mode === value);
-    $(id).setAttribute("aria-pressed", String(mode === value));
-  }
-  $("mode-label").textContent =
-    mode === "demo" ? "DEMONSTRAÇÃO" : "DADOS REAIS";
-  load();
-}
-
 function updateSession() {
   $("login-form").hidden = !!token;
   $("logout").hidden = !token;
 }
-
-$("real-mode").addEventListener("click", () => setMode("real"));
-
-$("demo-mode").addEventListener("click", () => setMode("demo"));
 
 $("refresh").addEventListener("click", load);
 
@@ -243,6 +231,7 @@ $("location").addEventListener("click", async () => {
   try {
     const result = await requestLocation(navigator.geolocation);
     location = result.coords;
+    showAll = false;
     const messages = {
       denied:
         "Localização recusada. Os postos são apresentados sem ordenação por distância.",
@@ -259,6 +248,26 @@ $("location").addEventListener("click", async () => {
   } finally {
     $("location").disabled = false;
   }
+});
+
+$("radius").addEventListener("change", (event) => {
+  const input = event.currentTarget;
+  const value = Number(input.value);
+  if (!input.value || !Number.isFinite(value) || value < 0.1 || value > 1000) {
+    input.value = String(radiusKm);
+    $("radius-status").textContent = "Indica um raio entre 0,1 e 1000 km.";
+    return;
+  }
+  radiusKm = value;
+  showAll = false;
+  selectedId = null;
+  render();
+});
+
+$("show-all").addEventListener("click", () => {
+  showAll = !showAll;
+  selectedId = null;
+  render();
 });
 
 $("login-form").addEventListener("submit", async (event) => {
@@ -287,7 +296,7 @@ $("login-form").addEventListener("submit", async (event) => {
     token = body.token;
     form.reset();
     updateSession();
-    setMode("real");
+    load();
   } catch (error) {
     notice(error.message || "Não foi possível contactar a aplicação.", true);
   } finally {
@@ -298,7 +307,7 @@ $("login-form").addEventListener("submit", async (event) => {
 $("logout").addEventListener("click", () => {
   token = null;
   updateSession();
-  setMode("real");
+  load();
 });
 initializeMap();
 updateSession();

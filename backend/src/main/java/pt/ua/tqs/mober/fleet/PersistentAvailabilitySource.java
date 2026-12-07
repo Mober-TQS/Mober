@@ -14,11 +14,13 @@ import pt.ua.tqs.mober.availability.HubAvailabilityService;
 public class PersistentAvailabilitySource implements HubAvailabilityService.Source {
 
 	private final HubRepository hubs;
-	private final BikeRepository bikes;
+	private final BicycleRepository bikes;
+	private final FleetProperties properties;
 
-	public PersistentAvailabilitySource(HubRepository hubs, BikeRepository bikes) {
+	public PersistentAvailabilitySource(HubRepository hubs, BicycleRepository bikes, FleetProperties properties) {
 		this.hubs = hubs;
 		this.bikes = bikes;
+		this.properties = properties;
 	}
 
 	@Override
@@ -32,8 +34,8 @@ public class PersistentAvailabilitySource implements HubAvailabilityService.Sour
 	@Transactional(readOnly = true)
 	public List<HubAvailabilityService.Hub> findHubs() {
 		return hubs.findAll().stream()
-				.map(hub -> new HubAvailabilityService.Hub(hub.getId(), hub.getNome(), hub.getLatitude(),
-						hub.getLongitude(), hub.isAtivo()))
+				.map(hub -> new HubAvailabilityService.Hub(hub.getIdentifier(), hub.getName(), hub.getLatitude(),
+						hub.getLongitude(), hub.isActive()))
 				.toList();
 	}
 
@@ -41,9 +43,9 @@ public class PersistentAvailabilitySource implements HubAvailabilityService.Sour
 	@Transactional(readOnly = true)
 	public List<HubAvailabilityService.Bike> findBikes() {
 		return bikes.findAll().stream()
-				.map(bike -> new HubAvailabilityService.Bike(bike.getId(),
-						bike.getHubAtual() == null ? null : bike.getHubAtual().getId(),
-						bike.getEstadoOperacional().name(), bike.isImpedidaAvaria(), bike.getNivelBateria()))
+				.map(bike -> new HubAvailabilityService.Bike(bike.getFleetId(),
+						bike.getCurrentHub() == null ? null : bike.getCurrentHub().getIdentifier(),
+						bike.isEligibleForBooking(properties.minBatteryPercent()), bike.getBatteryPercent()))
 				.toList();
 	}
 }

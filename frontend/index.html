@@ -65,31 +65,19 @@
           </div>
         </div>
         <div class="controls">
-          <div class="mode-switch" aria-label="Origem dos dados">
-            <button
-              type="button"
-              class="mode active"
-              id="real-mode"
-              aria-pressed="true"
-            >
-              Dados reais</button
-            ><button
-              type="button"
-              class="mode"
-              id="demo-mode"
-              aria-pressed="false"
-            >
-              Demonstração
-            </button>
-          </div>
-          <span id="mode-label" class="mode-label">DADOS REAIS</span
-          ><span
+          <span
             id="location-status"
             class="location-status"
             role="status"
             aria-live="polite"
             >Localização não utilizada</span
           >
+        </div>
+        <div id="radius-controls" class="radius-controls" hidden>
+          <label for="radius">Raio de pesquisa (km, em linha reta)</label>
+          <input id="radius" type="number" min="0.1" max="1000" step="0.1" value="5" />
+          <button id="show-all" class="button secondary" type="button" aria-pressed="false">Ver todos os postos</button>
+          <span id="radius-status" role="status" aria-live="polite"></span>
         </div>
         <div id="notice" class="notice" role="status" aria-live="polite"></div>
         <div class="layout">

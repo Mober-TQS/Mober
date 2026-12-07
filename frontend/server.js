@@ -29,7 +29,6 @@ const allowed = new Map([
   ["/index.html", "index.html"],
   ["/styles.css", "styles.css"],
   ["/app.js", "app.js"],
-  ["/data.js", "data.js"],
   ["/location.js", "location.js"],
 ]);
 

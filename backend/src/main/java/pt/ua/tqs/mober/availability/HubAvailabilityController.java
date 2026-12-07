@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Comparator;
 
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -20,17 +19,13 @@ import pt.ua.tqs.mober.OpenApiConfig;
 @RestController
 @RequestMapping("/api/hubs")
 public class HubAvailabilityController {
-	public record HubResponse(long id, String name, BigDecimal latitude, BigDecimal longitude,
+	public record HubResponse(String identifier, String name, BigDecimal latitude, BigDecimal longitude,
 			int availableCount, List<HubAvailabilityService.AvailableBike> bikes, Double distanceKm) { }
 
 	private final ObjectProvider<HubAvailabilityService.Source> sources;
-	private final BigDecimal minimumBattery;
 
-	public HubAvailabilityController(ObjectProvider<HubAvailabilityService.Source> sources,
-			@Value("${mober.availability.minimum-battery:75}") BigDecimal minimumBattery) {
+	public HubAvailabilityController(ObjectProvider<HubAvailabilityService.Source> sources) {
 		this.sources = sources;
-		this.minimumBattery = minimumBattery;
-		BikeEligibility.isEligible(false, false, false, null, minimumBattery);
 	}
 
 	@GetMapping("/availability")
@@ -48,13 +43,13 @@ public class HubAvailabilityController {
 		if (source == null) {
 			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Origem de dados de postos indisponível");
 		}
-		var result = new HubAvailabilityService(source, minimumBattery).findAvailability().stream()
-				.map(hub -> new HubResponse(hub.id(), hub.name(), hub.latitude(), hub.longitude(),
+		var result = new HubAvailabilityService(source).findAvailability().stream()
+				.map(hub -> new HubResponse(hub.identifier(), hub.name(), hub.latitude(), hub.longitude(),
 						hub.availableCount(), hub.bikes(), latitude == null ? null
 								: distanceKm(latitude, longitude, hub.latitude().doubleValue(), hub.longitude().doubleValue())))
 				.toList();
 		return latitude == null ? result : result.stream()
-				.sorted(Comparator.comparing(HubResponse::distanceKm).thenComparingLong(HubResponse::id)).toList();
+				.sorted(Comparator.comparing(HubResponse::distanceKm).thenComparing(HubResponse::identifier)).toList();
 	}
 
 	private static double distanceKm(double lat1, double lon1, double lat2, double lon2) {

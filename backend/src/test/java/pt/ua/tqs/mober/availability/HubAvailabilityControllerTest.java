@@ -69,12 +69,12 @@ class HubAvailabilityControllerTest {
 	void returnsRealServiceResultWithExplicitCounts() throws Exception {
 		String token = token();
 		when(source.findHubs()).thenReturn(List.of(
-				new HubAvailabilityService.Hub(1, "Central", new BigDecimal("40.6"), new BigDecimal("-8.6"), true),
-				new HubAvailabilityService.Hub(2, "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub(3, "Inativo", BigDecimal.ZERO, BigDecimal.ZERO, false)));
+				new HubAvailabilityService.Hub("hub-1", "Central", new BigDecimal("40.6"), new BigDecimal("-8.6"), true),
+				new HubAvailabilityService.Hub("hub-2", "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true),
+				new HubAvailabilityService.Hub("hub-3", "Inativo", BigDecimal.ZERO, BigDecimal.ZERO, false)));
 		when(source.findBikes()).thenReturn(List.of(
-				new HubAvailabilityService.Bike(10, 1L, "DISPONIVEL", false, new BigDecimal("75")),
-				new HubAvailabilityService.Bike(11, 1L, "DISPONIVEL", false, new BigDecimal("74"))));
+				new HubAvailabilityService.Bike("bike-10", "hub-1", true, new BigDecimal("75")),
+				new HubAvailabilityService.Bike("bike-11", "hub-1", false, new BigDecimal("74"))));
 
 		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isOk())
@@ -82,7 +82,7 @@ class HubAvailabilityControllerTest {
 				.andExpect(jsonPath("$[0].latitude").value(40.6))
 				.andExpect(jsonPath("$[0].longitude").value(-8.6))
 				.andExpect(jsonPath("$[0].availableCount").value(1))
-				.andExpect(jsonPath("$[0].bikes[0].id").value(10))
+				.andExpect(jsonPath("$[0].bikes[0].fleetId").value("bike-10"))
 				.andExpect(jsonPath("$[0].bikes[0].battery").value(75))
 				.andExpect(jsonPath("$[1].availableCount").value(0))
 				.andExpect(jsonPath("$[1].bikes").isEmpty())
@@ -113,23 +113,23 @@ class HubAvailabilityControllerTest {
 	void sortsAcrossAntimeridianWithStableTiesAndKeepsFarHubs() throws Exception {
 		String auth = "Bearer " + token();
 		when(source.findHubs()).thenReturn(List.of(
-				new HubAvailabilityService.Hub(8, "Longe", BigDecimal.ZERO, BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub(3, "Mesmo local B", BigDecimal.ZERO, new BigDecimal("179.9"), true),
-				new HubAvailabilityService.Hub(2, "Mesmo local A", BigDecimal.ZERO, new BigDecimal("179.9"), true),
-				new HubAvailabilityService.Hub(4, "Outro lado", BigDecimal.ZERO, new BigDecimal("-179.9"), true)));
+				new HubAvailabilityService.Hub("hub-8", "Longe", BigDecimal.ZERO, BigDecimal.ZERO, true),
+				new HubAvailabilityService.Hub("hub-3", "Mesmo local B", BigDecimal.ZERO, new BigDecimal("179.9"), true),
+				new HubAvailabilityService.Hub("hub-2", "Mesmo local A", BigDecimal.ZERO, new BigDecimal("179.9"), true),
+				new HubAvailabilityService.Hub("hub-4", "Outro lado", BigDecimal.ZERO, new BigDecimal("-179.9"), true)));
 		when(source.findBikes()).thenReturn(List.of());
 		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth)
 				.param("latitude", "0").param("longitude", "179.9"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$[0].id").value(2))
+				.andExpect(jsonPath("$[0].identifier").value("hub-2"))
 				.andExpect(jsonPath("$[0].distanceKm").value(0.0))
-				.andExpect(jsonPath("$[1].id").value(3))
-				.andExpect(jsonPath("$[2].id").value(4))
+				.andExpect(jsonPath("$[1].identifier").value("hub-3"))
+				.andExpect(jsonPath("$[2].identifier").value("hub-4"))
 				.andExpect(jsonPath("$[2].distanceKm", closeTo(22.24, 0.1)))
-				.andExpect(jsonPath("$[3].id").value(8));
+				.andExpect(jsonPath("$[3].identifier").value("hub-8"));
 		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$[0].id").value(8))
+				.andExpect(jsonPath("$[0].identifier").value("hub-8"))
 				.andExpect(jsonPath("$[0].distanceKm").doesNotExist());
 	}
 
@@ -137,7 +137,7 @@ class HubAvailabilityControllerTest {
 	void missingSourceReturnsServiceUnavailable() {
 		@SuppressWarnings("unchecked")
 		ObjectProvider<HubAvailabilityService.Source> provider = mock(ObjectProvider.class);
-		var controller = new HubAvailabilityController(provider, new BigDecimal("75"));
+		var controller = new HubAvailabilityController(provider);
 		assertThatThrownBy(() -> controller.availability(null, null)).isInstanceOfSatisfying(ResponseStatusException.class,
 				ex -> assertThat(ex.getStatusCode().value()).isEqualTo(503));
 	}
@@ -151,10 +151,10 @@ class HubAvailabilityControllerTest {
 				new HubAvailabilityService.Snapshot(data.findHubs(), data.findBikes()));
 		when(provider.getIfAvailable()).thenReturn(data);
 		when(data.findHubs()).thenReturn(List.of(
-				new HubAvailabilityService.Hub(1, "Longe", BigDecimal.ONE, BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub(2, "Perto", BigDecimal.ZERO, BigDecimal.ZERO, true)));
+				new HubAvailabilityService.Hub("hub-1", "Longe", BigDecimal.ONE, BigDecimal.ZERO, true),
+				new HubAvailabilityService.Hub("hub-2", "Perto", BigDecimal.ZERO, BigDecimal.ZERO, true)));
 		when(data.findBikes()).thenReturn(List.of());
-		var controller = new HubAvailabilityController(provider, new BigDecimal("75"));
+		var controller = new HubAvailabilityController(provider);
 		var result = controller.availability(0.0, 0.0);
 		assertThat(result).extracting(HubAvailabilityController.HubResponse::name).containsExactly("Perto", "Longe");
 		assertThat(result.get(0).distanceKm()).isZero();

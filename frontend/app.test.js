@@ -47,18 +47,12 @@ async function login(
   await flush();
 }
 
-test("modo demonstração mostra lista, baterias e posto sem bicicletas", async () => {
+test("sem sessão não consulta nem apresenta postos fictícios", async () => {
   const { $ } = await setup(() => assert.fail("não deve chamar a API"));
   assert.match($("notice").textContent, /Inicia sessão/);
-  $("demo-mode").click();
-  assert.equal($("mode-label").textContent, "DEMONSTRAÇÃO");
-  assert.match($("notice").textContent, /não representam disponibilidade real/);
-  assert.equal($("stations").querySelectorAll("button").length, 4);
-  $("stations").querySelectorAll("button")[0].click();
-  assert.match($("details").textContent, /95% de bateria/);
-  $("stations").querySelectorAll("button")[3].click();
-  assert.match($("details").textContent, /0 bicicletas disponíveis/);
-  assert.match($("details").textContent, /Não há bicicletas elegíveis/);
+  assert.equal($("count").textContent, "0");
+  assert.equal($("stations").querySelectorAll("button").length, 0);
+  assert.equal($("demo-mode"), null);
 });
 
 test("login, consulta autenticada, lista real e terminar sessão", async () => {
@@ -69,13 +63,13 @@ test("login, consulta autenticada, lista real e terminar sessão", async () => {
       return response(200, { token: "test-token" });
     return response(200, [
       {
-        id: 42,
+        identifier: "hub-42",
         name: "Central",
         latitude: 40,
         longitude: -8,
         availableCount: 1,
         distanceKm: null,
-        bikes: [{ id: 7, battery: 80 }],
+        bikes: [{ fleetId: "bike-7", battery: 80 }],
       },
     ]);
   });
@@ -84,7 +78,7 @@ test("login, consulta autenticada, lista real e terminar sessão", async () => {
   assert.equal($("logout").hidden, false);
   assert.equal(calls[1].options.headers.Authorization, "Bearer test-token");
   $("stations").querySelector("button").click();
-  assert.match($("details").textContent, /Bicicleta 7 · 80%/);
+  assert.match($("details").textContent, /Bicicleta bike-7 · 80%/);
   $("logout").click();
   assert.equal($("login-form").hidden, false);
   assert.equal($("logout").hidden, true);
@@ -138,21 +132,21 @@ test("lista vazia e erro de rede na consulta dão informação útil", async () 
   assert.equal($("count").textContent, "0");
 });
 
-test("localização recusada mantém a demonstração utilizável", async () => {
-  const { $ } = await setup(() => assert.fail("não deve chamar a API"), {
-    getCurrentPosition(success, failure) {
-      failure({ code: 1 });
-    },
+test("localização recusada mantém a consulta autenticada utilizável", async () => {
+  const { $ } = await setup(async (url) => url === "/api/auth/login"
+    ? response(200, { token: "token" })
+    : response(200, [{ identifier: "hub-1", name: "Central", distanceKm: null, bikes: [], availableCount: 0 }]), {
+    getCurrentPosition(success, failure) { failure({ code: 1 }); },
   });
-  $("demo-mode").click();
+  await login($);
   $("location").click();
-  await flush();
+  await flush(); await flush();
   assert.match($("location-status").textContent, /Localização recusada/);
-  assert.equal($("count").textContent, "4");
+  assert.equal($("count").textContent, "1");
   assert.equal($("location").disabled, false);
 });
 
-test("localização permitida é enviada à API e ordena demonstração", async () => {
+test("localização permitida é enviada à API", async () => {
   const calls = [];
   const { $ } = await setup(
     async (url) => {
@@ -178,9 +172,35 @@ test("localização permitida é enviada à API e ordena demonstração", async 
   const url = new URL(calls.at(-1), "http://localhost");
   assert.equal(url.searchParams.get("latitude"), "40.6435");
   assert.equal(url.searchParams.get("longitude"), "-8.6389");
-  $("demo-mode").click();
-  assert.match(
-    $("stations").firstElementChild.textContent,
-    /Estação de Aveiro/,
-  );
+
+});
+
+test("o raio configurável filtra postos reais e permite ver todos", async () => {
+  const { $ } = await setup(async (url) => url === "/api/auth/login"
+    ? response(200, { token: "token" })
+    : response(200, [
+        { identifier: "a", name: "Perto", distanceKm: 5, bikes: [], availableCount: 0 },
+        { identifier: "b", name: "Longe", distanceKm: 6, bikes: [], availableCount: 0 },
+      ]), {
+    getCurrentPosition(success) { success({ coords: { latitude: 40, longitude: -8 } }); },
+  });
+  await login($);
+  $("location").click();
+  await flush(); await flush();
+  assert.equal($("count").textContent, "1");
+  assert.match($("stations").textContent, /Perto/);
+  assert.doesNotMatch($("stations").textContent, /Longe/);
+  $("radius").value = "1";
+  $("radius").dispatchEvent(new window.Event("change"));
+  assert.match($("stations").textContent, /Não há postos num raio de 1 km/);
+  $("show-all").click();
+  assert.equal($("count").textContent, "2");
+  $("radius").value = "7";
+  $("radius").dispatchEvent(new window.Event("change"));
+  assert.equal($("count").textContent, "2");
+  assert.equal($("show-all").getAttribute("aria-pressed"), "false");
+  $("radius").value = "0";
+  $("radius").dispatchEvent(new window.Event("change"));
+  assert.equal($("radius").value, "7");
+  assert.match($("radius-status").textContent, /Indica um raio/);
 });

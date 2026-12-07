@@ -30,12 +30,12 @@ class AvailabilitySnapshotIT {
 	@Autowired JdbcTemplate jdbc;
 	@Autowired EntityManager entityManager;
 	@Autowired PlatformTransactionManager transactions;
-	@MockitoSpyBean BikeRepository bikes;
+	@MockitoSpyBean BicycleRepository bikes;
 
 	@Test
 	void concurrentChangesCannotProduceAnImpossibleAvailability() {
-		Hub hub = hubs.saveAndFlush(new Hub("Snapshot", BigDecimal.ZERO, BigDecimal.ZERO, 3, false));
-		Bike bike = bikes.saveAndFlush(new Bike("SNAPSHOT-1", hub, BikeState.DISPONIVEL,
+		Hub hub = hubs.saveAndFlush(AvailabilityFixtures.hub("Snapshot", BigDecimal.ZERO, BigDecimal.ZERO, 3, false));
+		Bicycle bike = bikes.saveAndFlush(AvailabilityFixtures.bike("SNAPSHOT-1", hub, BicycleStatus.DISPONIVEL,
 				new BigDecimal("90"), false));
 		AtomicBoolean updated = new AtomicBoolean();
 		TransactionTemplate write = new TransactionTemplate(transactions);
@@ -44,18 +44,18 @@ class AvailabilitySnapshotIT {
 		try {
 			doAnswer(invocation -> {
 				var original = entityManager.createQuery(
-						"select b from Bike b left join fetch b.hubAtual", Bike.class).getResultList();
+						"select b from Bicycle b left join fetch b.currentHub", Bicycle.class).getResultList();
 				entityManager.clear(); // A segunda leitura tem de ir à base de dados, sem usar a cache do JPA.
 				if (updated.compareAndSet(false, true)) {
 					write.executeWithoutResult(status -> {
-						jdbc.update("update hubs set ativo = true where id = ?", hub.getId());
-						jdbc.update("update bikes set estado_operacional = 'RESERVADA' where id = ?", bike.getId());
+						jdbc.update("update hub set active = true where id = ?", hub.getId());
+						jdbc.update("update bicycle set status = 'RESERVADA' where id = ?", bike.getId());
 					});
 				}
 				return original;
 			}).when(bikes).findAll();
 
-			var service = new HubAvailabilityService(source, new BigDecimal("75"));
+			var service = new HubAvailabilityService(source);
 			TransactionTemplate caller = new TransactionTemplate(transactions);
 			caller.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
 			caller.executeWithoutResult(status -> assertThat(service.findAvailability()).isEmpty());
