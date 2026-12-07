@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -36,9 +37,16 @@ public class Bicycle {
 	@Column(nullable = false)
 	private BicycleStatus status;
 
-	/** Desconhecida até chegar a primeira leitura de telemetria: nunca é inventada no registo. */
+	/**
+	 * Desconhecida até chegar a primeira leitura de telemetria ou o primeiro registo do operador depois de uma
+	 * troca de bateria: nunca é inventada no registo da bicicleta.
+	 */
 	@Column(precision = 5, scale = 2)
 	private BigDecimal batteryPercent;
+
+	/** Quando o operador registou a bateria; vazio se nunca o fez. Permite decidir entre este valor e a telemetria. */
+	@Column
+	private Instant batteryUpdatedAt;
 
 	@Column(nullable = false)
 	private boolean faultBlocked;
@@ -97,6 +105,14 @@ public class Bicycle {
 
 	void setBatteryPercent(BigDecimal batteryPercent) {
 		this.batteryPercent = batteryPercent;
+	}
+
+	public Instant getBatteryUpdatedAt() {
+		return batteryUpdatedAt;
+	}
+
+	void setBatteryUpdatedAt(Instant batteryUpdatedAt) {
+		this.batteryUpdatedAt = batteryUpdatedAt;
 	}
 
 	public boolean isFaultBlocked() {

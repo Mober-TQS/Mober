@@ -22,13 +22,13 @@ Não existe um estado `INATIVA`: desativar temporariamente é colocar a biciclet
 | :--- | :--- | :--- |
 | **BR-INV-01** | Um hub tem identificador, nome, localização e capacidade obrigatórios e nasce ativo. | Identificador `^[A-Za-z0-9_-]{1,64}$`, único (409). Nome até 100 caracteres, único sem distinguir maiúsculas (409). Latitude entre -90 e 90 e longitude entre -180 e 180 (90 aceite, 90,0001 recusado). Capacidade inteira: **0 recusada, 1 aceite**. |
 | **BR-INV-02** | A bicicleta tem identificador de frota obrigatório, único e imutável (o mesmo que o simulador usa em `vehicleId`). | Mesmo formato do hub: **64 caracteres aceite, 65 recusado**, `/` recusado. Duplicado dá 409. |
-| **BR-INV-03** | A bicicleta é registada num hub existente e ativo e começa em `DISPONIVEL`, com bateria desconhecida. | Hub inexistente dá 404; hub inativo dá 409. A bateria só é conhecida após a primeira leitura de telemetria. |
+| **BR-INV-03** | A bicicleta é registada num hub existente e ativo e começa em `DISPONIVEL`, com bateria desconhecida. | Hub inexistente dá 404; hub inativo dá 409. A bateria só é conhecida após a primeira leitura de telemetria ou o primeiro registo do operador ([SCRUM-53](scrum-53.md)). |
 | **BR-INV-04** | Uma bicicleta só entra num hub com vaga. `vagas livres = capacidade − bicicletas que ocupam um lugar nesse hub`. A verificação e a atribuição são atómicas. | Capacidade 3: **2 ocupadas aceita, 3 ocupadas dá 409**. Aplica-se ao registo e à reativação. |
 | **BR-INV-05** | Desativar: só `DISPONIVEL` → `MANUTENCAO`. A bicicleta deixa o hub na mesma operação. | Qualquer outra origem dá 409. `EM_USO` e `SUSPEITA_AVARIA` → `MANUTENCAO` existem no diagrama, mas são a recolha pelo operador (fecha o período de uso), por isso também dão 409, com essa explicação. |
 | **BR-INV-06** | Ativar: só `MANUTENCAO` → `DISPONIVEL`, com hub de destino com vaga e sem impedimento por avaria. | Sem hub dá 400; hub cheio ou inativo dá 409. A bateria pode ser inferior ao mínimo: fica `DISPONIVEL` mas não elegível. |
 | **BR-INV-07** | Retirar: só `DISPONIVEL` ou `MANUTENCAO` → `RETIRADA`. Estado final: liberta a vaga e nunca mais volta a ser atribuída. | Origem `RESERVADA`, `EM_USO`, `SUSPEITA_AVARIA` ou `RETIRADA` dá 409. Não existe eliminação física. |
 | **BR-INV-08** | Elegibilidade para reserva ou levantamento, distinta do estado: `DISPONIVEL`, num hub **ativo**, bateria **conhecida e ≥ 75 %** e sem impedimento por avaria. | Bateria desconhecida ou 74 % não é elegível; 75 % é. O mínimo é configurável em `mober.fleet.min-battery-percent` (valor inicial 75, entre 0 e 100). |
-| **BR-INV-09** | Só o administrador cria hubs e bicicletas e altera o estado. Administrador e operador consultam. | Sem token dá 401; estafeta ou operador a escrever dá 403. |
+| **BR-INV-09** | Só o administrador cria hubs e bicicletas e altera o estado. Administrador e operador consultam. | Sem token dá 401; estafeta ou operador a escrever dá 403. O operador também mexe na localização e na bateria das bicicletas disponíveis: ver BR-INV-13 em [scrum-53.md](scrum-53.md). |
 | **BR-INV-10** | Pelo pedido administrativo só se pode pedir `MANUTENCAO`, `DISPONIVEL` ou `RETIRADA`. | Pedir `RESERVADA`, `EM_USO` ou `SUSPEITA_AVARIA` dá 400: esses estados pertencem aos fluxos de reserva, viagem e avaria. |
 
 ## Transições codificadas na máquina de estados (12)
@@ -63,7 +63,7 @@ Os campos e as rotas seguem a convenção da API já existente (`/api/users`, ca
 - **Erros**: o `FleetService` lança `FleetException` (não conhece HTTP). O `FleetExceptionHandler` traduz para 400, 404 ou 409, com corpo `ProblemDetail` (RFC 9457) cujo `detail` explica a regra. Uma transição inexistente no diagrama e uma transição de outro fluxo são exceções diferentes.
 - **Capacidade atómica**: o hub é lido com bloqueio pessimista (`findByIdentifierForUpdate`) antes de contar a ocupação e inserir ou mover a bicicleta. `placeInHub` é o único sítio onde uma bicicleta existente ocupa uma vaga; a futura devolução tem de o usar.
 - **Mudanças de estado concorrentes**: a bicicleta também é lida com bloqueio pessimista (`findByFleetIdForUpdate`) antes de validar a transição, por isso dois pedidos são tratados um a um. Ordem de bloqueio: bicicleta, depois hub. Sem isto, uma desativação simultânea podia devolver a `MANUTENCAO` uma bicicleta acabada de retirar.
-- **Bateria**: fica desconhecida no registo e só a telemetria a preenche, para a elegibilidade nunca depender de um valor inventado.
+- **Bateria**: fica desconhecida no registo e só é preenchida por uma leitura de telemetria ou por um registo do operador depois de uma troca de bateria ([SCRUM-53](scrum-53.md)), para a elegibilidade nunca depender de um valor inventado.
 - **Nunca se apaga**: não existe `DELETE`; a retirada é um estado final.
 
 ## Testes

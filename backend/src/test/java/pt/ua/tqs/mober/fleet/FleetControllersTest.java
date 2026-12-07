@@ -86,7 +86,7 @@ class FleetControllersTest {
 	@Test
 	void creatingAHubAnswers201WithItsLocation() throws Exception {
 		when(service.createHub("hub-forum", "Forum Aveiro", LAT, LON, 3))
-				.thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 0, 3));
+				.thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 0, 3, 0));
 
 		mvc.perform(as(ADMIN, post("/api/hubs"), hub("hub-forum", "Forum Aveiro", "40.6412", "-8.6501", "3")))
 				.andExpect(status().isCreated())
@@ -98,7 +98,7 @@ class FleetControllersTest {
 	@Test
 	void theBoundaryValuesOfAHubAreAccepted() throws Exception {
 		when(service.createHub(ID_64, "Limite", new BigDecimal("90"), new BigDecimal("-180"), 1))
-				.thenReturn(new HubView(ID_64, "Limite", BigDecimal.ONE, BigDecimal.ONE, 1, true, 0, 1));
+				.thenReturn(new HubView(ID_64, "Limite", BigDecimal.ONE, BigDecimal.ONE, 1, true, 0, 1, 0));
 
 		mvc.perform(as(ADMIN, post("/api/hubs"), hub(ID_64, "Limite", "90", "-180", "1")))
 				.andExpect(status().isCreated());
@@ -126,13 +126,14 @@ class FleetControllersTest {
 	}
 
 	@Test
-	void readingAHubShowsItsOccupancy() throws Exception {
-		when(service.getHub("hub-forum")).thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 2, 1));
+	void readingAHubShowsItsOccupancyAndEligibleBicycles() throws Exception {
+		when(service.getHub("hub-forum")).thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 2, 1, 1));
 
 		mvc.perform(as(OPERATOR, get("/api/hubs/hub-forum"), null))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.occupied").value(2))
-				.andExpect(jsonPath("$.freeSlots").value(1));
+				.andExpect(jsonPath("$.freeSlots").value(1))
+				.andExpect(jsonPath("$.eligibleBicycles").value(1));
 	}
 
 	@Test
@@ -213,6 +214,92 @@ class FleetControllersTest {
 				.andExpect(jsonPath("$[0].fleetId").value("mober-bike-0002"));
 	}
 
+	// ---- rebalanceamento (BR-INV-11 a BR-INV-13) ----
+
+	@Test
+	void movingABicycleReachesTheServiceWithBothHubs() throws Exception {
+		when(service.moveBicycle("mober-bike-0001", "hub-forum", "hub-estacao"))
+				.thenReturn(new BicycleView("mober-bike-0001", "hub-estacao", BicycleStatus.DISPONIVEL, null, false));
+
+		mvc.perform(as(OPERATOR, patch("/api/bicycles/mober-bike-0001/hub"), """
+				{"fromHubIdentifier":"hub-forum","toHubIdentifier":"hub-estacao"}"""))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.hubIdentifier").value("hub-estacao"));
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = {
+			"{\"toHubIdentifier\":\"hub-estacao\"}",
+			"{\"fromHubIdentifier\":\"hub-forum\"}",
+			"{\"fromHubIdentifier\":\" \",\"toHubIdentifier\":\"hub-estacao\"}",
+			"{\"fromHubIdentifier\":\"hub/forum\",\"toHubIdentifier\":\"hub-estacao\"}",
+			"{\"fromHubIdentifier\":\"hub-forum\",\"toHubIdentifier\":\"hub/estacao\"}" })
+	void anInvalidMoveIsAnswered400WithoutReachingTheService(String body) throws Exception {
+		mvc.perform(as(OPERATOR, patch("/api/bicycles/mober-bike-0001/hub"), body))
+				.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(service);
+	}
+
+	/** Os valores-limite aceites (0 e 100) chegam ao serviço tal como foram enviados. */
+	@ParameterizedTest(name = "bateria {0} %")
+	@ValueSource(ints = { 0, 100 })
+	void theBoundaryBatteryValuesAreAccepted(int percent) throws Exception {
+		when(service.recordBattery("mober-bike-0001", percent))
+				.thenReturn(new BicycleView("mober-bike-0001", "hub-forum", BicycleStatus.DISPONIVEL,
+						new BigDecimal(percent), percent >= 75));
+
+		mvc.perform(as(OPERATOR, patch("/api/bicycles/mober-bike-0001/battery"),
+				"{\"batteryPercent\":" + percent + "}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.batteryPercent").value(percent))
+				.andExpect(jsonPath("$.eligibleForBooking").value(percent >= 75));
+	}
+
+	/**
+	 * O 80,5 não pode ser truncado em silêncio para 80: o Jackson aceita um decimal num inteiro por omissão
+	 * em algumas configurações, e o operador ficaria a ver gravado um valor que não escreveu.
+	 */
+	@ParameterizedTest(name = "{0}")
+	@ValueSource(strings = { "{\"batteryPercent\":-1}", "{\"batteryPercent\":101}", "{\"batteryPercent\":80.5}",
+			"{}", "{\"batteryPercent\":null}", "{\"batteryPercent\":\"abc\"}" })
+	void anInvalidBatteryIsAnswered400WithoutReachingTheService(String body) throws Exception {
+		mvc.perform(as(OPERATOR, patch("/api/bicycles/mober-bike-0001/battery"), body))
+				.andExpect(status().isBadRequest());
+
+		verifyNoInteractions(service);
+	}
+
+	@ParameterizedTest(name = "conta {0}")
+	@ValueSource(longs = { ADMIN, OPERATOR })
+	void theAdministratorAndTheOperatorRebalanceTheFleet(long account) throws Exception {
+		when(service.moveBicycle("mober-bike-0001", "hub-forum", "hub-estacao"))
+				.thenReturn(new BicycleView("mober-bike-0001", "hub-estacao", BicycleStatus.DISPONIVEL, null, false));
+		when(service.recordBattery("mober-bike-0001", 80))
+				.thenReturn(new BicycleView("mober-bike-0001", "hub-forum", BicycleStatus.DISPONIVEL,
+						new BigDecimal(80), true));
+
+		mvc.perform(as(account, patch("/api/bicycles/mober-bike-0001/hub"), """
+				{"fromHubIdentifier":"hub-forum","toHubIdentifier":"hub-estacao"}"""))
+				.andExpect(status().isOk());
+		mvc.perform(as(account, patch("/api/bicycles/mober-bike-0001/battery"), "{\"batteryPercent\":80}"))
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void theCourierAndAnonymousUsersDoNotRebalanceTheFleet() throws Exception {
+		String move = "{\"fromHubIdentifier\":\"hub-forum\",\"toHubIdentifier\":\"hub-estacao\"}";
+		String battery = "{\"batteryPercent\":80}";
+
+		mvc.perform(as(COURIER, patch("/api/bicycles/mober-bike-0001/hub"), move)).andExpect(status().isForbidden());
+		mvc.perform(as(COURIER, patch("/api/bicycles/mober-bike-0001/battery"), battery))
+				.andExpect(status().isForbidden());
+		mvc.perform(patch("/api/bicycles/mober-bike-0001/hub").contentType(MediaType.APPLICATION_JSON).content(move))
+				.andExpect(status().isUnauthorized());
+
+		verifyNoInteractions(service);
+	}
+
 	static Stream<Arguments> rulesAndStatuses() {
 		return Stream.of(
 				arguments(new FleetException.NotFound("Bicicleta não encontrada"), HttpStatus.NOT_FOUND),
@@ -223,6 +310,9 @@ class FleetControllersTest {
 				arguments(new FleetException.FaultBlocked("Impedimento por avaria"), HttpStatus.CONFLICT),
 				arguments(new FleetException.InvalidTransition("Transição não permitida"), HttpStatus.CONFLICT),
 				arguments(new FleetException.TransitionOfAnotherFlow("Recolha do operador"), HttpStatus.CONFLICT),
+				arguments(new FleetException.NotAvailable("A bicicleta não está disponível"), HttpStatus.CONFLICT),
+				arguments(new FleetException.LocationMismatch("A bicicleta não está no hub indicado"),
+						HttpStatus.CONFLICT),
 				arguments(new FleetException.Duplicate("Duplicada"), HttpStatus.CONFLICT));
 	}
 
