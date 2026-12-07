@@ -72,7 +72,7 @@ Para preparar a imagem do frontend para um ambiente de deploy, a partir da raiz:
 docker build -t mober-frontend frontend
 ```
 
-O contentor escuta por omissão na porta `5173`. Define `MOBER_BACKEND_URL` como a origem HTTP ou HTTPS acessível **a partir do contentor** (por exemplo, `http://backend:8080` se o serviço `backend` existir na mesma rede Docker). `localhost` dentro do contentor refere-se ao próprio contentor, não ao computador anfitrião. O `docker-compose.yml` atual ainda não configura um serviço backend ou frontend; a ligação e a publicação têm de ser integradas no ambiente escolhido pela equipa. O frontend requer internet para o Leaflet e o mapa OpenStreetMap. A geolocalização no ambiente publicado requer HTTPS.
+O contentor escuta por omissão na porta `5173`. Define `MOBER_BACKEND_URL` como a origem HTTP ou HTTPS acessível **a partir do contentor** (por exemplo, `http://backend:8080` se o serviço `backend` existir na mesma rede Docker). `localhost` dentro do contentor refere-se ao próprio contentor, não ao computador anfitrião. O `docker-compose.yml` configura o backend e a base de dados, mas ainda não configura um serviço frontend; a ligação do frontend e a sua publicação têm de ser integradas no ambiente escolhido pela equipa. O frontend requer internet para o Leaflet e o mapa OpenStreetMap. A geolocalização no ambiente publicado requer HTTPS.
 
 O workflow `frontend-ci.yml` instala as dependências, executa os testes e constrói a imagem em pushes e pull requests. A configuração só será executada no GitHub depois de esta alteração ser enviada; o deploy automático e os checks obrigatórios de branch são configurados separadamente.
 
