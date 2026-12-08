@@ -62,6 +62,8 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/api/hubs/**", "/api/bicycles/**")
 						.hasAnyRole(Role.ADMIN.name(), Role.OPERATOR.name())
 						.requestMatchers("/api/hubs/**", "/api/bicycles/**").hasRole(Role.ADMIN.name())
+						// Tickets (US-ADM-02): por agora só o administrador; o operador entra com a US-OP-01
+						.requestMatchers("/api/tickets/**").hasRole(Role.ADMIN.name())
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(server -> server
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> authenticate(token, users))))
