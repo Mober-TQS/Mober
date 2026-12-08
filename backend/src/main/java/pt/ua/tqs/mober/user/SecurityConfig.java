@@ -49,7 +49,7 @@ public class SecurityConfig {
 						// Páginas e recursos estáticos são públicos: os dados continuam protegidos pela API
 						.requestMatchers("/", "/*.html", "/css/**", "/js/**")
 						.permitAll()
-						.requestMatchers("/api/status", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+						.requestMatchers("/api/status", "/actuator/health", "/actuator/prometheus", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
 						.permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
 						.requestMatchers("/api/users/me").authenticated()
