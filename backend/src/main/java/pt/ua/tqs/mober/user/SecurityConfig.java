@@ -54,6 +54,7 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
 						.requestMatchers("/api/users/me").authenticated()
 						.requestMatchers("/api/users/**").hasRole(Role.ADMIN.name())
+						.requestMatchers("/api/reservations/**").hasRole(Role.COURIER.name())
             .requestMatchers(HttpMethod.GET, "/api/hubs/availability").authenticated()
 						// Frota (US-ADM-01): o administrador gere; o operador consulta e, no rebalanceamento
 						// (US-OP-03), move bicicletas e regista a bateria. Esta regra tem de vir antes da geral.
