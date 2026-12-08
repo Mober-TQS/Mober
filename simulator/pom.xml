@@ -25,8 +25,8 @@
     <pitest-junit5.version>1.2.3</pitest-junit5.version>
     <hivemq-mqtt-client.version>1.4.2</hivemq-mqtt-client.version>
     <json-schema-validator.version>3.0.9</json-schema-validator.version>
-    <spotless.version>3.11.0</spotless.version>
-    <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
+    <spotless.version>3.12.0</spotless.version>
+    <sonar-maven-plugin.version>5.8.0.7211</sonar-maven-plugin.version>
     <sonar.host.url>https://sonarcloud.io</sonar.host.url>
     <!-- Set when the repository is imported in SonarCloud; the CI skips the analysis until SONAR_TOKEN exists. -->
     <sonar.organization>o-reis</sonar.organization>
