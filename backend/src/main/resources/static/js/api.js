@@ -77,19 +77,23 @@ const Mober = (() => {
       throw new Error("A sessão expirou. Inicia sessão novamente.");
     }
     if (!response.ok) {
-      throw new Error(await errorMessage(response));
+      const { message, code } = await errorDetails(response);
+      const error = new Error(message);
+      error.code = code;
+      error.status = response.status;
+      throw error;
     }
     return response.status === 204 ? null : response.json();
   }
 
-  async function errorMessage(response) {
+  async function errorDetails(response) {
     try {
       const body = await response.json();
-      if (body && body.detail) return body.detail;
+      if (body && body.detail) return { message: body.detail, code: body.code };
     } catch (e) {
       // resposta sem JSON: usa a mensagem por omissão
     }
-    return ERROR_MESSAGES[response.status] || "Erro " + response.status + " do servidor.";
+    return { message: ERROR_MESSAGES[response.status] || "Erro " + response.status + " do servidor." };
   }
 
   const api = {
@@ -100,6 +104,16 @@ const Mober = (() => {
     register: (name, email, password) =>
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
+    activeReservation: () => request("/api/reservations/me/active"),
+    reserve: (bicycleFleetId) => request("/api/reservations", {
+      method: "POST", body: JSON.stringify({ bicycleFleetId }),
+    }),
+    listBicycles: () => request("/api/bicycles"),
+    listTickets: () => request("/api/tickets"),
+    createTicket: (fleetId, type, description) =>
+      request("/api/tickets", { method: "POST", body: JSON.stringify({ fleetId, type, description }) }),
+    assignTicket: (id, operatorId) =>
+      request("/api/tickets/" + id + "/assignee", { method: "PATCH", body: JSON.stringify({ operatorId }) }),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
     createUser: (name, email, password, role) =>
@@ -151,6 +165,7 @@ const Mober = (() => {
     const links = [
       ["map.html", "Encontrar bicicleta", true],
       ["profile.html", "A minha conta", true],
+      ["admin-tickets.html", "Tickets", true, "ADMIN"],
       ["admin-users.html", "Gestão de contas", true, "ADMIN"],
     ];
 

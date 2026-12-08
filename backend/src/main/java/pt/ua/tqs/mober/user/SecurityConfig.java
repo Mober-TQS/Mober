@@ -54,6 +54,7 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
 						.requestMatchers("/api/users/me").authenticated()
 						.requestMatchers("/api/users/**").hasRole(Role.ADMIN.name())
+						.requestMatchers("/api/reservations/**").hasRole(Role.COURIER.name())
             .requestMatchers(HttpMethod.GET, "/api/hubs/availability").authenticated()
 						// Frota (US-ADM-01): o administrador gere; o operador consulta e, no rebalanceamento
 						// (US-OP-03), move bicicletas e regista a bateria. Esta regra tem de vir antes da geral.
@@ -62,6 +63,8 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/api/hubs/**", "/api/bicycles/**")
 						.hasAnyRole(Role.ADMIN.name(), Role.OPERATOR.name())
 						.requestMatchers("/api/hubs/**", "/api/bicycles/**").hasRole(Role.ADMIN.name())
+						// Tickets (US-ADM-02): por agora só o administrador; o operador entra com a US-OP-01
+						.requestMatchers("/api/tickets/**").hasRole(Role.ADMIN.name())
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(server -> server
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> authenticate(token, users))))
