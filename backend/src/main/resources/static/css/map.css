@@ -148,6 +148,13 @@ footer {
 .notice.error {
   color: #a63d2b;
 }
+.reservation-panel { margin: 0 30px 16px; padding: 14px 18px; border-radius: 8px; background: #edf5e6; color: #20452e; }
+.reservation-panel h3 { margin: 0 0 6px; font-size: 15px; }
+.reservation-panel p { margin: 4px 0; font-size: 14px; }
+.reservation-panel .error { color: #a63d2b; }
+.bike-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
+.bike-row .button { padding: 8px 12px; }
+.button:disabled { opacity: .55; cursor: not-allowed; }
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(290px, 1fr);
