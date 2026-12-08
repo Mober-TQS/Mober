@@ -111,9 +111,3 @@ Todos os membros da equipa desempenham ativamente a função de **Developer**, a
 * **Observabilidade & Métricas:** [Grafana & Prometheus Dashboard]([URL_A_DEFINIR])
 * **Relatório de Especificação de Produto:** [Product Specification Report (PDF)]([URL_A_DEFINIR])
 * **Manual de Garantia de Qualidade:** [Quality Assurance Manual (PDF)]([URL_A_DEFINIR])
-
-### Reservas (SCRUM-54)
-
-Um utilizador com papel `COURIER` pode fazer `POST /api/reservations` com o token Bearer e o corpo `{"bicycleFleetId":"mober-bike-0001"}`. A resposta `201` contém o identificador, bicicleta, hub, estado `ATIVA`, `createdAt` e `expiresAt` em UTC. `GET /api/reservations/me/active` devolve a reserva própria ou `204` se não existir uma reserva dentro do prazo. Conflitos devolvem `409` com o campo `code` (`ACTIVE_RESERVATION_EXISTS` ou `BICYCLE_NOT_ELIGIBLE`).
-
-Uma reserva dura 30 minutos; no instante do limite deixa de ser válida. Uma tarefa periódica liberta a bicicleta e preserva o histórico como `EXPIRADA`; o intervalo de verificação é configurável em `mober.reservations.expiration-interval-ms` (predefinição: 15000 ms). A criação também processa reservas vencidas. A elegibilidade usa o mínimo de bateria configurado da frota e a reserva ocupa o lugar no hub. O pagamento da reserva, o levantamento e o cancelamento ainda não estão implementados neste fluxo.

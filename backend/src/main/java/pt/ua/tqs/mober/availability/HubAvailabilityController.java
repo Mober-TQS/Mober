@@ -20,7 +20,7 @@ import pt.ua.tqs.mober.OpenApiConfig;
 @RequestMapping("/api/hubs")
 public class HubAvailabilityController {
 	public record HubResponse(String identifier, String name, BigDecimal latitude, BigDecimal longitude,
-			int availableCount, List<HubAvailabilityService.AvailableBike> bikes, Double distanceKm) { }
+			int availableCount, List<HubAvailabilityService.AvailableBike> bikes, long freeSlots, Double distanceKm) { }
 
 	private final ObjectProvider<HubAvailabilityService.Source> sources;
 
@@ -45,7 +45,7 @@ public class HubAvailabilityController {
 		}
 		var result = new HubAvailabilityService(source).findAvailability().stream()
 				.map(hub -> new HubResponse(hub.identifier(), hub.name(), hub.latitude(), hub.longitude(),
-						hub.availableCount(), hub.bikes(), latitude == null ? null
+						hub.availableCount(), hub.bikes(), hub.freeSlots(), latitude == null ? null
 								: distanceKm(latitude, longitude, hub.latitude().doubleValue(), hub.longitude().doubleValue())))
 				.toList();
 		return latitude == null ? result : result.stream()
