@@ -1,0 +1,41 @@
+groups:
+  - name: mober-slo-alerts
+    rules:
+      - alert: MoberBackendDown
+        expr: up{job="mober-backend"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          slo: SLO-03
+        annotations:
+          summary: "Mober Backend indisponível"
+          description: "O endpoint /actuator/prometheus do backend não responde há mais de 30 segundos."
+
+      - alert: MoberHighServerErrorRate
+        expr: >
+          (
+            sum(rate(http_server_requests_seconds_count{status=~"5.."}[1m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count[1m])), 0.001)
+          ) > 0.01
+        for: 30s
+        labels:
+          severity: warning
+          slo: SLO-03
+        annotations:
+          summary: "Taxa de erros 5xx acima de 1% (SLO-03)"
+          description: "A percentagem de respostas 5xx ultrapassou 1% durante o último minuto."
+
+      - alert: MoberAvailabilitySlowP95
+        expr: >
+          histogram_quantile(
+            0.95,
+            sum(rate(http_server_requests_seconds_bucket{uri="/api/hubs/availability"}[1m])) by (le)
+          ) > 0.45
+        for: 30s
+        labels:
+          severity: warning
+          slo: SLO-04
+        annotations:
+          summary: "Mapa /api/hubs/availability acima de 450 ms p95 (SLO-04)"
+          description: "A latência p95 da consulta de disponibilidade ultrapassou o limite de 450 ms definido no SLO-04."
