@@ -193,6 +193,7 @@ public class FleetSteps {
 	// ---------------------------------------------------------------- Then: só a última resposta
 
 	@Then("a frota responde com o código {int}")
+	@Then("os tickets respondem com o código {int}")
 	public void fleetRespondsWith(int status) {
 		assertThat(context.lastStatus()).isEqualTo(status);
 	}
