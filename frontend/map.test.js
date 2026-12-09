@@ -180,6 +180,52 @@ const bikeHub = () => [{ identifier: "hub-42", name: "Central", latitude: 40, lo
 const booking = () => ({ id: 1, status: "ATIVA", bicycleFleetId: "bike-7",
   hub: { identifier: "hub-42", name: "Central" }, expiresAt: new Date(Date.now() - 1000).toISOString() });
 
+test("pesquisa substitutas, mantém localização e permite regressar à vista habitual", async () => {
+  const calls = [];
+  const { $ } = await setup(async (url) => {
+    calls.push(String(url));
+    return response(200, String(url).includes("/replacements") ? bikeHub() : []);
+  }, { geolocation: { getCurrentPosition(success) { success({ coords: { latitude: 40, longitude: -8 } }); } } });
+  $("location").click();
+  await flush(); await flush();
+  $("replacement-mode").click();
+  await flush(); await flush();
+  const url = new URL(calls.at(-1), "http://localhost");
+  assert.equal(url.pathname, "/api/hubs/availability/replacements");
+  assert.equal(url.searchParams.get("latitude"), "40");
+  assert.equal(url.searchParams.get("longitude"), "-8");
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+  // A resposta usada neste teste não tem distância, logo está fora do raio.
+  assert.match($("stations").textContent, /Não há bicicletas para troca num raio/);
+  $("show-all").click();
+  $("stations").querySelector("button").click();
+  assert.match($("details").textContent, /bike-7 · 80%/);
+  $("replacement-mode").click();
+  await flush(); await flush();
+  assert.equal(new URL(calls.at(-1), "http://localhost").pathname, "/api/hubs/availability");
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+});
+
+test("pesquisa de troca sem localização informa lista vazia e permite tentar após erro", async () => {
+  let fails = false;
+  const { $ } = await setup(async (url) => {
+    if (String(url).includes("/replacements") && fails) throw new Error("Sem ligação");
+    return response(200, []);
+  });
+  $("replacement-mode").click();
+  await flush(); await flush();
+  assert.match($("location-status").textContent, /sem ordenação por distância/i);
+  assert.match($("stations").textContent, /Não há bicicletas elegíveis para troca/);
+  fails = true;
+  $("refresh").click();
+  await flush(); await flush();
+  assert.match($("notice").textContent, /Sem ligação/);
+  fails = false;
+  $("refresh").click();
+  await flush(); await flush();
+  assert.match($("notice").textContent, /Não foram encontradas bicicletas elegíveis/);
+});
+
 test("reserva a bicicleta escolhida com autenticação e atualiza o mapa", async () => {
   const calls = [];
   let available = true;

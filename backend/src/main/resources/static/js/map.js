@@ -12,6 +12,7 @@ let map;
 let markers = [];
 let requestId = 0;
 let courier = false;
+let replacements = false;
 let activeReservation = null;
 let reservationKnown = false;
 let reservationPending = false;
@@ -76,9 +77,10 @@ function render() {
 
   if (!visibleHubs.length) {
     $("stations").append(
-      make("p", "panel-copy", location && !showAll && loaded
-        ? `Não há postos num raio de ${radiusKm} km. Podes ver todos os postos.`
-        : "Não há postos para apresentar."),
+      make("p", "panel-copy", !loaded ? "" : location && !showAll
+        ? replacements ? `Não há bicicletas para troca num raio de ${radiusKm} km. Podes ver todos os postos.`
+          : `Não há postos num raio de ${radiusKm} km. Podes ver todos os postos.`
+        : replacements ? "Não há bicicletas elegíveis para troca." : "Não há postos para apresentar."),
     );
     return;
   }
@@ -272,7 +274,7 @@ async function load() {
   render();
   notice("A carregar os postos…");
   try {
-    const data = await Mober.api.availability(availabilityUrl(location));
+    const data = await Mober.api.availability(availabilityUrl(location, replacements));
     if (current !== requestId) return;
     if (!Array.isArray(data))
       throw new Error("A resposta dos postos é inválida.");
@@ -281,7 +283,7 @@ async function load() {
     notice(
       hubs.length
         ? "Disponibilidade obtida a partir da aplicação."
-        : "Não foram encontrados postos.",
+        : replacements ? "Não foram encontradas bicicletas elegíveis para troca." : "Não foram encontrados postos.",
     );
     render();
   } catch (error) {
@@ -289,6 +291,14 @@ async function load() {
       notice(error.message || "Não foi possível contactar a aplicação.", true);
   }
 }
+
+$("replacement-mode").addEventListener("click", async () => {
+  replacements = !replacements;
+  selectedId = null;
+  $("replacement-mode").setAttribute("aria-pressed", String(replacements));
+  $("replacement-mode").textContent = replacements ? "Voltar a todos os postos" : "Encontrar bicicleta para troca";
+  await load();
+});
 
 $("refresh").addEventListener("click", async () => {
   await Promise.all([load(), ...(courier ? [loadReservation()] : [])]);
@@ -344,6 +354,7 @@ Mober.renderNav("map.html");
 const session = Mober.requireLogin();
 if (session) {
   courier = session.user.role === "COURIER";
+  $("replacement-mode").hidden = !courier;
   $("reservation-panel").hidden = !courier;
   initializeMap();
   await load();

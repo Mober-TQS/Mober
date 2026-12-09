@@ -103,6 +103,7 @@ footer {
 }
 .toolbar-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 9px;
 }
 .button {

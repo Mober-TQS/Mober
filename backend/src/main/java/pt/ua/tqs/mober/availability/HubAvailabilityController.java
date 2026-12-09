@@ -52,6 +52,15 @@ public class HubAvailabilityController {
 				.sorted(Comparator.comparing(HubResponse::distanceKm).thenComparing(HubResponse::identifier)).toList();
 	}
 
+	@GetMapping("/availability/replacements")
+	@Operation(summary = "Consultar postos com bicicletas elegíveis para troca",
+			description = "Exclui postos sem bicicletas elegíveis. Com coordenadas, ordena por distância; não aplica raio de pesquisa.",
+			security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+	public List<HubResponse> replacements(@RequestParam(required = false) Double latitude,
+			@RequestParam(required = false) Double longitude) {
+		return availability(latitude, longitude).stream().filter(hub -> hub.availableCount() > 0).toList();
+	}
+
 	private static double distanceKm(double lat1, double lon1, double lat2, double lon2) {
 		double dLat = Math.toRadians(lat2 - lat1);
 		double dLon = Math.toRadians(lon2 - lon1);

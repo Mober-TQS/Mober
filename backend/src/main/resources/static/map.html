@@ -44,6 +44,9 @@
             <h2>Postos disponíveis</h2>
           </div>
           <div class="toolbar-actions">
+            <button id="replacement-mode" class="button secondary" type="button" aria-pressed="false" hidden>
+              Encontrar bicicleta para troca
+            </button>
             <button id="location" class="button secondary" type="button">
               ◎ &nbsp; Usar localização</button
             ><button id="refresh" class="button dark" type="button">
@@ -57,7 +60,7 @@
             class="location-status"
             role="status"
             aria-live="polite"
-            >Localização não utilizada</span
+            >Localização não utilizada. Postos sem ordenação por distância.</span
           >
         </div>
         <div id="radius-controls" class="radius-controls" hidden>
