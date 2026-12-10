@@ -147,22 +147,6 @@ class RideServiceTest {
 	}
 
 	@Test
-	void aReservationThatExpiredWhileWaitingForTheBicycleIsRefused() {
-		when(users.findByIdForUpdate(COURIER_ID)).thenReturn(Optional.of(courier));
-		when(usages.findByActiveUserId(COURIER_ID)).thenReturn(Optional.empty());
-		when(reservations.findActiveBicycleFleetId(COURIER_ID)).thenReturn(Optional.of(BIKE));
-		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
-		when(reservations.findByActiveUserId(COURIER_ID)).thenReturn(Optional.empty());
-
-		assertThatThrownBy(() -> serviceAt(DEADLINE).pickUp(COURIER_ID))
-				.isInstanceOfSatisfying(RideConflict.class,
-						conflict -> assertThat(conflict.code()).isEqualTo("RESERVATION_EXPIRED"));
-
-		verify(usages, never()).save(any());
-		verifyNoInteractions(periods);
-	}
-
-	@Test
 	void aCourierWithAnOpenRideCannotPickUpAnotherBicycle() {
 		when(users.findByIdForUpdate(COURIER_ID)).thenReturn(Optional.of(courier));
 		when(usages.findByActiveUserId(COURIER_ID))

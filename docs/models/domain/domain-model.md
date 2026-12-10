@@ -121,7 +121,7 @@ A duração máxima é **10 horas** desde o primeiro levantamento. Trocas, parag
 
 ### Avaria: terminar ou continuar a utilização
 
-> **Implementação atual (SCRUM-117):** o reporte termina logo a viagem; não há recolha a aguardar nem janela de 30 minutos para continuar com outra bicicleta. Ver [scrum-117.md](../../scrum-117.md).
+> **Implementação atual (SCRUM-117):** o reporte termina logo a viagem; não há recolha a aguardar nem janela de 30 minutos para continuar com outra bicicleta.
 
 Ao reportar uma avaria ou acidente é criado um ticket associado ao período e à bicicleta. A bicicleta não pode continuar a ser usada. Quando o técnico confirma a recolha, o período da bicicleta é fechado e começa um prazo de **30 minutos** para o estafeta terminar a utilização, levantar diretamente uma substituta ou reservar uma substituta. A utilização pode permanecer ativa sem bicicleta nem período de uso aberto durante essa espera.
 
@@ -172,7 +172,7 @@ Observação de uma bicicleta num instante: bateria, posição ou hub e estado d
 
 ## 8. Reporte de Avaria
 
-> **Implementação atual (SCRUM-117):** a viagem termina no momento do reporte (não fica aberta até à recolha), não há a janela de 30 minutos para troca e o reporte é sempre do tipo `AVARIA`, sem imagem. Ver [scrum-117.md](../../scrum-117.md).
+> **Implementação atual (SCRUM-117):** a viagem termina no momento do reporte (não fica aberta até à recolha), não há a janela de 30 minutos para troca e o reporte é sempre do tipo `AVARIA`, sem imagem.
 
 Comunicação de um problema sobre uma bicicleta, com tipo obrigatório, instante, descrição obrigatória e imagem opcional. O estafeta escolhe `AVARIA` (por exemplo, travão deixa de funcionar) ou `ACIDENTE` (por exemplo, queda).
 

@@ -45,10 +45,10 @@ class BicycleMaintenanceTest {
 		User courier = new User("André", "andre@mober.test", "hash", Role.COURIER);
 		Hub hub = new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3);
 		Bicycle bicycle = new Bicycle(BIKE, hub);
-		bicycle.setBatteryPercent(new BigDecimal("90"));
 		Usage usage = new Usage(courier, PICKED_UP_AT, Duration.ofHours(10));
-		UsagePeriod period = new UsagePeriod(usage, bicycle, new Reservation(courier, bicycle, PICKED_UP_AT), hub,
-				PICKED_UP_AT);
+		Reservation reservation = new Reservation(courier, bicycle, PICKED_UP_AT);
+		reservation.pickUp();
+		UsagePeriod period = new UsagePeriod(usage, bicycle, reservation, hub, PICKED_UP_AT);
 		bicycle.setStatus(BicycleStatus.EM_USO);
 		bicycle.setCurrentHub(null);
 		when(periods.findOpenBicycleFleetId(COURIER_ID)).thenReturn(Optional.of(BIKE));
