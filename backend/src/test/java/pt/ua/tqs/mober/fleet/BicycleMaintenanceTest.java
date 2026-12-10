@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -31,7 +32,7 @@ class BicycleMaintenanceTest {
 	BicycleRepository bicycles;
 
 	@Mock
-	RideRepository rides;
+	UsagePeriodRepository periods;
 
 	@Mock
 	UserRepository users;
@@ -45,17 +46,21 @@ class BicycleMaintenanceTest {
 		Hub hub = new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3);
 		Bicycle bicycle = new Bicycle(BIKE, hub);
 		bicycle.setBatteryPercent(new BigDecimal("90"));
-		Ride ride = new Ride(courier, bicycle, new Reservation(courier, bicycle, PICKED_UP_AT), hub, PICKED_UP_AT);
+		Usage usage = new Usage(courier, PICKED_UP_AT, Duration.ofHours(10));
+		UsagePeriod period = new UsagePeriod(usage, bicycle, new Reservation(courier, bicycle, PICKED_UP_AT), hub,
+				PICKED_UP_AT);
 		bicycle.setStatus(BicycleStatus.EM_USO);
 		bicycle.setCurrentHub(null);
-		when(rides.findActiveBicycleFleetId(COURIER_ID)).thenReturn(Optional.of(BIKE));
+		when(periods.findOpenBicycleFleetId(COURIER_ID)).thenReturn(Optional.of(BIKE));
 		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
-		when(rides.findByActiveUserId(COURIER_ID)).thenReturn(Optional.of(ride));
+		when(periods.findOpenByCourier(COURIER_ID)).thenReturn(Optional.of(period));
 
 		Optional<Bicycle> blocked = maintenance.endRideForFault(COURIER_ID, REPORTED_AT);
 
 		assertThat(blocked).containsSame(bicycle);
-		assertThat(ride.getEndedAt()).isEqualTo(REPORTED_AT);
+		assertThat(period.getEndedAt()).isEqualTo(REPORTED_AT);
+		assertThat(usage.getEndedAt()).isEqualTo(REPORTED_AT);
+		assertThat(usage.getStatus()).isEqualTo(Usage.Status.CONCLUIDA);
 		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.SUSPEITA_AVARIA);
 		assertThat(bicycle.isFaultBlocked()).isTrue();
 		assertThat(bicycle.getCurrentHub()).isNull();
@@ -63,7 +68,7 @@ class BicycleMaintenanceTest {
 
 	@Test
 	void withoutAnOpenRideNoBicycleIsTouched() {
-		when(rides.findActiveBicycleFleetId(COURIER_ID)).thenReturn(Optional.empty());
+		when(periods.findOpenBicycleFleetId(COURIER_ID)).thenReturn(Optional.empty());
 
 		assertThat(maintenance.endRideForFault(COURIER_ID, REPORTED_AT)).isEmpty();
 

@@ -14,13 +14,12 @@ import pt.ua.tqs.mober.user.UserRepository;
 public class BicycleMaintenance {
 
 	private final BicycleRepository bicycles;
-
-	private final RideRepository rides;
+	private final UsagePeriodRepository periods;
 	private final UserRepository users;
 
-	BicycleMaintenance(BicycleRepository bicycles, RideRepository rides, UserRepository users) {
+	BicycleMaintenance(BicycleRepository bicycles, UsagePeriodRepository periods, UserRepository users) {
 		this.bicycles = bicycles;
-		this.rides = rides;
+		this.periods = periods;
 		this.users = users;
 	}
 
@@ -31,9 +30,9 @@ public class BicycleMaintenance {
 	}
 
 	/**
-	 * Termina a viagem aberta do estafeta por causa de uma avaria: a bicicleta fica {@code SUSPEITA_AVARIA}, onde
-	 * estiver, e deixa de poder ser reservada (BR-EST08-07). Devolve-a, ou nada se o estafeta não tiver uma viagem
-	 * aberta.
+	 * Termina a viagem aberta do estafeta por causa de uma avaria: fecha o período de uso e a utilização, e a
+	 * bicicleta fica {@code SUSPEITA_AVARIA}, onde estiver, sem poder ser reservada (BR-EST08-07). Devolve-a, ou nada
+	 * se o estafeta não tiver uma viagem aberta.
 	 *
 	 * <p>Bloqueia o estafeta e depois a bicicleta, pela mesma ordem da reserva e do levantamento: dois reportes
 	 * simultâneos são tratados um a um e o segundo já não encontra a viagem.
@@ -41,9 +40,11 @@ public class BicycleMaintenance {
 	@Transactional(propagation = Propagation.MANDATORY)
 	public Optional<Bicycle> endRideForFault(Long courierId, Instant when) {
 		users.findByIdForUpdate(courierId);
-		return rides.findActiveBicycleFleetId(courierId).map(fleetId -> {
+		return periods.findOpenBicycleFleetId(courierId).map(fleetId -> {
 			Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId).orElseThrow();
-			rides.findByActiveUserId(courierId).orElseThrow().end(when);
+			UsagePeriod period = periods.findOpenByCourier(courierId).orElseThrow();
+			period.end(when);
+			period.getUsage().end(when);
 			bicycle.setStatus(BicycleStatus.SUSPEITA_AVARIA);
 			blockForFault(bicycle);
 			return bicycle;

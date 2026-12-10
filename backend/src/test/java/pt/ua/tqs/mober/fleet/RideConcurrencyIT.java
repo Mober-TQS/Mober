@@ -41,7 +41,10 @@ class RideConcurrencyIT {
 	ReservationService reservationService;
 
 	@Autowired
-	RideRepository rides;
+	UsageRepository usages;
+
+	@Autowired
+	UsagePeriodRepository periods;
 
 	@Autowired
 	ReservationRepository reservations;
@@ -68,10 +71,11 @@ class RideConcurrencyIT {
 		bicycle = bicycles.save(bicycle);
 	}
 
-	/** As viagens primeiro: referem as reservas, que outros testes apagam. */
+	/** Os períodos primeiro: referem as reservas, que outros testes apagam. */
 	@AfterEach
 	void clean() {
-		rides.deleteAll();
+		periods.deleteAll();
+		usages.deleteAll();
 		reservations.deleteAll();
 		bicycles.deleteAll();
 		hubs.deleteAll();
@@ -86,7 +90,8 @@ class RideConcurrencyIT {
 
 		assertThat(results).hasAtLeastOneElementOfType(RideService.RideView.class)
 				.hasAtLeastOneElementOfType(RideConflict.class);
-		assertThat(rides.count()).isEqualTo(1);
+		assertThat(usages.count()).isEqualTo(1);
+		assertThat(periods.count()).isEqualTo(1);
 	}
 
 	/** O erro devolvido ao estafeta não pode desfazer a expiração. */
@@ -116,7 +121,8 @@ class RideConcurrencyIT {
 		});
 
 		assertThat(results).hasAtLeastOneElementOfType(RideConflict.class).contains("expirada");
-		assertThat(rides.count()).isZero();
+		assertThat(usages.count()).isZero();
+		assertThat(periods.count()).isZero();
 		assertThat(reservations.findById(reservation).orElseThrow().getStatus())
 				.isEqualTo(Reservation.Status.EXPIRADA);
 		assertThat(bicycles.findByFleetId("bike-ride").orElseThrow().getStatus())

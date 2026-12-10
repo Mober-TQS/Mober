@@ -59,7 +59,8 @@ class FaultReportConcurrencyIT {
 	@AfterEach
 	void clean() {
 		tickets.deleteAll();
-		jdbc.update("delete from ride");
+		jdbc.update("delete from usage_period");
+		jdbc.update("delete from usage");
 		jdbc.update("delete from reservation");
 		bicycles.deleteAll();
 		hubs.deleteAll();

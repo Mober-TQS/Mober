@@ -13,79 +13,88 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 
-import pt.ua.tqs.mober.user.User;
-
-/** Viagem: o tempo em que um estafeta tem uma bicicleta levantada (BR-EST08-02). */
+/**
+ * Período de uso: o tempo em que uma bicicleta concreta esteve com o estafeta, dentro de uma utilização
+ * (domain-model.md, secção 6). É pública só para os tickets a poderem referir.
+ */
 @Entity
-@Table(name = "ride")
-class Ride {
+@Table(name = "usage_period")
+public class UsagePeriod {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
-	@JoinColumn(name = "user_id", nullable = false, updatable = false)
-	private User user;
+	@JoinColumn(name = "usage_id", nullable = false, updatable = false)
+	private Usage usage;
 
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
 	@JoinColumn(name = "bicycle_id", nullable = false, updatable = false)
 	private Bicycle bicycle;
 
-	/** Cada reserva dá origem, no máximo, a uma viagem. */
-	@OneToOne(fetch = FetchType.LAZY, optional = false)
-	@JoinColumn(name = "reservation_id", nullable = false, updatable = false, unique = true)
+	/** Opcional no modelo, que prevê levantamentos sem reserva; cada reserva dá origem a um período, no máximo. */
+	@OneToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "reservation_id", updatable = false, unique = true)
 	private Reservation reservation;
 
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
-	@JoinColumn(name = "start_hub_id", nullable = false, updatable = false)
-	private Hub startHub;
+	@JoinColumn(name = "pickup_hub_id", nullable = false, updatable = false)
+	private Hub pickupHub;
 
 	@Column(nullable = false, updatable = false)
 	private Instant startedAt;
 
-	/** Vazio enquanto a viagem está aberta. */
+	/** Vazio enquanto o período está aberto. */
 	@Column
 	private Instant endedAt;
 
-	// Só preenchidos com a viagem aberta: o unique garante uma por estafeta e por bicicleta (BR-EST08-03)
-	@Column(unique = true)
-	private Long activeUserId;
-
+	// Só preenchidos com o período aberto: o unique garante um por bicicleta e um por utilização (BR-EST08-03)
 	@Column(unique = true)
 	private Long activeBicycleId;
 
-	protected Ride() {
+	@Column(unique = true)
+	private Long activeUsageId;
+
+	protected UsagePeriod() {
 		// exigido pelo JPA
 	}
 
-	Ride(User user, Bicycle bicycle, Reservation reservation, Hub startHub, Instant startedAt) {
-		this.user = user;
+	UsagePeriod(Usage usage, Bicycle bicycle, Reservation reservation, Hub pickupHub, Instant startedAt) {
+		this.usage = usage;
 		this.bicycle = bicycle;
 		this.reservation = reservation;
-		this.startHub = startHub;
+		this.pickupHub = pickupHub;
 		this.startedAt = startedAt;
-		this.activeUserId = user.getId();
 		this.activeBicycleId = bicycle.getId();
+		this.activeUsageId = usage.getId();
 	}
 
-	/** Fecha a viagem: o estafeta e a bicicleta ficam livres para outra. */
+	/** Fecha o período: a bicicleta fica livre para outro. */
 	void end(Instant when) {
 		this.endedAt = when;
-		this.activeUserId = null;
 		this.activeBicycleId = null;
+		this.activeUsageId = null;
 	}
 
-	Long getId() {
+	public Long getId() {
 		return id;
+	}
+
+	Usage getUsage() {
+		return usage;
 	}
 
 	Bicycle getBicycle() {
 		return bicycle;
 	}
 
-	Hub getStartHub() {
-		return startHub;
+	Reservation getReservation() {
+		return reservation;
+	}
+
+	Hub getPickupHub() {
+		return pickupHub;
 	}
 
 	Instant getStartedAt() {

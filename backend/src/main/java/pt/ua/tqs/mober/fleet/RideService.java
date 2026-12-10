@@ -22,18 +22,22 @@ class RideService {
 	record RideView(Long id, String bicycleFleetId, HubView hub, Instant startedAt) {
 	}
 
-	private final RideRepository rides;
+	private final UsageRepository usages;
+	private final UsagePeriodRepository periods;
 	private final ReservationRepository reservations;
 	private final BicycleRepository bicycles;
 	private final UserRepository users;
+	private final UsageProperties properties;
 	private final Clock clock;
 
-	RideService(RideRepository rides, ReservationRepository reservations, BicycleRepository bicycles,
-			UserRepository users, Clock clock) {
-		this.rides = rides;
+	RideService(UsageRepository usages, UsagePeriodRepository periods, ReservationRepository reservations,
+			BicycleRepository bicycles, UserRepository users, UsageProperties properties, Clock clock) {
+		this.usages = usages;
+		this.periods = periods;
 		this.reservations = reservations;
 		this.bicycles = bicycles;
 		this.users = users;
+		this.properties = properties;
 		this.clock = clock;
 	}
 
@@ -48,7 +52,7 @@ class RideService {
 	RideView pickUp(Long userId) {
 		User courier = users.findByIdForUpdate(userId)
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-		if (rides.findByActiveUserId(userId).isPresent()) {
+		if (usages.findByActiveUserId(userId).isPresent()) {
 			throw new RideConflict("RIDE_ALREADY_OPEN", "Já tens uma viagem em curso.");
 		}
 		String fleetId = reservations.findActiveBicycleFleetId(userId)
@@ -67,21 +71,23 @@ class RideService {
 		reservation.pickUp();
 		bicycle.setStatus(BicycleStatus.EM_USO);
 		bicycle.setCurrentHub(null);
-		return view(rides.save(new Ride(courier, bicycle, reservation, hub, now)));
+		Usage usage = usages.save(new Usage(courier, now, properties.maxDuration()));
+		return view(periods.save(new UsagePeriod(usage, bicycle, reservation, hub, now)));
 	}
 
 	@Transactional(readOnly = true)
 	Optional<RideView> active(Long userId) {
-		return rides.findByActiveUserId(userId).map(RideService::view);
+		return periods.findOpenByCourier(userId).map(RideService::view);
 	}
 
 	private static RideConflict expired() {
 		return new RideConflict("RESERVATION_EXPIRED", "A tua reserva expirou. Faz uma nova.");
 	}
 
-	private static RideView view(Ride ride) {
-		Hub hub = ride.getStartHub();
-		return new RideView(ride.getId(), ride.getBicycle().getFleetId(),
-				new HubView(hub.getIdentifier(), hub.getName()), ride.getStartedAt());
+	/** Para a API, a viagem em curso é a utilização, com a bicicleta do período aberto. */
+	private static RideView view(UsagePeriod period) {
+		Hub hub = period.getPickupHub();
+		return new RideView(period.getUsage().getId(), period.getBicycle().getFleetId(),
+				new HubView(hub.getIdentifier(), hub.getName()), period.getStartedAt());
 	}
 }

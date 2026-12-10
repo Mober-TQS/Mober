@@ -2,6 +2,7 @@ package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
@@ -19,12 +20,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** O que o levantamento e o fim da viagem deixam gravado (BR-EST08-02 e BR-EST08-07). */
 @DataJpaTest
-class RideRepositoryTest {
+class UsageRepositoryTest {
 
 	private static final Instant NOW = Instant.parse("2026-12-10T10:00:00Z");
 
 	@Autowired
-	RideRepository rides;
+	UsageRepository usages;
+
+	@Autowired
+	UsagePeriodRepository periods;
 
 	@Autowired
 	ReservationRepository reservations;
@@ -54,15 +58,18 @@ class RideRepositoryTest {
 	}
 
 	@Test
-	void pickingUpSavesTheRideFreesTheSlotAndFulfilsTheReservation() {
-		new RideService(rides, reservations, bicycles, users, Clock.fixed(NOW, ZoneOffset.UTC)).pickUp(courier.getId());
-		entityManager.flush();
-		entityManager.clear();
+	void pickingUpSavesTheUsageAndItsPeriodFreesTheSlotAndFulfilsTheReservation() {
+		pickUp();
 
-		Ride ride = rides.findByActiveUserId(courier.getId()).orElseThrow();
-		assertThat(ride.getStartedAt()).isEqualTo(NOW);
-		assertThat(ride.getStartHub().getIdentifier()).isEqualTo("hub-forum");
-		assertThat(ride.getBicycle().getStatus()).isEqualTo(BicycleStatus.EM_USO);
+		Usage usage = usages.findByActiveUserId(courier.getId()).orElseThrow();
+		assertThat(usage.getStatus()).isEqualTo(Usage.Status.ATIVA);
+		assertThat(usage.getStartedAt()).isEqualTo(NOW);
+		assertThat(usage.getReturnDueAt()).isEqualTo(NOW.plus(Duration.ofHours(10)));
+		UsagePeriod period = periods.findOpenByCourier(courier.getId()).orElseThrow();
+		assertThat(period.getUsage().getId()).isEqualTo(usage.getId());
+		assertThat(period.getReservation().getId()).isEqualTo(reservationId);
+		assertThat(period.getPickupHub().getIdentifier()).isEqualTo("hub-forum");
+		assertThat(period.getBicycle().getStatus()).isEqualTo(BicycleStatus.EM_USO);
 		assertThat(bicycles.countByCurrentHub(hub)).isZero();
 		assertThat(reservations.findById(reservationId).orElseThrow().getStatus())
 				.isEqualTo(Reservation.Status.LEVANTADA);
@@ -70,20 +77,31 @@ class RideRepositoryTest {
 	}
 
 	@Test
-	void aFaultClosesTheRideButKeepsItInTheHistory() {
-		new RideService(rides, reservations, bicycles, users, Clock.fixed(NOW, ZoneOffset.UTC)).pickUp(courier.getId());
+	void aFaultClosesTheUsageAndThePeriodButKeepsThemInTheHistory() {
+		pickUp();
+		Instant reportedAt = NOW.plusSeconds(600);
+
+		new BicycleMaintenance(bicycles, periods, users).endRideForFault(courier.getId(), reportedAt);
 		entityManager.flush();
 		entityManager.clear();
 
-		new BicycleMaintenance(bicycles, rides, users).endRideForFault(courier.getId(), NOW.plusSeconds(600));
-		entityManager.flush();
-		entityManager.clear();
-
-		assertThat(rides.findByActiveUserId(courier.getId())).isEmpty();
-		assertThat(rides.findAll()).singleElement()
-				.satisfies(ride -> assertThat(ride.getEndedAt()).isEqualTo(NOW.plusSeconds(600)));
+		assertThat(usages.findByActiveUserId(courier.getId())).isEmpty();
+		assertThat(periods.findOpenByCourier(courier.getId())).isEmpty();
+		assertThat(usages.findAll()).singleElement().satisfies(usage -> {
+			assertThat(usage.getStatus()).isEqualTo(Usage.Status.CONCLUIDA);
+			assertThat(usage.getEndedAt()).isEqualTo(reportedAt);
+		});
+		assertThat(periods.findAll()).singleElement()
+				.satisfies(period -> assertThat(period.getEndedAt()).isEqualTo(reportedAt));
 		Bicycle bicycle = bicycles.findByFleetId("mober-bike-0001").orElseThrow();
 		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.SUSPEITA_AVARIA);
 		assertThat(bicycle.isFaultBlocked()).isTrue();
+	}
+
+	private void pickUp() {
+		new RideService(usages, periods, reservations, bicycles, users, new UsageProperties(Duration.ofHours(10)),
+				Clock.fixed(NOW, ZoneOffset.UTC)).pickUp(courier.getId());
+		entityManager.flush();
+		entityManager.clear();
 	}
 }
