@@ -36,9 +36,27 @@ public class RideSteps {
 
 	@Dado("que {string} reservou a bicicleta {string}")
 	public void reserved(String email, String fleetId) throws Exception {
+		triesToReserve(email, fleetId);
+		assertThat(context.lastStatus()).isEqualTo(201);
+	}
+
+	@Dado("que {string} está em viagem com a bicicleta {string}")
+	public void isRiding(String email, String fleetId) throws Exception {
+		reserved(email, fleetId);
+		picksUp(email);
+		assertThat(context.lastStatus()).isEqualTo(201);
+	}
+
+	@Quando("{string} tenta reservar a bicicleta {string}")
+	public void triesToReserve(String email, String fleetId) throws Exception {
 		send(email, post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"bicycleFleetId\":\"%s\"}".formatted(fleetId)));
-		assertThat(context.lastStatus()).isEqualTo(201);
+	}
+
+	@Então("a reserva é recusada porque a bicicleta não é elegível")
+	public void reservationIsRefused() {
+		assertThat(context.lastStatus()).isEqualTo(409);
+		assertThat(context.<String>readEvenOnError("$.code")).isEqualTo("BICYCLE_NOT_ELIGIBLE");
 	}
 
 	@Quando("{string} levanta a bicicleta reservada")

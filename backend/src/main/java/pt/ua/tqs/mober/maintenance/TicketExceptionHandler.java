@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Traduz as regras dos tickets violadas para respostas HTTP (RFC 9457). */
-@RestControllerAdvice(assignableTypes = TicketController.class)
+@RestControllerAdvice(assignableTypes = { TicketController.class, FaultReportController.class })
 class TicketExceptionHandler {
 
 	@ExceptionHandler(TicketException.class)

@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.maintenance;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -61,6 +62,18 @@ public class Ticket {
 	@Column
 	private Instant closedAt;
 
+	/** Estafeta que reportou a avaria; vazio nos tickets criados à mão. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "reporter_id", updatable = false)
+	private User reporter;
+
+	/** Onde estava a bicicleta quando a avaria foi reportada, se o telemóvel a soube dizer. */
+	@Column(precision = 10, scale = 7, updatable = false)
+	private BigDecimal latitude;
+
+	@Column(precision = 10, scale = 7, updatable = false)
+	private BigDecimal longitude;
+
 	protected Ticket() {
 		// exigido pelo JPA
 	}
@@ -74,6 +87,16 @@ public class Ticket {
 		this.createdAt = createdAt;
 		this.dueAt = createdAt.plus(sla);
 		this.status = TicketStatus.ABERTO;
+	}
+
+	/** Ticket de avaria aberto pelo reporte de um estafeta (BR-EST08-07). */
+	static Ticket reported(Bicycle bicycle, User reporter, String description, BigDecimal latitude,
+			BigDecimal longitude, Instant createdAt, Duration sla) {
+		Ticket ticket = new Ticket(bicycle, TicketType.AVARIA, TicketOrigin.REPORTE, description, createdAt, sla);
+		ticket.reporter = reporter;
+		ticket.latitude = latitude;
+		ticket.longitude = longitude;
+		return ticket;
 	}
 
 	/** Atribui ou reatribui: um ticket em curso tem sempre exatamente um responsável. */
@@ -144,5 +167,17 @@ public class Ticket {
 
 	public Instant getClosedAt() {
 		return closedAt;
+	}
+
+	public User getReporter() {
+		return reporter;
+	}
+
+	public BigDecimal getLatitude() {
+		return latitude;
+	}
+
+	public BigDecimal getLongitude() {
+		return longitude;
 	}
 }
