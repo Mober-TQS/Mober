@@ -130,6 +130,31 @@ class TicketWebIT {
 		// só com o menu já desenhado é que a falta do link prova alguma coisa
 		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("A minha conta"))).isVisible();
 		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Tickets"))).hasCount(0);
+		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Manutenção"))).isVisible();
+	}
+
+	@Test
+	void anOperatorListsProblemsAndClaimsAnOpenTicket() {
+		Hub hub = hubs.save(new Hub("hub-op-" + unique, "Hub Operador", new BigDecimal("40.64"), new BigDecimal("-8.65"), 4));
+		Bicycle bike = bicycles.save(new Bicycle("bike-op-" + unique, hub));
+		Ticket open = TicketTestData.dueIn(tickets, bike, 20);
+
+		logIn(Role.OPERATOR);
+		page.navigate(url("operator-tickets.html"));
+
+		assertThat(page.locator("#s-open")).hasText("1");
+		assertThat(page.locator("#s-mine")).hasText("0");
+		assertThat(page.locator("#s-bikes")).hasText("1");
+		assertThat(page.locator("#bikes-body")).containsText("bike-op-" + unique);
+		assertThat(page.locator("#hubs-body")).containsText("Hub Operador");
+
+		row(open.getId().toString()).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Assumir ticket")).click();
+
+		assertThat(page.locator("#tickets-msg")).containsText("assumido");
+		assertThat(page.locator("#s-open")).hasText("0");
+		assertThat(page.locator("#s-mine")).hasText("1");
+		page.getByLabel("Vista").selectOption("MINE");
+		assertThat(row(open.getId().toString())).isVisible();
 	}
 
 	private Locator row(String text) {

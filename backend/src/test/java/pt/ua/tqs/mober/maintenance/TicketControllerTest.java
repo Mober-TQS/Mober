@@ -127,12 +127,29 @@ class TicketControllerTest {
 		expectProblem(400, "inválido");
 	}
 
-	@ParameterizedTest
-	@EnumSource(names = { "COURIER", "OPERATOR" })
-	void otherRolesAreForbidden(Role role) throws Exception {
-		send(role, get("/api/tickets"), null).andExpect(status().isForbidden());
-		send(role, post("/api/tickets"), ticket("bike-1", "AVARIA", "Travões")).andExpect(status().isForbidden());
-		send(role, patch("/api/tickets/1/assignee"), "{\"operatorId\":7}").andExpect(status().isForbidden());
+	@Test
+	void operatorListsAndClaimsTickets() throws Exception {
+		when(service.list(TicketStatus.ABERTO, null)).thenReturn(List.of(VIEW));
+		when(service.claim(1L, 5L)).thenReturn(VIEW);
+
+		send(Role.OPERATOR, get("/api/tickets?status=ABERTO"), null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].id").value(1));
+		send(Role.OPERATOR, patch("/api/tickets/1/claim"), null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("EM_CURSO"));
+	}
+
+	@Test
+	void unauthorizedRolesAreForbiddenPerEndpoint() throws Exception {
+		send(Role.COURIER, get("/api/tickets"), null).andExpect(status().isForbidden());
+		send(Role.COURIER, post("/api/tickets"), ticket("bike-1", "AVARIA", "Travões")).andExpect(status().isForbidden());
+		send(Role.COURIER, patch("/api/tickets/1/assignee"), "{\"operatorId\":7}").andExpect(status().isForbidden());
+		send(Role.COURIER, patch("/api/tickets/1/claim"), null).andExpect(status().isForbidden());
+
+		send(Role.OPERATOR, post("/api/tickets"), ticket("bike-1", "AVARIA", "Travões")).andExpect(status().isForbidden());
+		send(Role.OPERATOR, patch("/api/tickets/1/assignee"), "{\"operatorId\":7}").andExpect(status().isForbidden());
+		send(Role.ADMIN, patch("/api/tickets/1/claim"), null).andExpect(status().isForbidden());
 
 		verifyNoInteractions(service);
 	}
@@ -142,6 +159,7 @@ class TicketControllerTest {
 		mvc.perform(get("/api/tickets")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/api/tickets")).andExpect(status().isUnauthorized());
 		mvc.perform(patch("/api/tickets/1/assignee")).andExpect(status().isUnauthorized());
+		mvc.perform(patch("/api/tickets/1/claim")).andExpect(status().isUnauthorized());
 	}
 
 	private void expectProblem(int expected, String detail) throws Exception {

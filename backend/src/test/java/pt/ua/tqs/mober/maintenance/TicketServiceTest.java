@@ -68,6 +68,7 @@ class TicketServiceTest {
 		lenient().when(bicycles.lock(BIKE)).thenReturn(Optional.of(bicycle));
 		lenient().when(tickets.save(any())).thenAnswer(call -> call.getArgument(0));
 		lenient().when(users.findById(7L)).thenReturn(Optional.of(operator));
+		lenient().when(operator.getId()).thenReturn(7L);
 		lenient().when(operator.getRole()).thenReturn(Role.OPERATOR);
 		lenient().when(operator.getName()).thenReturn("Carlos");
 	}
@@ -197,6 +198,29 @@ class TicketServiceTest {
 				.hasMessageContaining("Ticket");
 		assertThatThrownBy(() -> service.assign(1L, 99L)).isInstanceOf(TicketException.NotFound.class)
 				.hasMessageContaining("Operador");
+	}
+
+	// ---- assumir (US-OP-01) ----
+
+	@Test
+	void anActiveOperatorClaimsAnOpenTicket() {
+		existing(1, NOW);
+
+		TicketView claimed = service.claim(1L, 7L);
+
+		assertThat(claimed.status()).isEqualTo(TicketStatus.EM_CURSO);
+		assertThat(claimed.assignee().id()).isEqualTo(7L);
+	}
+
+	@Test
+	void claimingAnAlreadyClaimedOrClosedTicketFailsWithConflict() {
+		Ticket claimed = existing(1, NOW);
+		claimed.assignTo(operator);
+		assertThatThrownBy(() -> service.claim(1L, 7L)).isInstanceOf(TicketException.Conflict.class);
+
+		Ticket closed = existing(2, NOW);
+		closed.close(NOW);
+		assertThatThrownBy(() -> service.claim(2L, 7L)).isInstanceOf(TicketException.Conflict.class);
 	}
 
 	// ---- listar ----

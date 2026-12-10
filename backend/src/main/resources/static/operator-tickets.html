@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Manutenção (Operador)</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main class="wide">
+  <h1>Tickets e estado da frota</h1>
+  <p class="muted">Consulta os tickets em aberto, assume os que vais resolver e acompanha os postos e bicicletas com problemas.</p>
+
+  <div class="grid">
+    <div class="card"><div class="stat-label">Tickets em aberto</div><div class="stat" id="s-open">—</div></div>
+    <div class="card"><div class="stat-label">Os meus em curso</div><div class="stat" id="s-mine">—</div></div>
+    <div class="card"><div class="stat-label">Bicicletas com problemas</div><div class="stat" id="s-bikes">—</div></div>
+    <div class="card"><div class="stat-label">Hubs ativos</div><div class="stat" id="s-hubs">—</div></div>
+  </div>
+
+  <div class="card">
+    <div class="toolbar">
+      <h2 style="margin:0">Tickets de manutenção</h2>
+      <label for="f-scope">Vista</label>
+      <select id="f-scope">
+        <option value="OPEN">Em aberto (para assumir)</option>
+        <option value="MINE">Os meus em curso</option>
+        <option value="ALL">Todos</option>
+      </select>
+      <button class="ghost" id="reload-btn" type="button">Atualizar</button>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>N.º</th><th>Bicicleta</th><th>Problema</th><th>Origem</th><th>Estado</th><th>Prazo (SLA)</th><th>Ação</th></tr>
+        </thead>
+        <tbody id="tickets-body"><tr><td colspan="7" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+    <div id="tickets-msg" class="msg" role="status"></div>
+  </div>
+
+  <div class="card">
+    <h2>Bicicletas com problemas</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Bicicleta</th><th>Hub</th><th>Estado</th><th>Bateria</th></tr>
+        </thead>
+        <tbody id="bikes-body"><tr><td colspan="4" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Estado dos hubs</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Hub</th><th>Estado</th><th>Ocupação</th><th>Vagas livres</th><th>Elegíveis</th></tr>
+        </thead>
+        <tbody id="hubs-body"><tr><td colspan="5" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script type="module">
+  const TYPES = {
+    AVARIA: "Avaria", ACIDENTE: "Acidente",
+    REVISAO_PREVENTIVA: "Revisão preventiva", RECOLHA_NAO_DEVOLVIDA: "Recolha",
+  };
+  const STATUSES = { ABERTO: "Por atribuir", EM_CURSO: "Em curso", CONCLUIDO: "Concluído" };
+  const ORIGINS = { MANUAL: "Manual", REPORTE: "Reporte", TELEMETRIA: "Telemetria" };
+  const SLAS = {
+    DENTRO_DO_PRAZO: "Dentro do prazo", EM_RISCO: "Em risco", ATRASADO: "Atrasado",
+    CUMPRIDO: "Cumprido", INCUMPRIDO: "Incumprido",
+  };
+
+  const { el, api, showMsg } = Mober;
+  const $ = (id) => document.getElementById(id);
+
+  let currentUserId = null;
+  let tickets = [];
+  let bikes = [];
+  let hubs = [];
+
+  function slaBadge(sla) {
+    const cls = sla === "ATRASADO" || sla === "INCUMPRIDO" ? "bad"
+      : sla === "EM_RISCO" ? "warn" : "ok";
+    return el("span", { class: "badge " + cls }, SLAS[sla] || sla);
+  }
+
+  function problemBikes() {
+    const openTicketBikes = new Set(
+      tickets.filter(t => t.status !== "CONCLUIDO").map(t => t.fleetId)
+    );
+    return bikes.filter(b =>
+      b.status === "MANUTENCAO" || b.status === "SUSPEITA_AVARIA" || openTicketBikes.has(b.fleetId)
+    );
+  }
+
+  function renderStats() {
+    $("s-open").textContent = tickets.filter(t => t.status === "ABERTO").length;
+    $("s-mine").textContent = tickets.filter(
+      t => t.status === "EM_CURSO" && t.assignee && t.assignee.id === currentUserId
+    ).length;
+    $("s-bikes").textContent = problemBikes().length;
+    $("s-hubs").textContent = hubs.filter(h => h.active).length;
+  }
+
+  function renderTickets() {
+    const body = $("tickets-body");
+    body.replaceChildren();
+    const scope = $("f-scope").value;
+    const rows = tickets.filter(t => {
+      if (scope === "OPEN") return t.status === "ABERTO";
+      if (scope === "MINE") return t.status === "EM_CURSO" && t.assignee && t.assignee.id === currentUserId;
+      return true;
+    });
+
+    if (!rows.length) {
+      body.append(el("tr", {}, el("td", { colspan: "7", class: "muted" }, "Nenhum ticket nesta vista.")));
+      return;
+    }
+
+    rows.forEach(ticket => {
+      const actionCell = el("td");
+      if (ticket.status === "ABERTO") {
+        const btn = el("button", { type: "button" }, "Assumir ticket");
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            await api.claimTicket(ticket.id);
+            showMsg("tickets-msg", `Ticket #${ticket.id} assumido.`, true);
+            await reload();
+          } catch (e) {
+            showMsg("tickets-msg", e.message);
+            await reload();
+          }
+        });
+        actionCell.append(btn);
+      } else {
+        actionCell.append(el("span", { class: "muted" }, ticket.assignee ? ticket.assignee.name : "—"));
+      }
+
+      body.append(el("tr", {},
+        el("td", {}, "#" + ticket.id),
+        el("td", {}, el("strong", {}, ticket.fleetId), el("div", { class: "muted" }, ticket.hubName || "Sem hub")),
+        el("td", {}, el("strong", {}, TYPES[ticket.type] || ticket.type), el("div", { class: "muted" }, ticket.description)),
+        el("td", {}, ORIGINS[ticket.origin] || ticket.origin),
+        el("td", {}, STATUSES[ticket.status] || ticket.status),
+        el("td", {}, slaBadge(ticket.sla), el("div", { class: "muted" }, Mober.formatDate(ticket.dueAt))),
+        actionCell,
+      ));
+    });
+  }
+
+  function renderBikes() {
+    const body = $("bikes-body");
+    body.replaceChildren();
+    const list = problemBikes();
+    if (!list.length) {
+      body.append(el("tr", {}, el("td", { colspan: "4", class: "muted" }, "Sem bicicletas com problemas.")));
+      return;
+    }
+    list.forEach(b => {
+      body.append(el("tr", {},
+        el("td", {}, el("strong", {}, b.fleetId)),
+        el("td", {}, b.hubIdentifier || "Sem hub"),
+        el("td", {}, b.status),
+        el("td", {}, b.batteryPercent == null ? "Desconhecida" : `${b.batteryPercent}%`),
+      ));
+    });
+  }
+
+  function renderHubs() {
+    const body = $("hubs-body");
+    body.replaceChildren();
+    if (!hubs.length) {
+      body.append(el("tr", {}, el("td", { colspan: "5", class: "muted" }, "Sem hubs registados.")));
+      return;
+    }
+    hubs.forEach(h => {
+      body.append(el("tr", {},
+        el("td", {}, el("strong", {}, h.name), el("div", { class: "muted" }, h.identifier)),
+        el("td", {}, h.active ? el("span", { class: "badge ok" }, "Ativo") : el("span", { class: "badge bad" }, "Inativo")),
+        el("td", {}, `${h.occupied} / ${h.capacity}`),
+        el("td", {}, String(h.freeSlots)),
+        el("td", {}, String(h.eligibleBicycles)),
+      ));
+    });
+  }
+
+  async function reload() {
+    try {
+      [tickets, bikes, hubs] = await Promise.all([api.listTickets(), api.listBicycles(), api.listHubs()]);
+      renderStats();
+      renderTickets();
+      renderBikes();
+      renderHubs();
+    } catch (e) {
+      showMsg("tickets-msg", e.message);
+    }
+  }
+
+  Mober.renderNav("operator-tickets.html");
+  const session = Mober.requireLogin("OPERATOR");
+  if (session) {
+    currentUserId = session.user.id;
+    $("f-scope").addEventListener("change", renderTickets);
+    $("reload-btn").addEventListener("click", reload);
+    await reload();
+  }
+</script>
+</body>
+</html>
