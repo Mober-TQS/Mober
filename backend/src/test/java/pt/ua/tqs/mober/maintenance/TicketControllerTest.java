@@ -160,6 +160,7 @@ class TicketControllerTest {
 		mvc.perform(post("/api/tickets")).andExpect(status().isUnauthorized());
 		mvc.perform(patch("/api/tickets/1/assignee")).andExpect(status().isUnauthorized());
 		mvc.perform(patch("/api/tickets/1/claim")).andExpect(status().isUnauthorized());
+		mvc.perform(patch("/api/tickets/1/close")).andExpect(status().isUnauthorized());
 	}
 
 	private void expectProblem(int expected, String detail) throws Exception {

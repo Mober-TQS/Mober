@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** Regras BR-MAN-01 a BR-MAN-06, sem base de dados. */
+/** Regras BR-MAN-01 a BR-MAN-06 e o fecho (BR-MAN-12 a BR-MAN-15), sem base de dados. */
 @ExtendWith(MockitoExtension.class)
 class TicketServiceTest {
 
@@ -238,6 +239,40 @@ class TicketServiceTest {
 		assertThat(service.list(TicketStatus.CONCLUIDO, null)).extracting(TicketView::id).containsExactly(1L);
 		assertThat(service.list(null, SlaState.EM_RISCO)).extracting(TicketView::id).containsExactly(4L);
 		assertThat(service.list(TicketStatus.CONCLUIDO, SlaState.EM_RISCO)).isEmpty();
+	}
+
+	// ---- fechar (US-OP-02) ----
+
+	@Test
+	void theAssigneeClosesTheTicketAndTheBicycleReturnsToService() {
+		inProgress(1);
+
+		TicketView closed = service.close(1L, 7L, "  Travões afinados ", "hub-forum");
+
+		assertThat(closed.status()).isEqualTo(TicketStatus.CONCLUIDO);
+		assertThat(closed.resolutionNotes()).isEqualTo("Travões afinados");
+		assertThat(closed.closedAt()).isEqualTo(NOW);
+		verify(bicycles).returnToService(bicycle, "hub-forum");
+	}
+
+	@Test
+	void anotherOpenFaultOrAccidentKeepsTheBicycleOutOfService() {
+		inProgress(1);
+		when(tickets.existsByBicycleAndIdNotAndTypeInAndStatusNot(bicycle, 1L,
+				Set.of(TicketType.AVARIA, TicketType.ACIDENTE), TicketStatus.CONCLUIDO)).thenReturn(true);
+
+		TicketView closed = service.close(1L, 7L, "Travões afinados", null);
+
+		assertThat(closed.status()).isEqualTo(TicketStatus.CONCLUIDO);
+		verify(bicycles, never()).returnToService(any(), any());
+	}
+
+	/** Um ticket em curso, atribuído ao operador 7, cuja bicicleta o fecho consegue encontrar. */
+	private Ticket inProgress(long id) {
+		Ticket ticket = existing(id, NOW);
+		ticket.assignTo(operator);
+		when(tickets.findBicycleFleetId(id)).thenReturn(Optional.of(BIKE));
+		return ticket;
 	}
 
 	private Ticket ticket(long id, Instant createdAt) {

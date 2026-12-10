@@ -30,7 +30,7 @@ import pt.ua.tqs.mober.user.UserRepository;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 
-/** A página de tickets do administrador, no browser (US-ADM-02). */
+/** As páginas de tickets, no browser: a do administrador (US-ADM-02) e a do operador (US-OP-01, US-OP-02). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestDatabaseConfig.class)
 class TicketWebIT {
@@ -155,6 +155,27 @@ class TicketWebIT {
 		assertThat(page.locator("#s-mine")).hasText("1");
 		page.getByLabel("Vista").selectOption("MINE");
 		assertThat(row(open.getId().toString())).isVisible();
+	}
+
+	@Test
+	void anOperatorClosesAClaimedTicketFromThePage() {
+		Ticket open = TicketTestData.dueIn(tickets, bicycles.save(new Bicycle("bike-fecho-" + unique, hub)), 60);
+		String id = open.getId().toString();
+		logIn(Role.OPERATOR);
+		page.navigate(url("operator-tickets.html"));
+		row(id).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Assumir ticket")).click();
+		assertThat(page.locator("#s-mine")).hasText("1");
+
+		page.getByLabel("Vista").selectOption("MINE");
+		row(id).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Fechar ticket")).click();
+		page.getByLabel("Notas da reparação").fill("Travões afinados");
+		page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Confirmar fecho")).click();
+
+		assertThat(page.locator("#tickets-msg")).containsText("fechado");
+		assertThat(page.locator("#s-mine")).hasText("0");
+		page.getByLabel("Vista").selectOption("ALL");
+		assertThat(row(id)).containsText("Concluído");
+		assertThat(row(id)).containsText("Travões afinados");
 	}
 
 	private Locator row(String text) {

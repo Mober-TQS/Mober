@@ -35,4 +35,11 @@ public final class FleetTestData {
 		context.getBean(ReservationService.class).create(courierId, fleetId);
 		context.getBean(RideService.class).pickUp(courierId);
 	}
+
+	/** Desativa o hub: a API de administração ainda não o permite. */
+	public static void deactivateHub(HubRepository hubs, String identifier) {
+		Hub hub = hubs.findByIdentifier(identifier).orElseThrow();
+		hub.deactivate();
+		hubs.save(hub);
+	}
 }
