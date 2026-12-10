@@ -12,4 +12,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties("mober.usage")
 public record UsageProperties(@DefaultValue("10h") Duration maxDuration) {
+
+	public UsageProperties {
+		if (!maxDuration.isPositive()) {
+			throw new IllegalArgumentException("mober.usage.max-duration tem de ser positivo");
+		}
+	}
 }
