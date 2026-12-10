@@ -17,7 +17,7 @@ import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** O que o levantamento deixa gravado (BR-EST08-02). */
+/** O que o levantamento e o fim da viagem deixam gravado (BR-EST08-02 e BR-EST08-07). */
 @DataJpaTest
 class RideRepositoryTest {
 
@@ -67,5 +67,23 @@ class RideRepositoryTest {
 		assertThat(reservations.findById(reservationId).orElseThrow().getStatus())
 				.isEqualTo(Reservation.Status.LEVANTADA);
 		assertThat(reservations.findByActiveUserId(courier.getId())).isEmpty();
+	}
+
+	@Test
+	void aFaultClosesTheRideButKeepsItInTheHistory() {
+		new RideService(rides, reservations, bicycles, users, Clock.fixed(NOW, ZoneOffset.UTC)).pickUp(courier.getId());
+		entityManager.flush();
+		entityManager.clear();
+
+		new BicycleMaintenance(bicycles, rides, users).endRideForFault(courier.getId(), NOW.plusSeconds(600));
+		entityManager.flush();
+		entityManager.clear();
+
+		assertThat(rides.findByActiveUserId(courier.getId())).isEmpty();
+		assertThat(rides.findAll()).singleElement()
+				.satisfies(ride -> assertThat(ride.getEndedAt()).isEqualTo(NOW.plusSeconds(600)));
+		Bicycle bicycle = bicycles.findByFleetId("mober-bike-0001").orElseThrow();
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.SUSPEITA_AVARIA);
+		assertThat(bicycle.isFaultBlocked()).isTrue();
 	}
 }

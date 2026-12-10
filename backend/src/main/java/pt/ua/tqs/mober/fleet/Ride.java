@@ -69,6 +69,13 @@ class Ride {
 		this.activeBicycleId = bicycle.getId();
 	}
 
+	/** Fecha a viagem: o estafeta e a bicicleta ficam livres para outra. */
+	void end(Instant when) {
+		this.endedAt = when;
+		this.activeUserId = null;
+		this.activeBicycleId = null;
+	}
+
 	Long getId() {
 		return id;
 	}
@@ -83,5 +90,9 @@ class Ride {
 
 	Instant getStartedAt() {
 		return startedAt;
+	}
+
+	Instant getEndedAt() {
+		return endedAt;
 	}
 }
