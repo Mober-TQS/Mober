@@ -1,0 +1,203 @@
+package pt.ua.tqs.mober;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Map;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import pt.ua.tqs.mober.user.Role;
+import pt.ua.tqs.mober.user.User;
+import pt.ua.tqs.mober.user.UserRepository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * O que fica gravado em cada passo, da reserva ao ticket atribuído (US-EST-08). Os pedidos passam pela API real e as
+ * verificações leem as tabelas do PostgreSQL.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestDatabaseConfig.class)
+class RideFlowIT {
+
+	@Autowired
+	MockMvc mvc;
+
+	@Autowired
+	JdbcTemplate jdbc;
+
+	@Autowired
+	JwtEncoder encoder;
+
+	@Autowired
+	UserRepository users;
+
+	private User admin;
+	private User courier;
+	private User operator;
+	private Object bicycleId;
+	private Object hubId;
+
+	@BeforeEach
+	void aChargedBicycleInAHub() throws Exception {
+		clean();
+		admin = users.save(new User("Admin", "flow-admin@example.org", "hash", Role.ADMIN));
+		courier = users.save(new User("André", "flow-courier@example.org", "hash", Role.COURIER));
+		operator = users.save(new User("Carlos", "flow-operator@example.org", "hash", Role.OPERATOR));
+		send(admin, post("/api/hubs"), """
+				{"identifier":"hub-flow","name":"Fluxo","latitude":40.6,"longitude":-8.6,"capacity":3}""", 201);
+		send(admin, post("/api/bicycles"), """
+				{"fleetId":"bike-101","hubIdentifier":"hub-flow"}""", 201);
+		send(admin, patch("/api/bicycles/bike-101/battery"), "{\"batteryPercent\":90}", 200);
+		bicycleId = row("bicycle").get("id");
+		hubId = row("hub").get("id");
+	}
+
+	/** A base é partilhada com outros testes; a ordem respeita as referências entre as tabelas. */
+	@AfterEach
+	void clean() {
+		for (String table : new String[] { "maintenance_ticket", "fault_report", "usage_period", "usage",
+				"reservation", "bicycle", "hub", "users" }) {
+			jdbc.update("delete from " + table);
+		}
+	}
+
+	@Test
+	void eachStepLeavesTheRightDataInEachTable() throws Exception {
+		reserve();
+		pickUp();
+		reportAFault();
+		assignTheTicket();
+	}
+
+	private void reserve() throws Exception {
+		send(courier, post("/api/reservations"), "{\"bicycleFleetId\":\"bike-101\"}", 201);
+
+		assertThat(row("reservation"))
+				.containsEntry("status", "ATIVA")
+				.containsEntry("user_id", courier.getId())
+				.containsEntry("bicycle_id", bicycleId)
+				.containsEntry("hub_id", hubId);
+		assertThat(holds("select expires_at - created_at = interval '30 minutes' from reservation")).isTrue();
+		assertThat(row("bicycle")).containsEntry("status", "RESERVADA");
+	}
+
+	private void pickUp() throws Exception {
+		send(courier, post("/api/rides"), null, 201);
+
+		assertThat(row("reservation"))
+				.containsEntry("status", "LEVANTADA")
+				.containsEntry("active_user_id", null)
+				.containsEntry("active_bicycle_id", null);
+		Map<String, Object> usage = row("usage");
+		assertThat(usage)
+				.containsEntry("user_id", courier.getId())
+				.containsEntry("status", "ATIVA")
+				.containsEntry("ended_at", null)
+				.containsEntry("active_user_id", courier.getId());
+		assertThat(holds("select return_due_at - started_at = interval '10 hours' from usage")).isTrue();
+		assertThat(row("usage_period"))
+				.containsEntry("usage_id", usage.get("id"))
+				.containsEntry("bicycle_id", bicycleId)
+				.containsEntry("reservation_id", row("reservation").get("id"))
+				.containsEntry("pickup_hub_id", hubId)
+				.containsEntry("started_at", usage.get("started_at"))
+				.containsEntry("ended_at", null)
+				.containsEntry("active_bicycle_id", bicycleId)
+				.containsEntry("active_usage_id", usage.get("id"));
+		assertThat(row("bicycle"))
+				.containsEntry("status", "EM_USO")
+				.containsEntry("current_hub_id", null);
+	}
+
+	private void reportAFault() throws Exception {
+		send(courier, post("/api/fault-reports"), """
+				{"description":"O travão não trava","latitude":40.6412,"longitude":-8.6501}""", 201);
+
+		Map<String, Object> report = row("fault_report");
+		assertThat(report)
+				.containsEntry("type", "AVARIA")
+				.containsEntry("user_id", courier.getId())
+				.containsEntry("bicycle_id", bicycleId)
+				.containsEntry("description", "O travão não trava");
+		assertThat((BigDecimal) report.get("latitude")).isEqualByComparingTo("40.6412");
+		assertThat((BigDecimal) report.get("longitude")).isEqualByComparingTo("-8.6501");
+
+		assertThat(row("maintenance_ticket"))
+				.containsEntry("fault_report_id", report.get("id"))
+				.containsEntry("usage_period_id", row("usage_period").get("id"))
+				.containsEntry("bicycle_id", bicycleId)
+				.containsEntry("type", "AVARIA")
+				.containsEntry("origin", "REPORTE")
+				.containsEntry("status", "ABERTO")
+				.containsEntry("assignee_id", null)
+				.containsEntry("description", "O travão não trava")
+				.containsEntry("created_at", report.get("created_at"));
+		assertThat(holds("select due_at - created_at = interval '24 hours' from maintenance_ticket")).isTrue();
+
+		// a utilização e o período fecham no instante do reporte
+		assertThat(row("usage"))
+				.containsEntry("status", "CONCLUIDA")
+				.containsEntry("ended_at", report.get("created_at"))
+				.containsEntry("active_user_id", null);
+		assertThat(row("usage_period"))
+				.containsEntry("ended_at", report.get("created_at"))
+				.containsEntry("active_bicycle_id", null)
+				.containsEntry("active_usage_id", null);
+		assertThat(row("bicycle"))
+				.containsEntry("status", "SUSPEITA_AVARIA")
+				.containsEntry("fault_blocked", true);
+	}
+
+	private void assignTheTicket() throws Exception {
+		Object ticketId = row("maintenance_ticket").get("id");
+
+		send(admin, patch("/api/tickets/" + ticketId + "/assignee"),
+				"{\"operatorId\":%d}".formatted(operator.getId()), 200);
+
+		assertThat(row("maintenance_ticket"))
+				.containsEntry("status", "EM_CURSO")
+				.containsEntry("assignee_id", operator.getId());
+		assertThat(row("bicycle")).containsEntry("status", "SUSPEITA_AVARIA");
+	}
+
+	/** A única linha da tabela: falha se não houver nenhuma ou houver mais. */
+	private Map<String, Object> row(String table) {
+		return jdbc.queryForMap("select * from " + table);
+	}
+
+	private Boolean holds(String query) {
+		return jdbc.queryForObject(query, Boolean.class);
+	}
+
+	private void send(User user, MockHttpServletRequestBuilder request, String body, int expected) throws Exception {
+		JwtClaimsSet claims = JwtClaimsSet.builder().subject(user.getId().toString())
+				.expiresAt(Instant.now().plusSeconds(60)).build();
+		JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+		request.header("Authorization",
+				"Bearer " + encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue());
+		if (body != null) {
+			request.contentType(MediaType.APPLICATION_JSON).content(body);
+		}
+		mvc.perform(request).andExpect(status().is(expected));
+	}
+}
