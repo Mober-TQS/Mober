@@ -15,6 +15,7 @@ Funcionalidade: Levantar a bicicleta reservada
     E "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-1"
     E "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-2"
 
+  @TEST_SCRUM-205
   @BR-EST08-02
   Cenário: O estafeta levanta a bicicleta que reservou
     Dado que "andre@mober.test" reservou a bicicleta "bike-1"
@@ -25,11 +26,13 @@ Funcionalidade: Levantar a bicicleta reservada
     Quando o administrador consulta o hub "hub-forum"
     Então o hub "hub-forum" tem 2 vagas livres
 
+  @TEST_SCRUM-203
   @BR-EST08-01
   Cenário: Sem reserva ativa não se levanta nada
     Quando "andre@mober.test" levanta a bicicleta reservada
     Então o levantamento responde com o código 409
 
+  @TEST_SCRUM-204
   @BR-EST08-03
   Cenário: Não se levanta uma segunda bicicleta durante uma viagem
     Dado que "andre@mober.test" reservou a bicicleta "bike-1"
@@ -40,6 +43,7 @@ Funcionalidade: Levantar a bicicleta reservada
     Quando o administrador consulta a bicicleta "bike-2"
     Então a bicicleta "bike-2" tem o estado "RESERVADA"
 
+  @TEST_SCRUM-202
   @BR-EST08-08
   Cenário: Um operador não levanta bicicletas
     Quando "carlos@mober.test" levanta a bicicleta reservada
