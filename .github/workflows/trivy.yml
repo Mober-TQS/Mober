@@ -1,0 +1,111 @@
+name: Trivy Security Scan
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repo-scan:
+    name: Trivy — Repositório e Configurações
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Gerar relatório Trivy (fs — HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          output: trivy-fs-report.txt
+          exit-code: '0'
+
+      - name: Verificar falhas CRITICAL corrigíveis (aviso sem bloquear PR)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          severity: CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: '1'
+
+      - name: Publicar resumo no Job Summary
+        if: always()
+        run: |
+          {
+            echo "## Trivy — Repositório, Dependências & IaC (HIGH / CRITICAL corrigíveis)"
+            echo '```text'
+            cat trivy-fs-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar relatório como Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-repo-report
+          path: trivy-fs-report.txt
+          retention-days: 14
+
+  image-scan:
+    name: Trivy — Imagem Docker Backend
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build da imagem Docker do backend
+        run: docker build -t mober-backend:trivy-scan backend
+
+      - name: Gerar relatório Trivy (image — HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: mober-backend:trivy-scan
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          output: trivy-image-report.txt
+          exit-code: '0'
+
+      - name: Verificar falhas CRITICAL corrigíveis na imagem (aviso sem bloquear PR)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: mober-backend:trivy-scan
+          vuln-type: os,library
+          severity: CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: '1'
+
+      - name: Publicar resumo no Job Summary
+        if: always()
+        run: |
+          {
+            echo "## Trivy — Imagem Docker Backend (HIGH / CRITICAL corrigíveis)"
+            echo '```text'
+            cat trivy-image-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar relatório como Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-image-report
+          path: trivy-image-report.txt
+          retention-days: 14
