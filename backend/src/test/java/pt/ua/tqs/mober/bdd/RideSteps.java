@@ -1,0 +1,58 @@
+package pt.ua.tqs.mober.bdd;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import io.cucumber.java.Before;
+import io.cucumber.java.pt.Dado;
+import io.cucumber.java.pt.Então;
+import io.cucumber.java.pt.Quando;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+/** Passos da reserva e do levantamento (US-EST-08); as sessões e a última resposta são as de {@link FleetSteps}. */
+public class RideSteps {
+
+	@Autowired
+	MockMvc mvc;
+
+	@Autowired
+	JdbcTemplate jdbc;
+
+	@Autowired
+	FleetScenarioContext context;
+
+	/** Antes das outras limpezas: as viagens e as reservas referem bicicletas, hubs e contas. */
+	@Before(order = 0)
+	public void removeRidesAndReservationsFromPreviousScenarios() {
+		jdbc.update("delete from ride");
+		jdbc.update("delete from reservation");
+	}
+
+	@Dado("que {string} reservou a bicicleta {string}")
+	public void reserved(String email, String fleetId) throws Exception {
+		send(email, post("/api/reservations").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"bicycleFleetId\":\"%s\"}".formatted(fleetId)));
+		assertThat(context.lastStatus()).isEqualTo(201);
+	}
+
+	@Quando("{string} levanta a bicicleta reservada")
+	public void picksUp(String email) throws Exception {
+		send(email, post("/api/rides"));
+	}
+
+	@Então("o levantamento responde com o código {int}")
+	public void pickUpRespondsWith(int status) {
+		assertThat(context.lastStatus()).isEqualTo(status);
+	}
+
+	private void send(String email, MockHttpServletRequestBuilder request) throws Exception {
+		request.header(HttpHeaders.AUTHORIZATION, "Bearer " + context.tokenOf(email));
+		context.rememberResponse(mvc.perform(request).andReturn().getResponse());
+	}
+}
