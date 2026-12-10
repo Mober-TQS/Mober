@@ -59,6 +59,7 @@ class FaultReportConcurrencyIT {
 	@AfterEach
 	void clean() {
 		tickets.deleteAll();
+		jdbc.update("delete from fault_report");
 		jdbc.update("delete from usage_period");
 		jdbc.update("delete from usage");
 		jdbc.update("delete from reservation");
@@ -83,6 +84,7 @@ class FaultReportConcurrencyIT {
 		assertThat(Stream.of(first, second)).hasAtLeastOneElementOfType(FaultReportService.FaultReportView.class)
 				.hasAtLeastOneElementOfType(TicketException.Conflict.class);
 		assertThat(tickets.count()).isEqualTo(1);
+		assertThat(jdbc.queryForObject("select count(*) from fault_report", Integer.class)).isEqualTo(1);
 		assertThat(bicycles.findByFleetId("bike-fault").orElseThrow().getStatus())
 				.isEqualTo(BicycleStatus.SUSPEITA_AVARIA);
 	}

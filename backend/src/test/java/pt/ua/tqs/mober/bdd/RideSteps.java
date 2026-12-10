@@ -27,9 +27,13 @@ public class RideSteps {
 	@Autowired
 	FleetScenarioContext context;
 
-	/** Antes das outras limpezas: utilizações e reservas referem bicicletas, hubs e contas. */
+	/**
+	 * Depois dos tickets (que os referem) e antes das outras limpezas: reportes, utilizações e reservas referem
+	 * bicicletas, hubs e contas.
+	 */
 	@Before(order = 1)
 	public void removeRidesAndReservationsFromPreviousScenarios() {
+		jdbc.update("delete from fault_report");
 		jdbc.update("delete from usage_period");
 		jdbc.update("delete from usage");
 		jdbc.update("delete from reservation");

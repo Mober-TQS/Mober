@@ -13,9 +13,9 @@ import pt.ua.tqs.mober.fleet.Bicycle;
 
 public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
-	/** Traz logo a bicicleta, o hub e as pessoas, para a listagem não fazer uma consulta por ticket. */
+	/** Traz logo a bicicleta, o hub, o responsável e o reporte, para a listagem não fazer uma consulta por ticket. */
 	@Query("select t from Ticket t join fetch t.bicycle b left join fetch b.currentHub left join fetch t.assignee "
-			+ "left join fetch t.reporter")
+			+ "left join fetch t.faultReport r left join fetch r.reporter")
 	List<Ticket> findAllWithDetails();
 
 	/** Bloqueia o ticket até ao fim da transação: atribuições simultâneas são tratadas uma a uma. */

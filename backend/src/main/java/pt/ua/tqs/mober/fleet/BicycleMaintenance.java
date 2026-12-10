@@ -13,6 +13,10 @@ import pt.ua.tqs.mober.user.UserRepository;
 @Component
 public class BicycleMaintenance {
 
+	/** O que um reporte de avaria apanhou: a bicicleta e o período de uso que acabou de fechar. */
+	public record EndedRide(Bicycle bicycle, UsagePeriod period) {
+	}
+
 	private final BicycleRepository bicycles;
 	private final UsagePeriodRepository periods;
 	private final UserRepository users;
@@ -31,14 +35,14 @@ public class BicycleMaintenance {
 
 	/**
 	 * Termina a viagem aberta do estafeta por causa de uma avaria: fecha o período de uso e a utilização, e a
-	 * bicicleta fica {@code SUSPEITA_AVARIA}, onde estiver, sem poder ser reservada (BR-EST08-07). Devolve-a, ou nada
-	 * se o estafeta não tiver uma viagem aberta.
+	 * bicicleta fica {@code SUSPEITA_AVARIA}, onde estiver, sem poder ser reservada (BR-EST08-07). Devolve nada se o
+	 * estafeta não tiver uma viagem aberta.
 	 *
 	 * <p>Bloqueia o estafeta e depois a bicicleta, pela mesma ordem da reserva e do levantamento: dois reportes
 	 * simultâneos são tratados um a um e o segundo já não encontra a viagem.
 	 */
 	@Transactional(propagation = Propagation.MANDATORY)
-	public Optional<Bicycle> endRideForFault(Long courierId, Instant when) {
+	public Optional<EndedRide> endRideForFault(Long courierId, Instant when) {
 		users.findByIdForUpdate(courierId);
 		return periods.findOpenBicycleFleetId(courierId).map(fleetId -> {
 			Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId).orElseThrow();
@@ -47,7 +51,7 @@ public class BicycleMaintenance {
 			period.getUsage().end(when);
 			bicycle.setStatus(BicycleStatus.SUSPEITA_AVARIA);
 			blockForFault(bicycle);
-			return bicycle;
+			return new EndedRide(bicycle, period);
 		});
 	}
 

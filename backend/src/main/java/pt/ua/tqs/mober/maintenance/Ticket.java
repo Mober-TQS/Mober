@@ -1,6 +1,5 @@
 package pt.ua.tqs.mober.maintenance;
 
-import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -14,8 +13,10 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import pt.ua.tqs.mober.fleet.Bicycle;
+import pt.ua.tqs.mober.fleet.UsagePeriod;
 import pt.ua.tqs.mober.user.User;
 
 /** Ticket de manutenção de uma bicicleta (domain-model.md, secção 9). */
@@ -62,17 +63,15 @@ public class Ticket {
 	@Column
 	private Instant closedAt;
 
-	/** Estafeta que reportou a avaria; vazio nos tickets criados à mão. */
+	/** Reporte que deu origem ao ticket; vazio nos tickets criados à mão. */
+	@OneToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "fault_report_id", unique = true, updatable = false)
+	private FaultReport faultReport;
+
+	/** Período de uso em que a avaria aconteceu; vazio nos tickets criados à mão. */
 	@ManyToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "reporter_id", updatable = false)
-	private User reporter;
-
-	/** Onde estava a bicicleta quando a avaria foi reportada, se o telemóvel a soube dizer. */
-	@Column(precision = 10, scale = 7, updatable = false)
-	private BigDecimal latitude;
-
-	@Column(precision = 10, scale = 7, updatable = false)
-	private BigDecimal longitude;
+	@JoinColumn(name = "usage_period_id", updatable = false)
+	private UsagePeriod usagePeriod;
 
 	protected Ticket() {
 		// exigido pelo JPA
@@ -89,13 +88,12 @@ public class Ticket {
 		this.status = TicketStatus.ABERTO;
 	}
 
-	/** Ticket de avaria aberto pelo reporte de um estafeta (BR-EST08-07). */
-	static Ticket reported(Bicycle bicycle, User reporter, String description, BigDecimal latitude,
-			BigDecimal longitude, Instant createdAt, Duration sla) {
-		Ticket ticket = new Ticket(bicycle, TicketType.AVARIA, TicketOrigin.REPORTE, description, createdAt, sla);
-		ticket.reporter = reporter;
-		ticket.latitude = latitude;
-		ticket.longitude = longitude;
+	/** Ticket que nasce de um reporte, com o mesmo tipo, bicicleta e descrição (BR-EST08-07). */
+	static Ticket reported(FaultReport report, UsagePeriod period, Duration sla) {
+		Ticket ticket = new Ticket(report.getBicycle(), TicketType.valueOf(report.getType().name()),
+				TicketOrigin.REPORTE, report.getDescription(), report.getCreatedAt(), sla);
+		ticket.faultReport = report;
+		ticket.usagePeriod = period;
 		return ticket;
 	}
 
@@ -169,15 +167,11 @@ public class Ticket {
 		return closedAt;
 	}
 
-	public User getReporter() {
-		return reporter;
+	FaultReport getFaultReport() {
+		return faultReport;
 	}
 
-	public BigDecimal getLatitude() {
-		return latitude;
-	}
-
-	public BigDecimal getLongitude() {
-		return longitude;
+	UsagePeriod getUsagePeriod() {
+		return usagePeriod;
 	}
 }

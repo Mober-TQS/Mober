@@ -7,7 +7,6 @@ import java.time.Instant;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.BicycleMaintenance;
 import pt.ua.tqs.mober.user.UserRepository;
 
@@ -19,14 +18,16 @@ class FaultReportService {
 	}
 
 	private final TicketRepository tickets;
+	private final FaultReportRepository reports;
 	private final BicycleMaintenance bicycles;
 	private final UserRepository users;
 	private final TicketProperties properties;
 	private final Clock clock;
 
-	FaultReportService(TicketRepository tickets, BicycleMaintenance bicycles, UserRepository users,
-			TicketProperties properties, Clock clock) {
+	FaultReportService(TicketRepository tickets, FaultReportRepository reports, BicycleMaintenance bicycles,
+			UserRepository users, TicketProperties properties, Clock clock) {
 		this.tickets = tickets;
+		this.reports = reports;
 		this.bicycles = bicycles;
 		this.users = users;
 		this.properties = properties;
@@ -34,17 +35,18 @@ class FaultReportService {
 	}
 
 	/**
-	 * Termina a viagem, bloqueia a bicicleta e abre o ticket, tudo na mesma transação (BR-EST08-07). A bicicleta é a
-	 * da viagem aberta: o pedido não a pode escolher (BR-EST08-06).
+	 * Termina a viagem, bloqueia a bicicleta, grava o reporte e abre o ticket, tudo na mesma transação
+	 * (BR-EST08-07). A bicicleta é a da viagem aberta: o pedido não a pode escolher (BR-EST08-06).
 	 */
 	@Transactional
 	FaultReportView report(Long courierId, String description, BigDecimal latitude, BigDecimal longitude) {
 		Instant now = clock.instant();
-		Bicycle bicycle = bicycles.endRideForFault(courierId, now)
+		BicycleMaintenance.EndedRide ride = bicycles.endRideForFault(courierId, now)
 				.orElseThrow(() -> new TicketException.Conflict(
 						"Não tens uma viagem em curso, por isso não há bicicleta para reportar"));
-		Ticket ticket = tickets.save(Ticket.reported(bicycle, users.getReferenceById(courierId),
-				description.strip(), latitude, longitude, now, properties.sla()));
-		return new FaultReportView(ticket.getId(), bicycle.getFleetId(), ticket.getStatus(), ticket.getDueAt());
+		FaultReport report = reports.save(new FaultReport(FaultReport.Type.AVARIA, ride.bicycle(),
+				users.getReferenceById(courierId), description.strip(), latitude, longitude, now));
+		Ticket ticket = tickets.save(Ticket.reported(report, ride.period(), properties.sla()));
+		return new FaultReportView(ticket.getId(), ride.bicycle().getFleetId(), ticket.getStatus(), ticket.getDueAt());
 	}
 }

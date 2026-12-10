@@ -55,9 +55,9 @@ class BicycleMaintenanceTest {
 		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
 		when(periods.findOpenByCourier(COURIER_ID)).thenReturn(Optional.of(period));
 
-		Optional<Bicycle> blocked = maintenance.endRideForFault(COURIER_ID, REPORTED_AT);
+		Optional<BicycleMaintenance.EndedRide> ended = maintenance.endRideForFault(COURIER_ID, REPORTED_AT);
 
-		assertThat(blocked).containsSame(bicycle);
+		assertThat(ended).contains(new BicycleMaintenance.EndedRide(bicycle, period));
 		assertThat(period.getEndedAt()).isEqualTo(REPORTED_AT);
 		assertThat(usage.getEndedAt()).isEqualTo(REPORTED_AT);
 		assertThat(usage.getStatus()).isEqualTo(Usage.Status.CONCLUIDA);

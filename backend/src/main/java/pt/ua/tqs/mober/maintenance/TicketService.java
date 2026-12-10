@@ -118,13 +118,14 @@ class TicketService {
 		Bicycle bicycle = ticket.getBicycle();
 		Hub hub = bicycle.getCurrentHub();
 		User assignee = ticket.getAssignee();
-		User reporter = ticket.getReporter();
+		FaultReport report = ticket.getFaultReport();
+		User reporter = report == null ? null : report.getReporter();
 		return new TicketView(ticket.getId(), bicycle.getFleetId(), bicycle.getStatus(),
 				hub == null ? null : hub.getName(), ticket.getType(), ticket.getStatus(), ticket.getOrigin(),
 				ticket.getDescription(), ticket.getCreatedAt(), ticket.getDueAt(), ticket.getClosedAt(),
 				ticket.slaState(now, properties.riskWindow()),
 				assignee == null ? null : new Assignee(assignee.getId(), assignee.getName()),
 				reporter == null ? null : new Reporter(reporter.getId(), reporter.getName()),
-				ticket.getLatitude(), ticket.getLongitude());
+				report == null ? null : report.getLatitude(), report == null ? null : report.getLongitude());
 	}
 }
