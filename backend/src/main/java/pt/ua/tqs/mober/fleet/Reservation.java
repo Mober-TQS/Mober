@@ -49,6 +49,13 @@ class Reservation {
         }
     }
 
+    /** Cumprida: o estafeta levantou a bicicleta (BR-EST08-02). */
+    void pickUp() {
+        status = Status.LEVANTADA;
+        activeUserId = null;
+        activeBicycleId = null;
+    }
+
     Long getId() { return id; }
     Bicycle getBicycle() { return bicycle; }
     Hub getHub() { return hub; }
