@@ -146,17 +146,17 @@ Motor de cálculo tarifário por distância com integração a uma gateway de pa
 Veículos avariados ou danificados podem comprometer a segurança do utilizador e a qualidade do serviço. É imperativo permitir o reporte imediato, imobilizar a bicicleta para novos utilizadores e gerir a intervenção técnica com prazos.
 
 **Outcome:**
-Módulo de gestão de incidentes onde utilizadores reportam anomalias na aplicação, o veículo é automaticamente marcado como `Maintenance`, e é gerado um ticket de reparação atribuído aos técnicos com fluxo de resolução.
+Módulo de gestão de incidentes onde utilizadores reportam anomalias na aplicação, o veículo é automaticamente retirado de circulação (`SUSPEITA_AVARIA`), e é gerado um ticket de reparação atribuído aos técnicos com fluxo de resolução.
 
 **Âmbito:**
-* Formulário na aplicação do estafeta para reportar avarias (categoria do problema, descrição e foto opcional), quer durante a viagem quer no momento de entrega no hub.
-* Ao submeter um reporte crítico, o estado da bicicleta transita imediatamente para `Maintenance` e o veículo deixa de poder ser reservado ou levantado.
+* Formulário na aplicação do estafeta para reportar avarias (descrição do problema e localização), em qualquer ponto da viagem, sem ter de levar a bicicleta a um hub.
+* Ao submeter um reporte, a bicicleta transita imediatamente para `SUSPEITA_AVARIA` e deixa de poder ser reservada ou levantada; passa a `Maintenance` quando o operador confirma a avaria.
 * Criação automática de ticket de intervenção com data limite calculada segundo as metas operacionais de manutenção.
 * Interface dedicada para Técnicos de Manutenção: listar tickets pendentes, aceitar ordem de serviço, registar peças/ações e marcar como reparada (repondo veículo em `Available`).
 * Testes de regras de negócio a verificar bloqueio imediato pós-reporte e testes BDD a validar o ciclo de vida do ticket de manutenção.
 
 **User Stories Correspondentes:**
-* **US-EST-08:** **Como** estafeta, **quero** reportar uma avaria abrindo um ticket e bloquear a bicicleta ao devolvê-la no hub, **para** poder trocar de bicicleta e impedir que outros utilizadores a escolham.
+* **US-EST-08:** **Como** estafeta, **quero** reportar uma avaria na bicicleta que estou a usar, onde quer que esteja, **para** terminar a viagem, poder trocar de bicicleta e impedir que outros utilizadores a escolham.
 * **US-OP-01:** **Como** operador de terreno, **quero** consultar no meu dashboard as bicicletas com problemas (`Maintenance`), os tickets em aberto e o estado dos hubs, podendo selecionar e assumir os tickets que vou resolver, **para** organizar a minha rota de intervenção na cidade.
 * **US-OP-02:** **Como** operador de terreno, **quero** registar a reparação de uma bicicleta e fechar o respetivo ticket de manutenção que assumi, **para** a voltar a disponibilizar (`Available`) para os estafetas dentro do SLA.
 * **US-ADM-02:** **Como** administrador da Mober, **quero** supervisionar todos os tickets abertos (por reportes ou telemetria) e gerir exceções urgentes, **para** garantir que nenhum ticket fica esquecido e os SLAs são cumpridos.

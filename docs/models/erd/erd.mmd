@@ -79,6 +79,7 @@ erDiagram
         decimal valor_caucao_aplicado
         boolean isencao_sobretaxa
         text motivo_isencao "opcional"
+        bigint utilizador_ativo_id UK "so enquanto ativa"
     }
     PERIODO_USO {
         bigint id PK
@@ -90,6 +91,8 @@ erDiagram
         timestamp inicio_em
         timestamp fim_em "opcional enquanto aberto"
         decimal distancia_km "opcional enquanto nao calculada"
+        bigint bicicleta_ativa_id UK "so enquanto aberto"
+        bigint utilizacao_ativa_id UK "so enquanto aberto"
     }
     LEITURA_TELEMETRIA {
         bigint id PK
@@ -110,6 +113,8 @@ erDiagram
         bigint utilizador_id FK
         timestamp criado_em
         text descricao
+        decimal latitude "opcional; junto com longitude"
+        decimal longitude "opcional; junto com latitude"
         varchar imagem_referencia "opcional"
     }
     TICKET_MANUTENCAO {
@@ -120,6 +125,7 @@ erDiagram
         bigint operador_id FK "opcional"
         bigint recolhido_por_id FK "opcional"
         varchar tipo "avaria, acidente, revisao ou recolha"
+        varchar origem "manual, reporte ou telemetria"
         decimal quilometros_abertura "opcional se desconhecidos"
         timestamp criado_em
         timestamp prazo_resolucao
