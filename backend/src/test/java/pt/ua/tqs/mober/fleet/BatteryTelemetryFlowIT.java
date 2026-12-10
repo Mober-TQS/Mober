@@ -26,8 +26,8 @@ class BatteryTelemetryFlowIT {
     @Autowired UserRepository users;
     @Autowired HubRepository hubs;
     @Autowired BicycleRepository bicycles;
-    @Autowired RideRepository rides;
-    @Autowired RidePeriodRepository periods;
+    @Autowired UsageRepository rides;
+    @Autowired UsagePeriodRepository periods;
     @Autowired BatteryTelemetryService service;
     @Autowired JsonMapper json;
     @Autowired JdbcTemplate jdbc;
@@ -40,8 +40,8 @@ class BatteryTelemetryFlowIT {
         bike.setStatus(BicycleStatus.EM_USO);
         bicycles.saveAndFlush(bike);
         Instant start = Instant.now().minusSeconds(10);
-        Ride ride = rides.saveAndFlush(new Ride(user, start));
-        periods.saveAndFlush(new RidePeriod(ride, bike, hub, start));
+        Usage ride = rides.saveAndFlush(new Usage(user, start, java.time.Duration.ofHours(10)));
+        periods.saveAndFlush(new UsagePeriod(ride, bike, null, hub, start));
         try (var broker = new GenericContainer<>(DockerImageName.parse("eclipse-mosquitto:2.0.22"))
                 .withCommand("mosquitto", "-c", "/mosquitto-no-auth.conf")
                 .withExposedPorts(1883).waitingFor(Wait.forListeningPort())) {
@@ -69,8 +69,8 @@ class BatteryTelemetryFlowIT {
                 publisher.disconnect();
             }
         } finally {
-            jdbc.update("delete from ride_period where ride_id = ?", ride.getId());
-            jdbc.update("delete from ride where id = ?", ride.getId());
+            jdbc.update("delete from usage_period where usage_id = ?", ride.getId());
+            jdbc.update("delete from usage where id = ?", ride.getId());
             jdbc.update("delete from bicycle where fleet_id = ?", "telemetry-flow-bike");
             jdbc.update("delete from hub where identifier = ?", "telemetry-flow-hub");
             jdbc.update("delete from users where email = ?", "telemetry-flow@example.org");

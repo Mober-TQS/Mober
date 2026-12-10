@@ -623,3 +623,30 @@ test("o limiar é inclusivo e uma nova bicicleta pode ativar a pesquisa", async 
   assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
   dom.window.close();
 });
+
+test("modo de devolução apresenta apenas postos com vagas e permite regressar às bicicletas", async () => {
+  const { $ } = await setup(async () => response(200, [
+    { identifier: "full", name: "Cheio", freeSlots: 0, availableCount: 1, bikes: [] },
+    { identifier: "free", name: "Livre", freeSlots: 1, availableCount: 0, bikes: [] },
+  ]));
+  assert.equal($("count").textContent, "2");
+  $("return-mode").click();
+  assert.equal($("return-mode").getAttribute("aria-pressed"), "true");
+  assert.equal($("count").textContent, "1");
+  assert.match($("stations").textContent, /Livre/);
+  assert.doesNotMatch($("stations").textContent, /Cheio/);
+  $("stations").querySelector("button").click();
+  assert.match($("details").textContent, /1 vaga disponível/);
+  $("return-mode").click();
+  assert.equal($("count").textContent, "2");
+  assert.equal($("details").hidden, true);
+});
+
+test("modo de devolução apresenta mensagem quando todos os postos estão cheios", async () => {
+  const { $ } = await setup(async () => response(200, [
+    { identifier: "full", name: "Cheio", freeSlots: 0, availableCount: 0, bikes: [] },
+  ]));
+  $("return-mode").click();
+  assert.equal($("count").textContent, "0");
+  assert.match($("stations").textContent, /Não há postos com vagas/);
+});

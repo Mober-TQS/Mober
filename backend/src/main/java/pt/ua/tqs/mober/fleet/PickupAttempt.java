@@ -29,7 +29,7 @@ class PickupAttempt {
     private Boolean hadUncertainOutcome;
     private Instant commandLeaseUntil;
     private Instant nextRecoveryAt;
-    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "ride_id") private Ride ride;
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "usage_id") private Usage ride;
 
     protected PickupAttempt() { }
 
@@ -89,7 +89,7 @@ class PickupAttempt {
         };
     }
 
-    void complete(Ride ride) {
+    void complete(Usage ride) {
         require(Status.DESBLOQUEIO_CONFIRMADO);
         this.ride = Objects.requireNonNull(ride);
         status = Status.CONCLUIDA;
@@ -135,5 +135,5 @@ class PickupAttempt {
     Long getUserId() { return user.getId(); }
     User getUser() { return user; }
     String getBicycleFleetId() { return bicycle.getFleetId(); }
-    Ride getRide() { return ride; }
+    Usage getRide() { return ride; }
 }

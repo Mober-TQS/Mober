@@ -49,7 +49,7 @@ class Reservation {
         }
     }
 
-    void markPickedUp() {
+    void pickUp() {
         if (status != Status.ATIVA) throw new IllegalStateException("A reserva não está ativa.");
         status = Status.LEVANTADA;
         activeUserId = null;

@@ -18,15 +18,16 @@ class PickupCompletionService {
     private final PickupAttemptRepository attempts;
     private final ReservationRepository reservations;
     private final DepositAuthorizationRepository deposits;
-    private final RideRepository rides;
-    private final RidePeriodRepository periods;
+    private final UsageRepository rides;
+    private final UsagePeriodRepository periods;
     private final Clock clock;
+    private final UsageProperties usageProperties;
     private final BigDecimal price;
     private final BigDecimal lateFee;
 
     PickupCompletionService(UserRepository users, BicycleRepository bicycles, PickupAttemptRepository attempts,
-            ReservationRepository reservations, DepositAuthorizationRepository deposits, RideRepository rides,
-            RidePeriodRepository periods, Clock clock,
+            ReservationRepository reservations, DepositAuthorizationRepository deposits, UsageRepository rides,
+            UsagePeriodRepository periods, Clock clock, UsageProperties usageProperties,
             @Value("${mober.pricing.price-per-km:0.07}") BigDecimal price,
             @Value("${mober.pricing.late-fee-per-hour:2.00}") BigDecimal lateFee) {
         if (price.signum() < 0 || lateFee.signum() < 0 || price.scale() > 2 || lateFee.scale() > 2) {
@@ -34,7 +35,7 @@ class PickupCompletionService {
         }
         this.users = users; this.bicycles = bicycles; this.attempts = attempts;
         this.reservations = reservations; this.deposits = deposits; this.rides = rides;
-        this.periods = periods; this.clock = clock; this.price = price; this.lateFee = lateFee;
+        this.periods = periods; this.clock = clock; this.usageProperties = usageProperties; this.price = price; this.lateFee = lateFee;
     }
 
     @Transactional
@@ -63,13 +64,13 @@ class PickupCompletionService {
         if (bicycle.getStatus() == BicycleStatus.RESERVADA) {
             Reservation own = reservation.filter(r -> r.getBicycle().getId().equals(bicycle.getId()))
                     .orElseThrow(() -> new IllegalStateException("Reserva da bicicleta não encontrada."));
-            own.markPickedUp();
+            own.pickUp();
             pickupReservation = own;
         }
         Hub pickupHub = bicycle.getCurrentHub();
         Instant now = clock.instant();
-        Ride ride = rides.saveAndFlush(new Ride(user, now, price, lateFee));
-        periods.save(new RidePeriod(ride, bicycle, pickupHub, now, pickupReservation));
+        Usage ride = rides.saveAndFlush(new Usage(user, now, usageProperties.maxDuration(), price, lateFee));
+        periods.save(new UsagePeriod(ride, bicycle, pickupReservation, pickupHub, now));
         bicycle.releasePickup(key.toString());
         bicycle.setCurrentHub(null);
         bicycle.setStatus(BicycleStatus.EM_USO);

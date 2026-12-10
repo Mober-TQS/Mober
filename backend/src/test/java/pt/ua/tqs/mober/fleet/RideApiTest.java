@@ -23,8 +23,8 @@ class RideApiTest {
     @Autowired UserRepository users;
     @Autowired HubRepository hubs;
     @Autowired BicycleRepository bicycles;
-    @Autowired RideRepository rides;
-    @Autowired RidePeriodRepository periods;
+    @Autowired UsageRepository rides;
+    @Autowired UsagePeriodRepository periods;
     @Autowired JwtEncoder encoder;
     @Autowired MqttBatteryTelemetry telemetry;
     User courier;
@@ -48,13 +48,13 @@ class RideApiTest {
 
     @Test
     void returnsOnlyOwnRideAndCurrentBicycle() throws Exception {
-        Hub hub = hubs.saveAndFlush(new Hub("ride-hub", "Ride Hub", BigDecimal.ZERO, BigDecimal.ZERO, 3));
+        Hub hub = hubs.saveAndFlush(new Hub("ride-hub", "Usage Hub", BigDecimal.ZERO, BigDecimal.ZERO, 3));
         Bicycle bike = new Bicycle("ride-bike", hub);
         bike.setBatteryPercent(new BigDecimal("15"));
         bike.setBatteryUpdatedAt(Instant.parse("2026-01-01T10:00:01Z"));
         bicycles.saveAndFlush(bike);
-        Ride ride = rides.saveAndFlush(new Ride(courier, Instant.parse("2026-01-01T10:00:00Z")));
-        periods.saveAndFlush(new RidePeriod(ride, bike, hub, Instant.parse("2026-01-01T10:00:00Z")));
+        Usage ride = rides.saveAndFlush(new Usage(courier, Instant.parse("2026-01-01T10:00:00Z"), java.time.Duration.ofHours(10)));
+        periods.saveAndFlush(new UsagePeriod(ride, bike, null, hub, Instant.parse("2026-01-01T10:00:00Z")));
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.bicycleFleetId").value("ride-bike"))
                 .andExpect(jsonPath("$.batteryPercent").value(15));
@@ -64,7 +64,7 @@ class RideApiTest {
 
     @Test
     void returnsActiveRideWithoutBicycleBetweenPeriods() throws Exception {
-        rides.saveAndFlush(new Ride(courier, Instant.now()));
+        rides.saveAndFlush(new Usage(courier, Instant.now(), java.time.Duration.ofHours(10)));
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.bicycleFleetId").doesNotExist());
     }
@@ -83,8 +83,8 @@ class RideApiTest {
         bike.setBatteryPercent(new BigDecimal("45"));
         bike.setBatteryUpdatedAt(now);
         bicycles.saveAndFlush(bike);
-        Ride ride = rides.saveAndFlush(new Ride(courier, now.minusSeconds(120)));
-        periods.saveAndFlush(new RidePeriod(ride, bike, hub, now.minusSeconds(120)));
+        Usage ride = rides.saveAndFlush(new Usage(courier, now.minusSeconds(120), java.time.Duration.ofHours(10)));
+        periods.saveAndFlush(new UsagePeriod(ride, bike, null, hub, now.minusSeconds(120)));
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.batteryStatus").value("FRESH"));
         bike.setBatteryUpdatedAt(now.minusSeconds(60));
@@ -106,8 +106,8 @@ class RideApiTest {
         Bicycle bike = new Bicycle("telemetry-bike", hub);
         bike.setStatus(BicycleStatus.EM_USO);
         bicycles.saveAndFlush(bike);
-        Ride ride = rides.saveAndFlush(new Ride(courier, now.minusSeconds(120)));
-        periods.saveAndFlush(new RidePeriod(ride, bike, hub, now.minusSeconds(120)));
+        Usage ride = rides.saveAndFlush(new Usage(courier, now.minusSeconds(120), java.time.Duration.ofHours(10)));
+        periods.saveAndFlush(new UsagePeriod(ride, bike, null, hub, now.minusSeconds(120)));
         String payload = """
                 {"schemaVersion":"1.0.0","messageId":"7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01",
                 "type":"telemetry","timestamp":"%s","fleetId":"mober-fleet-01",

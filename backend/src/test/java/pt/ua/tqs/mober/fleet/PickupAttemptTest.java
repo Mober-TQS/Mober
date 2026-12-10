@@ -26,14 +26,14 @@ class PickupAttemptTest {
     void completesOnlyAfterConfirmedUnlock() {
         assertThat(attempt.matches(1L, 2L)).isTrue();
         assertThat(attempt.matches(1L, 3L)).isFalse();
-        assertThatThrownBy(() -> attempt.complete(mock(Ride.class))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> attempt.complete(mock(Usage.class))).isInstanceOf(IllegalStateException.class);
         attempt.depositAuthorized();
         attempt.beginUnlock(command);
         assertThatThrownBy(() -> attempt.unlockResult(UUID.randomUUID(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null)))
                 .isInstanceOf(IllegalArgumentException.class);
         attempt.unlockResult(command, new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null));
-        attempt.complete(mock(Ride.class));
+        attempt.complete(mock(Usage.class));
         assertThat(attempt.getStatus()).isEqualTo(PickupAttempt.Status.CONCLUIDA);
         assertThat(attempt.getPendingUserId()).isNull();
         assertThat(attempt.getPendingBicycleId()).isNull();

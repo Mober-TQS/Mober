@@ -35,7 +35,7 @@ public class PersistentAvailabilitySource implements HubAvailabilityService.Sour
 	public List<HubAvailabilityService.Hub> findHubs() {
 		return hubs.findAll().stream()
 				.map(hub -> new HubAvailabilityService.Hub(hub.getIdentifier(), hub.getName(), hub.getLatitude(),
-						hub.getLongitude(), hub.isActive()))
+						hub.getLongitude(), hub.isActive(), hub.getCapacity()))
 				.toList();
 	}
 

@@ -26,9 +26,9 @@ class PickupStagesConcurrencyIT {
 
     @AfterEach
     void cleanUp() {
-        jdbc.update("delete from ride_period where ride_id in (select id from ride where user_id in (select id from users where email = ?))", "pickup-stage-race@example.org");
-        jdbc.update("update pickup_attempt set ride_id = null where request_key = ?", key.toString());
-        jdbc.update("delete from ride where user_id in (select id from users where email = ?)", "pickup-stage-race@example.org");
+        jdbc.update("delete from usage_period where usage_id in (select id from usage where user_id in (select id from users where email = ?))", "pickup-stage-race@example.org");
+        jdbc.update("update pickup_attempt set usage_id = null where request_key = ?", key.toString());
+        jdbc.update("delete from usage where user_id in (select id from users where email = ?)", "pickup-stage-race@example.org");
         jdbc.update("delete from pickup_command where attempt_id in (select id from pickup_attempt where request_key = ?)", key.toString());
         jdbc.update("delete from pickup_attempt where request_key = ?", key.toString());
         jdbc.update("delete from deposit_authorization where operation_key = ?", key.toString());
@@ -156,9 +156,9 @@ class PickupStagesConcurrencyIT {
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null));
         recovery.recover();
         assertThat(stages.status(key, user.getId()).status()).isEqualTo(PickupAttempt.Status.CONCLUIDA);
-        assertThat(jdbc.queryForObject("select count(*) from ride where user_id = ?", Integer.class, user.getId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from usage where user_id = ?", Integer.class, user.getId())).isEqualTo(1);
         recovery.recover();
-        assertThat(jdbc.queryForObject("select count(*) from ride where user_id = ?", Integer.class, user.getId())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from usage where user_id = ?", Integer.class, user.getId())).isEqualTo(1);
     }
 
     @Test

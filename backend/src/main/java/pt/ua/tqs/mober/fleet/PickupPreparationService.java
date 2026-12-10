@@ -13,13 +13,13 @@ import pt.ua.tqs.mober.user.UserRepository;
 class PickupPreparationService {
     private final UserRepository users;
     private final BicycleRepository bicycles;
-    private final RideRepository rides;
+    private final UsageRepository rides;
     private final ReservationRepository reservations;
     private final PickupAttemptRepository attempts;
     private final FleetProperties properties;
     private final Clock clock;
 
-    PickupPreparationService(UserRepository users, BicycleRepository bicycles, RideRepository rides,
+    PickupPreparationService(UserRepository users, BicycleRepository bicycles, UsageRepository rides,
             ReservationRepository reservations, PickupAttemptRepository attempts, FleetProperties properties, Clock clock) {
         this.users = users;
         this.bicycles = bicycles;

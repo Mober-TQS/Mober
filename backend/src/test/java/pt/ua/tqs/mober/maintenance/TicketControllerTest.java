@@ -48,7 +48,7 @@ class TicketControllerTest {
 	private static final Instant NOW = Instant.parse("2026-12-07T10:00:00Z");
 	private static final TicketView VIEW = new TicketView(1L, "bike-1", BicycleStatus.DISPONIVEL, "Fórum",
 			TicketType.AVARIA, TicketStatus.EM_CURSO, TicketOrigin.MANUAL, "Travões", NOW, NOW.plusSeconds(60), null,
-			SlaState.EM_RISCO, new Assignee(7L, "Carlos"));
+			SlaState.EM_RISCO, new Assignee(7L, "Carlos"), null, null, null);
 
 	@Autowired
 	MockMvc mvc;

@@ -11,9 +11,9 @@ import static org.mockito.Mockito.*;
 
 class BatteryTelemetryServiceTest {
     private final BicycleRepository bicycles = mock(BicycleRepository.class);
-    private final RidePeriodRepository periods = mock(RidePeriodRepository.class);
+    private final UsagePeriodRepository periods = mock(UsagePeriodRepository.class);
     private final Bicycle bicycle = mock(Bicycle.class);
-    private final RidePeriod period = mock(RidePeriod.class);
+    private final UsagePeriod period = mock(UsagePeriod.class);
     private final Instant now = Instant.parse("2026-01-01T10:00:10Z");
     private BatteryTelemetryService service;
 

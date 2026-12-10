@@ -12,10 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class BatteryTelemetryService {
     private final BicycleRepository bicycles;
-    private final RidePeriodRepository periods;
+    private final UsagePeriodRepository periods;
     private final Clock clock;
 
-    BatteryTelemetryService(BicycleRepository bicycles, RidePeriodRepository periods, Clock clock) {
+    BatteryTelemetryService(BicycleRepository bicycles, UsagePeriodRepository periods, Clock clock) {
         this.bicycles = bicycles;
         this.periods = periods;
         this.clock = clock;

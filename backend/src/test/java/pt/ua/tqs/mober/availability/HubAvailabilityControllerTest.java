@@ -61,10 +61,10 @@ class HubAvailabilityControllerTest {
 	void replacementsIncludeOnlyHubsWithEligibleBikesInDistanceOrder() throws Exception {
 		String auth = "Bearer " + token();
 		when(source.findHubs()).thenReturn(List.of(
-				new HubAvailabilityService.Hub("far", "Longe", BigDecimal.ONE, BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub("empty", "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub("near", "Perto", new BigDecimal("0.1"), BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub("inactive", "Inativo", BigDecimal.ZERO, BigDecimal.ZERO, false)));
+				new HubAvailabilityService.Hub("far", "Longe", BigDecimal.ONE, BigDecimal.ZERO, true, 10),
+				new HubAvailabilityService.Hub("empty", "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true, 10),
+				new HubAvailabilityService.Hub("near", "Perto", new BigDecimal("0.1"), BigDecimal.ZERO, true, 10),
+				new HubAvailabilityService.Hub("inactive", "Inativo", BigDecimal.ZERO, BigDecimal.ZERO, false, 10)));
 		when(source.findBikes()).thenReturn(List.of(
 				new HubAvailabilityService.Bike("far-bike", "far", true, new BigDecimal("80")),
 				new HubAvailabilityService.Bike("near-bike", "near", true, new BigDecimal("75")),
@@ -96,9 +96,9 @@ class HubAvailabilityControllerTest {
 	void returnsRealServiceResultWithExplicitCounts() throws Exception {
 		String token = token();
 		when(source.findHubs()).thenReturn(List.of(
-				new HubAvailabilityService.Hub("hub-1", "Central", new BigDecimal("40.6"), new BigDecimal("-8.6"), true),
-				new HubAvailabilityService.Hub("hub-2", "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub("hub-3", "Inativo", BigDecimal.ZERO, BigDecimal.ZERO, false)));
+				new HubAvailabilityService.Hub("hub-1", "Central", new BigDecimal("40.6"), new BigDecimal("-8.6"), true, 2),
+				new HubAvailabilityService.Hub("hub-2", "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true, 2),
+				new HubAvailabilityService.Hub("hub-3", "Inativo", BigDecimal.ZERO, BigDecimal.ZERO, false, 2)));
 		when(source.findBikes()).thenReturn(List.of(
 				new HubAvailabilityService.Bike("bike-10", "hub-1", true, new BigDecimal("75")),
 				new HubAvailabilityService.Bike("bike-11", "hub-1", false, new BigDecimal("74"))));
@@ -109,6 +109,8 @@ class HubAvailabilityControllerTest {
 				.andExpect(jsonPath("$[0].latitude").value(40.6))
 				.andExpect(jsonPath("$[0].longitude").value(-8.6))
 				.andExpect(jsonPath("$[0].availableCount").value(1))
+				.andExpect(jsonPath("$[0].freeSlots").value(0))
+				.andExpect(jsonPath("$[1].freeSlots").value(2))
 				.andExpect(jsonPath("$[0].bikes[0].fleetId").value("bike-10"))
 				.andExpect(jsonPath("$[0].bikes[0].battery").value(75))
 				.andExpect(jsonPath("$[1].availableCount").value(0))
@@ -140,10 +142,10 @@ class HubAvailabilityControllerTest {
 	void sortsAcrossAntimeridianWithStableTiesAndKeepsFarHubs() throws Exception {
 		String auth = "Bearer " + token();
 		when(source.findHubs()).thenReturn(List.of(
-				new HubAvailabilityService.Hub("hub-8", "Longe", BigDecimal.ZERO, BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub("hub-3", "Mesmo local B", BigDecimal.ZERO, new BigDecimal("179.9"), true),
-				new HubAvailabilityService.Hub("hub-2", "Mesmo local A", BigDecimal.ZERO, new BigDecimal("179.9"), true),
-				new HubAvailabilityService.Hub("hub-4", "Outro lado", BigDecimal.ZERO, new BigDecimal("-179.9"), true)));
+				new HubAvailabilityService.Hub("hub-8", "Longe", BigDecimal.ZERO, BigDecimal.ZERO, true, 2),
+				new HubAvailabilityService.Hub("hub-3", "Mesmo local B", BigDecimal.ZERO, new BigDecimal("179.9"), true, 2),
+				new HubAvailabilityService.Hub("hub-2", "Mesmo local A", BigDecimal.ZERO, new BigDecimal("179.9"), true, 2),
+				new HubAvailabilityService.Hub("hub-4", "Outro lado", BigDecimal.ZERO, new BigDecimal("-179.9"), true, 2)));
 		when(source.findBikes()).thenReturn(List.of());
 		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, auth)
 				.param("latitude", "0").param("longitude", "179.9"))
@@ -178,8 +180,8 @@ class HubAvailabilityControllerTest {
 				new HubAvailabilityService.Snapshot(data.findHubs(), data.findBikes()));
 		when(provider.getIfAvailable()).thenReturn(data);
 		when(data.findHubs()).thenReturn(List.of(
-				new HubAvailabilityService.Hub("hub-1", "Longe", BigDecimal.ONE, BigDecimal.ZERO, true),
-				new HubAvailabilityService.Hub("hub-2", "Perto", BigDecimal.ZERO, BigDecimal.ZERO, true)));
+				new HubAvailabilityService.Hub("hub-1", "Longe", BigDecimal.ONE, BigDecimal.ZERO, true, 2),
+				new HubAvailabilityService.Hub("hub-2", "Perto", BigDecimal.ZERO, BigDecimal.ZERO, true, 2)));
 		when(data.findBikes()).thenReturn(List.of());
 		var controller = new HubAvailabilityController(provider);
 		var result = controller.availability(0.0, 0.0);

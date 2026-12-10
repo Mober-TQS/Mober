@@ -68,6 +68,21 @@ class PickupApiTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.bicycleFleetId").value(bikeId));
     }
     @Test
+    void mqttPickupCanBeReportedAsFaultBySameCourier() throws Exception {
+        when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class)))
+                .thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null));
+        mvc.perform(post("/api/rides/pickups").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(body(requestId, bikeId)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("STARTED"));
+        mvc.perform(post("/api/fault-reports").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"description\":\"Travão avariado\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+        org.assertj.core.api.Assertions.assertThat(bicycles.findByFleetId(bikeId).orElseThrow().getStatus())
+                .isEqualTo(BicycleStatus.SUSPEITA_AVARIA);
+    }
+    @Test
     void uncertainOutcomeStaysPendingAndRepeatedPostDoesNotResend() throws Exception {
         when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class))).thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));
         for (int i = 0; i < 2; i++) {

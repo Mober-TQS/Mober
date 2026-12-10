@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 let location = null;
 let hubs = [];
 let showAll = false;
+let returnMode = false;
 let radiusKm = 5;
 let loaded = false;
 let selectedId = null;
@@ -71,9 +72,14 @@ function initializeMap() {
 }
 
 function render() {
-  const visibleHubs = location && !showAll
-    ? hubs.filter((hub) => Number.isFinite(hub.distanceKm) && hub.distanceKm <= radiusKm)
-    : hubs;
+  const visibleHubs = hubs.filter((hub) =>
+    (!returnMode || hub.freeSlots > 0) &&
+    (!location || showAll || (Number.isFinite(hub.distanceKm) && hub.distanceKm <= radiusKm)));
+  $("return-mode").setAttribute("aria-pressed", String(returnMode));
+  $("return-mode").textContent = returnMode ? "Procurar bicicletas" : "Encontrar vagas para devolução";
+  $("list-intro").textContent = returnMode
+    ? "Seleciona um posto com vagas para devolução."
+    : "Seleciona um posto para veres as bicicletas disponíveis.";
   $("radius-controls").hidden = !location;
   $("show-all").textContent = showAll ? "Aplicar raio" : "Ver todos os postos";
   $("show-all").setAttribute("aria-pressed", String(showAll));
@@ -91,7 +97,7 @@ function render() {
 
   if (!visibleHubs.length) {
     $("stations").append(
-      make("p", "panel-copy", !loaded ? "" : location && !showAll
+      make("p", "panel-copy", !loaded ? "" : returnMode ? "Não há postos com vagas para devolução." : location && !showAll
         ? replacements ? `Não há bicicletas para troca num raio de ${radiusKm} km. Podes ver todos os postos.`
           : `Não há postos num raio de ${radiusKm} km. Podes ver todos os postos.`
         : replacements ? "Não há bicicletas elegíveis para troca." : "Não há postos para apresentar."),
@@ -126,7 +132,7 @@ function render() {
     button.append(
       icon,
       text,
-      make("span", "station-count", String(hub.availableCount)),
+      make("span", "station-count", returnMode ? `${hub.freeSlots} ${hub.freeSlots === 1 ? "vaga" : "vagas"}` : String(hub.availableCount)),
     );
     button.addEventListener("click", () => selectHub(hub.identifier));
     $("stations").append(button);
@@ -143,7 +149,7 @@ function render() {
         radius: 10,
         color: "#fff",
         weight: 3,
-        fillColor: hub.availableCount ? "#326c38" : "#829381",
+        fillColor: (returnMode ? hub.freeSlots : hub.availableCount) ? "#326c38" : "#829381",
         fillOpacity: 1,
       }).addTo(map);
       marker.on("click", () => selectHub(hub.identifier));
@@ -158,7 +164,7 @@ function render() {
       map.fitBounds(bounds, { padding: [45, 45], maxZoom: 15 });
     });
 
-  if (selectedId != null) showDetails();
+  if (visibleHubs.some((hub) => hub.identifier === selectedId)) showDetails();
 }
 
 function selectHub(id) {
@@ -172,6 +178,11 @@ function showDetails() {
   const box = $("details");
   box.hidden = false;
   box.replaceChildren(make("h4", "", hub.name));
+  if (returnMode) {
+    box.append(make("p", "", `${hub.freeSlots} ${hub.freeSlots === 1 ? "vaga disponível" : "vagas disponíveis"}`));
+    box.append(make("p", "panel-copy", "A disponibilidade pode mudar. Atualiza antes de te deslocares."));
+    return;
+  }
   box.append(
     make(
       "p",
@@ -473,6 +484,7 @@ async function load() {
 }
 
 async function setReplacementMode(enabled) {
+  if (enabled) returnMode = false;
   replacements = enabled;
   selectedId = null;
   $("replacement-mode").setAttribute("aria-pressed", String(enabled));
@@ -499,6 +511,16 @@ async function activateReplacementForLowBattery(ride) {
 
 $("replacement-mode").addEventListener("click", async () => {
   await setReplacementMode(!replacements);
+});
+
+$("return-mode").addEventListener("click", async () => {
+  returnMode = !returnMode;
+  selectedId = null;
+  if (returnMode && replacements) {
+    await setReplacementMode(false);
+  } else {
+    render();
+  }
 });
 
 $("refresh").addEventListener("click", async () => {

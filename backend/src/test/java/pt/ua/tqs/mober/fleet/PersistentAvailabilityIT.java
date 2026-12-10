@@ -77,6 +77,8 @@ class PersistentAvailabilityIT {
 				.andExpect(jsonPath("$[0].name").value("Perto"))
 				.andExpect(jsonPath("$[0].identifier").value(near.getIdentifier()))
 				.andExpect(jsonPath("$[0].availableCount").value(1))
+				.andExpect(jsonPath("$[0].freeSlots").value(4))
+				.andExpect(jsonPath("$[1].freeSlots").value(10))
 				.andExpect(jsonPath("$[0].bikes[0].fleetId").value(eligible.getFleetId()))
 				.andExpect(jsonPath("$[0].bikes[0].battery").value(75))
 				.andExpect(jsonPath("$[0].distanceKm").value(0.0))
