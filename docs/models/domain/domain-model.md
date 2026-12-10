@@ -121,6 +121,8 @@ A duração máxima é **10 horas** desde o primeiro levantamento. Trocas, parag
 
 ### Avaria: terminar ou continuar a utilização
 
+> **Implementação atual (SCRUM-117):** o reporte termina logo a viagem; não há recolha a aguardar nem janela de 30 minutos para continuar com outra bicicleta. Ver [scrum-117.md](../../scrum-117.md).
+
 Ao reportar uma avaria ou acidente é criado um ticket associado ao período e à bicicleta. A bicicleta não pode continuar a ser usada. Quando o técnico confirma a recolha, o período da bicicleta é fechado e começa um prazo de **30 minutos** para o estafeta terminar a utilização, levantar diretamente uma substituta ou reservar uma substituta. A utilização pode permanecer ativa sem bicicleta nem período de uso aberto durante essa espera.
 
 - **Terminar:** o estafeta pode terminar a utilização após a recolha e inicia-se o acerto financeiro.

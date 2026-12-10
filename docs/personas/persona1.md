@@ -53,7 +53,7 @@
 
 ### Cenário Extra 1 — Falha na Bicicleta (Avaria nos Travões)
 * **Contexto:** Durante a tarde, o André deteta uma falha nos travões.
-* **Comportamento:** O André abre a aplicação, clica no botão de **Reportar Avaria** e preenche o motivo do problema (abrindo um ticket de manutenção). O André para onde está: a viagem termina nesse momento e o sistema bloqueia a bicicleta no estado **`SUSPEITA_AVARIA`** (para que nenhum outro utilizador a possa escolher), guardando a localização para o operador a encontrar. A aplicação mostra os hubs próximos com bicicletas disponíveis (>= 60%), onde o André reserva e levanta outra bicicleta para continuar o trabalho.
+* **Comportamento:** O André abre a aplicação, clica no botão de **Reportar Avaria** e preenche o motivo do problema (abrindo um ticket de manutenção). O André para onde está: a viagem termina nesse momento e o sistema bloqueia a bicicleta no estado **`SUSPEITA_AVARIA`** (para que nenhum outro utilizador a possa escolher), guardando a localização para o operador a encontrar. A aplicação mostra os hubs próximos com bicicletas disponíveis (>= 75%), onde o André reserva e levanta outra bicicleta para continuar o trabalho.
 
 ---
 
