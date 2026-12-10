@@ -44,12 +44,16 @@ public class Bicycle {
 	@Column(precision = 5, scale = 2)
 	private BigDecimal batteryPercent;
 
-	/** Quando o operador registou a bateria; vazio se nunca o fez. Permite decidir entre este valor e a telemetria. */
+	/** Instante da última leitura de telemetria ou registo do operador; vazio quando desconhecido. */
 	@Column
 	private Instant batteryUpdatedAt;
 
 	@Column(nullable = false)
 	private boolean faultBlocked;
+
+	/** Referência de levantamento pendente; null quando não há operação em curso. */
+	@Column(length = 36, unique = true)
+	private String pendingPickupKey;
 
 	protected Bicycle() {
 		// exigido pelo JPA
@@ -68,6 +72,7 @@ public class Bicycle {
 	 */
 	public boolean isEligibleForBooking(BigDecimal minBattery) {
 		return status == BicycleStatus.DISPONIVEL
+				&& pendingPickupKey == null
 				&& currentHub != null
 				&& currentHub.isActive()
 				&& !faultBlocked
@@ -117,6 +122,23 @@ public class Bicycle {
 
 	public boolean isFaultBlocked() {
 		return faultBlocked;
+	}
+
+	boolean hasPendingPickup() { return pendingPickupKey != null; }
+	boolean heldForPickup(String requestKey) { return pendingPickupKey != null && pendingPickupKey.equals(requestKey); }
+
+	void holdForPickup(String requestKey) {
+		if (hasPendingPickup() || requestKey == null || requestKey.isBlank()) {
+			throw new IllegalStateException("A bicicleta já tem um levantamento pendente ou a referência é inválida.");
+		}
+		pendingPickupKey = requestKey;
+	}
+
+	void releasePickup(String requestKey) {
+		if (!java.util.Objects.equals(pendingPickupKey, requestKey) || pendingPickupKey == null) {
+			throw new IllegalStateException("A referência não corresponde ao levantamento pendente.");
+		}
+		pendingPickupKey = null;
 	}
 
 	void setFaultBlocked(boolean faultBlocked) {

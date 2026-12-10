@@ -62,10 +62,10 @@ class ReservationService {
         Reservation candidate = reservations.findById(id).orElse(null);
         if (candidate == null) return;
         // Every operation that changes bicycle state takes the bicycle lock first.
-        bicycles.findByFleetIdForUpdate(candidate.getBicycle().getFleetId()).orElseThrow();
+        Bicycle bicycle = bicycles.findByFleetIdForUpdate(candidate.getBicycle().getFleetId()).orElseThrow();
         // Refresh after the lock: another worker may have expired this reservation while we waited.
         entityManager.refresh(candidate);
-        candidate.expire(clock.instant());
+        if (!bicycle.hasPendingPickup()) candidate.expire(clock.instant());
     }
 
     private static ReservationView view(Reservation r) {

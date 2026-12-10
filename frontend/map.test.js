@@ -14,8 +14,10 @@ const response = (status, body) => ({
 });
 
 let sequence = 0;
+const openWindows = [];
+test.afterEach(() => { while (openWindows.length) openWindows.pop().close(); });
 
-async function setup(fetchHandler, { geolocation, loggedIn = true, role = "COURIER", reservations } = {}) {
+async function setup(fetchHandler, { geolocation, loggedIn = true, role = "COURIER", reservations, rides, savedPickup } = {}) {
   // O jsdom não navega: cada redirecionamento chega aqui como "not implemented"
   const redirects = [];
   const virtualConsole = new VirtualConsole();
@@ -25,11 +27,13 @@ async function setup(fetchHandler, { geolocation, loggedIn = true, role = "COURI
     runScripts: "outside-only",
     virtualConsole,
   });
+  openWindows.push(dom.window);
   if (loggedIn)
     dom.window.sessionStorage.setItem(
       "mober-session",
-      JSON.stringify({ token: "test-token", user: { name: "Rita", role } }),
+      JSON.stringify({ token: "test-token", user: { id: 1, name: "Rita", role } }),
     );
+  if (savedPickup) dom.window.localStorage.setItem("mober-pickup-1", JSON.stringify(savedPickup));
   dom.window.fetch = (...args) => globalThis.fetch(...args);
   globalThis.Mober = dom.window.eval(`${apiScript};Mober`);
   globalThis.window = dom.window;
@@ -39,7 +43,9 @@ async function setup(fetchHandler, { geolocation, loggedIn = true, role = "COURI
     configurable: true,
   });
   globalThis.requestAnimationFrame = (callback) => callback();
-  globalThis.fetch = (url, options) => String(url).startsWith("/api/reservations")
+  globalThis.fetch = (url, options) => String(url).startsWith("/api/rides")
+    ? rides ? rides(url, options) : response(204)
+    : String(url).startsWith("/api/reservations")
     ? reservations ? reservations(url, options) : response(204)
     : fetchHandler(url, options);
   if (geolocation)
@@ -357,4 +363,263 @@ test("deixa de apresentar confirmação quando a reserva já não está ativa", 
   await flush(); await flush();
   assert.match($("reservation-status").textContent, /Não tens uma reserva ativa/);
   assert.doesNotMatch($("reservation-status").textContent, /Reserva confirmada/);
+});
+
+test("levanta uma bicicleta disponível e apresenta a utilização ativa", async () => {
+  const calls = [];
+  let started = false;
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (url, options) => {
+      calls.push({ url: String(url), options });
+      if (options.method === "POST") {
+        started = true;
+        const { requestId } = JSON.parse(options.body);
+        return response(200, { requestId, outcome: "STARTED" });
+      }
+      return started ? response(200, { bicycleFleetId: "bike-7" }) : response(204);
+    },
+  });
+  $("stations").querySelector("button").click();
+  $("details").querySelector('[aria-label="Levantar bicicleta bike-7"]').click();
+  await flush(); await flush();
+  const post = calls.find((call) => call.options.method === "POST");
+  assert.equal(post.options.headers.Authorization, "Bearer test-token");
+  assert.equal(JSON.parse(post.options.body).bicycleFleetId, "bike-7");
+  assert.match(JSON.parse(post.options.body).requestId, /^[0-9a-f-]{36}$/);
+  assert.match($("ride-status").textContent, /Utilização ativa.*bike-7/);
+  assert.match($("pickup-status").textContent, /Levantamento concluído/);
+  assert.equal(dom.window.localStorage.getItem("mober-pickup-1"), null);
+  assert.equal($("details").querySelector('[aria-label="Levantar bicicleta bike-7"]').disabled, true);
+  dom.window.close();
+});
+
+test("a bicicleta reservada pode ser levantada pelo painel da reserva", async () => {
+  let payload;
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    reservations: async () => response(200, booking()),
+    rides: async (_url, options) => {
+      if (options.method === "POST") {
+        payload = JSON.parse(options.body);
+        return response(202, { requestId: payload.requestId, outcome: "PENDING" });
+      }
+      return response(204);
+    },
+  });
+  $("reservation-status").querySelector("button").click();
+  await flush(); await flush();
+  assert.equal(payload.bicycleFleetId, "bike-7");
+  assert.match($("pickup-status").textContent, /pendente/i);
+  assert.equal($("reservation-status").querySelector("button").disabled, true);
+  assert.equal(JSON.parse(dom.window.localStorage.getItem("mober-pickup-1")).requestId, payload.requestId);
+  dom.window.close();
+});
+
+test("após erro de rede consulta e repete apenas a mesma referência", async () => {
+  const posts = [];
+  let phase = 0;
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (url, options) => {
+      if (String(url).endsWith("/me/active")) return response(204);
+      if (options.method === "POST") {
+        const payload = JSON.parse(options.body);
+        posts.push(payload);
+        if (!phase++) throw new Error("Ligação interrompida");
+        return response(200, { requestId: payload.requestId, outcome: "REJECTED" });
+      }
+      return response(404, {});
+    },
+  });
+  $("stations").querySelector("button").click();
+  $("details").querySelector('[aria-label="Levantar bicicleta bike-7"]').click();
+  await flush(); await flush();
+  assert.match($("pickup-status").textContent, /não foi possível confirmar/i);
+  assert.equal($("details").querySelector('[aria-label="Levantar bicicleta bike-7"]').disabled, true);
+  $("refresh").click();
+  await flush(); await flush(); await flush();
+  assert.deepEqual(posts[1], posts[0]);
+  assert.match($("pickup-status").textContent, /recusado/i);
+  assert.equal(dom.window.localStorage.getItem("mober-pickup-1"), null);
+  dom.window.close();
+});
+
+test("retoma pedido guardado ao abrir o mapa", async () => {
+  const saved = { requestId: "712f48e7-1234-4555-8999-123456789abc", bicycleFleetId: "bike-7" };
+  const calls = [];
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    savedPickup: saved,
+    rides: async (url, options) => {
+      calls.push({ url: String(url), method: options.method });
+      if (String(url).endsWith("/me/active")) return response(204);
+      return response(202, { requestId: saved.requestId, outcome: "PENDING" });
+    },
+  });
+  assert.ok(calls.some((call) => call.url.endsWith(saved.requestId)));
+  assert.equal(calls.some((call) => call.method === "POST"), false);
+  assert.match($("pickup-status").textContent, /pendente/i);
+  dom.window.close();
+});
+
+test("falha ao consultar utilização impede um levantamento", async () => {
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async () => response(503),
+  });
+  $("stations").querySelector("button").click();
+  assert.equal($("details").querySelector('[aria-label="Levantar bicicleta bike-7"]').disabled, true);
+  assert.match($("ride-status").textContent, /Não foi possível confirmar/);
+  dom.window.close();
+});
+
+test("erro definitivo é apresentado e permite novo pedido", async () => {
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (_url, options) => options.method === "POST"
+      ? response(409, { detail: "A bicicleta já não está disponível." }) : response(204),
+  });
+  $("stations").querySelector("button").click();
+  $("details").querySelector('[aria-label="Levantar bicicleta bike-7"]').click();
+  await flush(); await flush();
+  assert.match($("pickup-status").textContent, /bicicleta já não está disponível/i);
+  assert.equal(dom.window.localStorage.getItem("mober-pickup-1"), null);
+  assert.equal($("details").querySelector('[aria-label="Levantar bicicleta bike-7"]').disabled, false);
+  dom.window.close();
+});
+
+test("mostra bateria atual, desatualizada ou indisponível da utilização", async () => {
+  let ride = { bicycleFleetId: "bike-7", batteryPercent: 67.5, batteryStatus: "FRESH" };
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async () => response(200, ride),
+  });
+  assert.match($("ride-status").textContent, /Bateria: 67.5%/);
+  ride = { ...ride, batteryStatus: "STALE" };
+  $("refresh").click();
+  await flush(); await flush();
+  assert.match($("ride-status").textContent, /67.5%.*desatualizada/);
+  ride = { bicycleFleetId: "bike-7", batteryStatus: "UNAVAILABLE", batteryPercent: null };
+  $("refresh").click();
+  await flush(); await flush();
+  assert.match($("ride-status").textContent, /leitura indisponível/);
+  dom.window.close();
+});
+
+test("ativa automaticamente a pesquisa na primeira leitura atual de 15%", async () => {
+  const calls = [];
+  const { $ } = await setup(async (url) => { calls.push(String(url)); return response(200, bikeHub()); }, {
+    rides: async () => response(200, { id: 21, bicycleFleetId: "bike-current", batteryPercent: 15, batteryStatus: "FRESH" }),
+  });
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+  assert.ok(calls.some((url) => url.includes("/availability/replacements")));
+  assert.match($("low-battery-alert").textContent, /Bateria baixa/);
+});
+
+test("primeira leitura abaixo do limiar ativa pesquisa e respeita a escolha manual", async () => {
+  let percent = 17;
+  const calls = [];
+  const { $ } = await setup(async (url) => { calls.push(String(url)); return response(200, bikeHub()); }, {
+    rides: async () => response(200, { id: 1, bicycleFleetId: "bike-current", batteryPercent: percent, batteryStatus: "FRESH" }),
+  });
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  percent = 13;
+  $("refresh").click();
+  await flush(); await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+  assert.match($("low-battery-alert").textContent, /Bateria baixa/);
+  $("replacement-mode").click();
+  await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  const before = calls.filter((url) => url.includes("/replacements")).length;
+  $("refresh").click();
+  await flush(); await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  assert.equal(calls.filter((url) => url.includes("/replacements")).length, before);
+  percent = 20;
+  $("refresh").click();
+  await flush(); await flush();
+  percent = 14;
+  $("refresh").click();
+  await flush(); await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+});
+
+test("leituras desatualizadas e desconhecidas não ativam pesquisa", async () => {
+  let status = "STALE";
+  let percent = 10;
+  const { $ } = await setup(async () => response(200, bikeHub()), {
+    rides: async () => response(200, { id: 1, bicycleFleetId: "bike-current", batteryPercent: percent, batteryStatus: status }),
+  });
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  assert.equal($("low-battery-alert").textContent, "");
+  status = "UNAVAILABLE"; percent = null;
+  $("refresh").click();
+  await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  status = "FRESH"; percent = 14;
+  $("refresh").click();
+  await flush(); await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+});
+
+test("a pesquisa manual permanece disponível antes do limiar", async () => {
+  const { $ } = await setup(async () => response(200, bikeHub()), {
+    rides: async () => response(200, { id: 1, bicycleFleetId: "bike-current", batteryPercent: 70, batteryStatus: "FRESH" }),
+  });
+  $("replacement-mode").click();
+  await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+  assert.equal($("low-battery-alert").textContent, "");
+});
+
+test("o aviso aparece mesmo enquanto a pesquisa de postos está pendente", async () => {
+  let finishSearch;
+  const { $, dom } = await setup(async (url) => {
+    if (String(url).includes("/replacements")) {
+      return new Promise((resolve) => { finishSearch = resolve; });
+    }
+    return response(200, bikeHub());
+  }, {
+    rides: async () => response(200, { id: 21, bicycleFleetId: "bike-current", batteryPercent: 15, batteryStatus: "FRESH" }),
+  });
+  assert.match($("low-battery-alert").textContent, /Bateria baixa/);
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+  finishSearch(response(200, bikeHub()));
+  await flush(); await flush();
+  dom.window.close();
+});
+
+test("resposta antiga da utilização não ativa pesquisa após uma leitura mais recente", async () => {
+  let finishOld;
+  let calls = 0;
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async () => {
+      calls++;
+      if (calls === 2) return new Promise((resolve) => { finishOld = resolve; });
+      return response(200, { id: 21, bicycleFleetId: "bike-current", batteryPercent: 30, batteryStatus: "FRESH" });
+    },
+  });
+  $("refresh").click();
+  await flush();
+  $("refresh").click();
+  await flush(); await flush();
+  finishOld(response(200, { id: 21, bicycleFleetId: "bike-current", batteryPercent: 10, batteryStatus: "FRESH" }));
+  await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  assert.equal($("low-battery-alert").textContent, "");
+  dom.window.close();
+});
+
+test("o limiar é inclusivo e uma nova bicicleta pode ativar a pesquisa", async () => {
+  let ride = { id: 21, bicycleFleetId: "bike-current", batteryPercent: 15.01, batteryStatus: "FRESH" };
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async () => response(200, ride),
+  });
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  ride = { ...ride, batteryPercent: 15 };
+  $("refresh").click();
+  await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+  $("replacement-mode").click();
+  await flush(); await flush();
+  ride = { ...ride, bicycleFleetId: "bike-other", batteryPercent: 0 };
+  $("refresh").click();
+  await flush(); await flush();
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+  dom.window.close();
 });

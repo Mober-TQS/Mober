@@ -13,6 +13,9 @@ let markers = [];
 let requestId = 0;
 let courier = false;
 let replacements = false;
+const LOW_BATTERY_PERCENT = 15;
+let lowBatteryRideKey = null;
+let lowBatteryHandled = false;
 let activeReservation = null;
 let reservationKnown = false;
 let reservationPending = false;
@@ -20,6 +23,17 @@ let reservationRequestId = 0;
 let expirationTimer;
 let reservationMessage = "";
 let reservationError = false;
+let activeRide = null;
+let rideKnown = false;
+let rideRequestId = 0;
+let pickup = null;
+let pickupBusy = false;
+let pickupTimer;
+let pickupMessage = "";
+let pickupError = false;
+let pickupStorageKey;
+let pickupStorageAvailable = true;
+
 
 const notice = (message, error = false) => {
   $("notice").textContent = message;
@@ -182,6 +196,14 @@ function showDetails() {
       button.disabled = !reservationKnown || reservationPending || !!activeReservation;
       button.addEventListener("click", () => reserve(bike.fleetId));
       item.append(button);
+      if (!activeReservation) {
+        const pickupButton = make("button", "button secondary", "Levantar");
+        pickupButton.type = "button";
+        pickupButton.setAttribute("aria-label", `Levantar bicicleta ${bike.fleetId}`);
+        pickupButton.disabled = !reservationKnown || !rideKnown || !pickupStorageAvailable || !!activeRide || !!pickup || pickupBusy;
+        pickupButton.addEventListener("click", () => startPickup(bike.fleetId));
+        item.append(pickupButton);
+      }
     }
     list.append(item);
   });
@@ -196,11 +218,169 @@ function renderReservation() {
     const date = new Date(activeReservation.expiresAt);
     status.append(make("p", "", `Bicicleta ${activeReservation.bicycleFleetId} · ${activeReservation.hub.name}`));
     status.append(make("p", "", `Levanta até ${date.toLocaleString("pt-PT")}.`));
+    const button = make("button", "button dark", "Levantar bicicleta reservada");
+    button.type = "button";
+    button.disabled = !rideKnown || !pickupStorageAvailable || !!activeRide || !!pickup || pickupBusy || reservationPending;
+    button.addEventListener("click", () => startPickup(activeReservation.bicycleFleetId));
+    status.append(button);
   } else if (!reservationMessage) {
     status.append(make("p", "", reservationKnown ? "Não tens uma reserva ativa." : "A consultar a tua reserva…"));
   }
   if (reservationMessage) status.append(make("p", reservationError ? "error" : "", reservationMessage));
   if (selectedId != null) showDetails();
+}
+
+function renderRide() {
+  if (!courier) return;
+  const status = $("ride-status");
+  status.replaceChildren();
+  if (!rideKnown) status.append(make("p", "", "Não foi possível confirmar a utilização ativa. Atualiza para tentar novamente."));
+  else if (activeRide) {
+    status.append(make("p", "", activeRide.bicycleFleetId
+      ? `Utilização ativa · Bicicleta ${activeRide.bicycleFleetId}`
+      : "Utilização ativa · Sem bicicleta associada neste momento."));
+    if (activeRide.bicycleFleetId) {
+      if (activeRide.batteryStatus === "FRESH" && Number.isFinite(activeRide.batteryPercent)) {
+        status.append(make("p", "", `Bateria: ${activeRide.batteryPercent}%.`));
+      } else if (activeRide.batteryStatus === "STALE" && Number.isFinite(activeRide.batteryPercent)) {
+        status.append(make("p", "", `Bateria: ${activeRide.batteryPercent}% (leitura desatualizada).`));
+      } else {
+        status.append(make("p", "", "Bateria: leitura indisponível."));
+      }
+    }
+  } else status.append(make("p", "", "Não tens uma utilização ativa."));
+  const alert = $("low-battery-alert");
+  alert.textContent = rideKnown && activeRide?.bicycleFleetId && activeRide.batteryStatus === "FRESH"
+    && Number.isFinite(activeRide.batteryPercent) && activeRide.batteryPercent >= 0
+    && activeRide.batteryPercent <= LOW_BATTERY_PERCENT
+    ? "Bateria baixa. Encontra uma bicicleta carregada para trocar." : "";
+  const message = $("pickup-status");
+  message.replaceChildren();
+  if (pickupMessage) message.append(make("p", pickupError ? "error" : "", pickupMessage));
+  renderReservation();
+}
+
+async function loadRide() {
+  const current = ++rideRequestId;
+  try {
+    const result = await Mober.api.activeRide();
+    if (current !== rideRequestId) return;
+    activeRide = result;
+    rideKnown = true;
+    // O aviso não depende do tempo de resposta da pesquisa de postos.
+    renderRide();
+    void activateReplacementForLowBattery(result);
+  } catch {
+    if (current !== rideRequestId) return;
+    rideKnown = false;
+  }
+  renderRide();
+}
+
+function savePickup(value) {
+  if (value) window.localStorage.setItem(pickupStorageKey, JSON.stringify(value));
+  else window.localStorage.removeItem(pickupStorageKey);
+  pickup = value;
+}
+
+function schedulePickupCheck() {
+  window.clearTimeout(pickupTimer);
+  if (pickup) pickupTimer = window.setTimeout(checkPickup, 5000);
+}
+
+async function applyPickupResult(result) {
+  if (!pickup || result?.requestId !== pickup.requestId || !["PENDING", "STARTED", "REJECTED"].includes(result.outcome)) {
+    throw new Error("Não foi possível confirmar o estado do levantamento.");
+  }
+  if (result.outcome === "PENDING") {
+    pickupMessage = "Levantamento pendente. Estamos a confirmar o desbloqueio.";
+    pickupError = false;
+    return;
+  }
+  savePickup(null);
+  pickupError = result.outcome === "REJECTED";
+  pickupMessage = pickupError ? "O levantamento foi recusado. Escolhe outra bicicleta ou tenta mais tarde." : "Levantamento concluído. Boa viagem!";
+  await Promise.all([loadRide(), loadReservation(), load()]);
+}
+
+async function checkPickup() {
+  if (!pickup || pickupBusy) return;
+  pickupBusy = true;
+  renderRide();
+  try {
+    let result;
+    try {
+      result = await Mober.api.pickupStatus(pickup.requestId);
+    } catch (error) {
+      // O primeiro POST pode não ter chegado ao servidor; repete a mesma referência.
+      if (error.status !== 404) throw error;
+      try {
+        result = await Mober.api.startPickup(pickup.requestId, pickup.bicycleFleetId);
+      } catch (retryError) {
+        if ([400, 403, 404, 409].includes(retryError.status)) {
+          savePickup(null);
+          pickupError = true;
+          pickupMessage = retryError.message || "Não foi possível iniciar o levantamento.";
+          await Promise.all([loadRide(), loadReservation(), load()]);
+          return;
+        }
+        throw retryError;
+      }
+    }
+    await applyPickupResult(result);
+  } catch (error) {
+    pickupError = true;
+    pickupMessage = "Não foi possível confirmar o levantamento. Vamos tentar novamente; não inicies outro pedido.";
+  } finally {
+    pickupBusy = false;
+    renderRide();
+    schedulePickupCheck();
+  }
+}
+
+async function startPickup(bicycleFleetId) {
+  if (!rideKnown || !pickupStorageAvailable || activeRide || pickup || pickupBusy || !reservationKnown) return;
+  try {
+    const existing = window.localStorage.getItem(pickupStorageKey);
+    if (existing !== null) {
+      const saved = JSON.parse(existing);
+      if (!saved || typeof saved.requestId !== "string" || typeof saved.bicycleFleetId !== "string") throw new Error("Referência inválida.");
+      pickup = saved;
+      pickupMessage = "Já existe um levantamento pendente neste navegador.";
+      renderRide();
+      await checkPickup();
+      return;
+    }
+    const requestId = window.crypto.randomUUID();
+    savePickup({ requestId, bicycleFleetId });
+  } catch {
+    pickupError = true;
+    pickupMessage = "Não foi possível guardar a referência do levantamento. Verifica as definições do navegador.";
+    renderRide();
+    return;
+  }
+  pickupBusy = true;
+  pickupError = false;
+  pickupMessage = "A iniciar o levantamento…";
+  renderRide();
+  try {
+    await applyPickupResult(await Mober.api.startPickup(pickup.requestId, bicycleFleetId));
+  } catch (error) {
+    // As respostas 4xx são definitivas. Em falhas de rede ou 5xx o resultado pode ser desconhecido.
+    if ([400, 403, 404, 409].includes(error.status)) {
+      savePickup(null);
+      pickupMessage = error.message || "Não foi possível iniciar o levantamento.";
+      pickupError = true;
+      await Promise.all([loadRide(), loadReservation(), load()]);
+    } else {
+      pickupMessage = "Não foi possível confirmar o levantamento. Vamos tentar novamente; não inicies outro pedido.";
+      pickupError = true;
+    }
+  } finally {
+    pickupBusy = false;
+    renderRide();
+    schedulePickupCheck();
+  }
 }
 
 function scheduleExpirationCheck(reservation) {
@@ -292,16 +472,37 @@ async function load() {
   }
 }
 
-$("replacement-mode").addEventListener("click", async () => {
-  replacements = !replacements;
+async function setReplacementMode(enabled) {
+  replacements = enabled;
   selectedId = null;
-  $("replacement-mode").setAttribute("aria-pressed", String(replacements));
-  $("replacement-mode").textContent = replacements ? "Voltar a todos os postos" : "Encontrar bicicleta para troca";
+  $("replacement-mode").setAttribute("aria-pressed", String(enabled));
+  $("replacement-mode").textContent = enabled ? "Voltar a todos os postos" : "Encontrar bicicleta para troca";
   await load();
+}
+
+async function activateReplacementForLowBattery(ride) {
+  const key = ride?.bicycleFleetId ? `${ride.id ?? ""}:${ride.bicycleFleetId}` : null;
+  if (key !== lowBatteryRideKey) {
+    lowBatteryRideKey = key;
+    lowBatteryHandled = false;
+  }
+  if (!key || ride.batteryStatus !== "FRESH" || !Number.isFinite(ride.batteryPercent)
+      || ride.batteryPercent < 0 || ride.batteryPercent > 100) return;
+  if (ride.batteryPercent > LOW_BATTERY_PERCENT) {
+    lowBatteryHandled = false;
+    return;
+  }
+  if (lowBatteryHandled) return;
+  lowBatteryHandled = true;
+  if (!replacements) await setReplacementMode(true);
+}
+
+$("replacement-mode").addEventListener("click", async () => {
+  await setReplacementMode(!replacements);
 });
 
 $("refresh").addEventListener("click", async () => {
-  await Promise.all([load(), ...(courier ? [loadReservation()] : [])]);
+  await Promise.all([load(), ...(courier ? [loadReservation(), loadRide(), checkPickup()] : [])]);
 });
 
 $("location").addEventListener("click", async () => {
@@ -356,7 +557,29 @@ if (session) {
   courier = session.user.role === "COURIER";
   $("replacement-mode").hidden = !courier;
   $("reservation-panel").hidden = !courier;
+  $("ride-panel").hidden = !courier;
   initializeMap();
   await load();
-  if (courier) await loadReservation();
+  if (courier) {
+    pickupStorageKey = `mober-pickup-${session.user.id}`;
+    try {
+      if (session.user.id == null) throw new Error("Utilizador sem identificador.");
+      const raw = window.localStorage.getItem(pickupStorageKey);
+      if (raw !== null) {
+        const saved = JSON.parse(raw);
+        if (!saved || typeof saved.requestId !== "string" || typeof saved.bicycleFleetId !== "string") {
+          throw new Error("Referência de levantamento inválida.");
+        }
+        pickup = saved;
+      }
+    } catch {
+      pickupStorageAvailable = false;
+      pickupMessage = "Não foi possível recuperar o estado do levantamento neste navegador.";
+      pickupError = true;
+      rideKnown = false;
+    }
+    await Promise.all([loadReservation(), loadRide()]);
+    if (pickup) await checkPickup();
+    window.setInterval(loadRide, 10000);
+  }
 }
