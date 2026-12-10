@@ -6,7 +6,7 @@ import java.util.Objects;
 
 /** Calcula disponibilidade a partir dos dados de postos e bicicletas. */
 public final class HubAvailabilityService {
-	public record Hub(String identifier, String name, BigDecimal latitude, BigDecimal longitude, boolean active) { }
+	public record Hub(String identifier, String name, BigDecimal latitude, BigDecimal longitude, boolean active, int capacity) { }
 	public record Bike(String fleetId, String hubIdentifier, boolean eligible, BigDecimal battery) { }
 	public record Snapshot(List<Hub> hubs, List<Bike> bikes) {
 		public Snapshot {
@@ -16,7 +16,7 @@ public final class HubAvailabilityService {
 	}
 	public record AvailableBike(String fleetId, BigDecimal battery) { }
 	public record AvailableHub(String identifier, String name, BigDecimal latitude, BigDecimal longitude,
-			List<AvailableBike> bikes) {
+			List<AvailableBike> bikes, long freeSlots) {
 		public AvailableHub {
 			bikes = List.copyOf(bikes);
 		}
@@ -49,7 +49,10 @@ public final class HubAvailabilityService {
 					.filter(bike -> Objects.equals(bike.hubIdentifier(), hub.identifier()))
 					.filter(Bike::eligible)
 					.map(bike -> new AvailableBike(bike.fleetId(), bike.battery())).toList();
-			return new AvailableHub(hub.identifier(), hub.name(), hub.latitude(), hub.longitude(), available);
+			long occupied = snapshot.bikes().stream()
+					.filter(bike -> Objects.equals(bike.hubIdentifier(), hub.identifier())).count();
+			return new AvailableHub(hub.identifier(), hub.name(), hub.latitude(), hub.longitude(), available,
+					Math.max(0, hub.capacity() - occupied));
 		}).toList();
 	}
 }
