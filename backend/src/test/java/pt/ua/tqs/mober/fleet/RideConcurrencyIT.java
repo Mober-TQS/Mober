@@ -13,6 +13,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -23,9 +24,13 @@ import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** O levantamento em PostgreSQL, com pedidos em simultâneo (BR-EST08-01 e BR-EST08-03). */
-@SpringBootTest
+/**
+ * O levantamento em PostgreSQL, com transações reais e pedidos em simultâneo (BR-EST08-01 e BR-EST08-03). A expiração
+ * automática fica adiada para não se antecipar aos testes.
+ */
+@SpringBootTest(properties = "mober.reservations.expiration-interval-ms=3600000")
 @Import(TestDatabaseConfig.class)
 class RideConcurrencyIT {
 
@@ -82,6 +87,22 @@ class RideConcurrencyIT {
 		assertThat(results).hasAtLeastOneElementOfType(RideService.RideView.class)
 				.hasAtLeastOneElementOfType(RideConflict.class);
 		assertThat(rides.count()).isEqualTo(1);
+	}
+
+	/** O erro devolvido ao estafeta não pode desfazer a expiração. */
+	@Test
+	void anExpiredReservationIsRefusedAndTheBicycleIsFreedRightAway() {
+		Instant longAgo = Instant.now().minus(Duration.ofMinutes(31));
+		Long reservation = reservations.save(new Reservation(courier, bicycle, longAgo)).getId();
+
+		assertThatThrownBy(() -> service.pickUp(courier.getId()))
+				.isInstanceOfSatisfying(RideConflict.class,
+						conflict -> assertThat(conflict.code()).isEqualTo("RESERVATION_EXPIRED"));
+
+		assertThat(reservations.findById(reservation).orElseThrow().getStatus())
+				.isEqualTo(Reservation.Status.EXPIRADA);
+		assertThat(bicycles.findByFleetId("bike-ride").orElseThrow().getStatus())
+				.isEqualTo(BicycleStatus.DISPONIVEL);
 	}
 
 	@RepeatedTest(3)

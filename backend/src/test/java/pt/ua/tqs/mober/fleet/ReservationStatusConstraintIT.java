@@ -6,6 +6,8 @@ import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -72,6 +74,17 @@ class ReservationStatusConstraintIT {
 		setStatus("LEVANTADA");
 		assertThat(reservations.findById(reservationId).orElseThrow().getStatus())
 				.isEqualTo(Reservation.Status.LEVANTADA);
+	}
+
+	/** Falha se aparecer um estado novo no enum sem a restrição o incluir. */
+	@ParameterizedTest
+	@EnumSource(Reservation.Status.class)
+	void everyStatusOfTheEnumIsAccepted(Reservation.Status status) {
+		constraint.update();
+
+		setStatus(status.name());
+
+		assertThat(reservations.findById(reservationId).orElseThrow().getStatus()).isEqualTo(status);
 	}
 
 	@Test
