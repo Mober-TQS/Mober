@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.maintenance;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
@@ -23,10 +24,17 @@ class TicketService {
 	record Assignee(Long id, String name) {
 	}
 
-	/** O hub é o atual da bicicleta: fica vazio se ela estiver fora de um hub. */
+	record Reporter(Long id, String name) {
+	}
+
+	/**
+	 * O hub é o atual da bicicleta: fica vazio se ela estiver fora de um hub. Quem reportou e a localização só existem
+	 * nos tickets que nasceram de um reporte.
+	 */
 	record TicketView(Long id, String fleetId, BicycleStatus bicycleStatus, String hubName, TicketType type,
 			TicketStatus status, TicketOrigin origin, String description, Instant createdAt, Instant dueAt,
-			Instant closedAt, SlaState sla, Assignee assignee) {
+			Instant closedAt, SlaState sla, Assignee assignee, Reporter reporter, BigDecimal latitude,
+			BigDecimal longitude) {
 	}
 
 	/** Os tickets por concluir aparecem primeiro, do prazo mais próximo para o mais distante. */
@@ -123,10 +131,14 @@ class TicketService {
 		Bicycle bicycle = ticket.getBicycle();
 		Hub hub = bicycle.getCurrentHub();
 		User assignee = ticket.getAssignee();
+		FaultReport report = ticket.getFaultReport();
+		User reporter = report == null ? null : report.getReporter();
 		return new TicketView(ticket.getId(), bicycle.getFleetId(), bicycle.getStatus(),
 				hub == null ? null : hub.getName(), ticket.getType(), ticket.getStatus(), ticket.getOrigin(),
 				ticket.getDescription(), ticket.getCreatedAt(), ticket.getDueAt(), ticket.getClosedAt(),
 				ticket.slaState(now, properties.riskWindow()),
-				assignee == null ? null : new Assignee(assignee.getId(), assignee.getName()));
+				assignee == null ? null : new Assignee(assignee.getId(), assignee.getName()),
+				reporter == null ? null : new Reporter(reporter.getId(), reporter.getName()),
+				report == null ? null : report.getLatitude(), report == null ? null : report.getLongitude());
 	}
 }

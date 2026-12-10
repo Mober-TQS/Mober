@@ -13,8 +13,10 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import pt.ua.tqs.mober.fleet.Bicycle;
+import pt.ua.tqs.mober.fleet.UsagePeriod;
 import pt.ua.tqs.mober.user.User;
 
 /** Ticket de manutenção de uma bicicleta (domain-model.md, secção 9). */
@@ -61,6 +63,16 @@ public class Ticket {
 	@Column
 	private Instant closedAt;
 
+	/** Reporte que deu origem ao ticket; vazio nos tickets criados à mão. */
+	@OneToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "fault_report_id", unique = true, updatable = false)
+	private FaultReport faultReport;
+
+	/** Período de uso em que a avaria aconteceu; vazio nos tickets criados à mão. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "usage_period_id", updatable = false)
+	private UsagePeriod usagePeriod;
+
 	protected Ticket() {
 		// exigido pelo JPA
 	}
@@ -74,6 +86,15 @@ public class Ticket {
 		this.createdAt = createdAt;
 		this.dueAt = createdAt.plus(sla);
 		this.status = TicketStatus.ABERTO;
+	}
+
+	/** Ticket que nasce de um reporte, com o mesmo tipo, bicicleta e descrição (BR-EST08-07). */
+	static Ticket reported(FaultReport report, UsagePeriod period, Duration sla) {
+		Ticket ticket = new Ticket(report.getBicycle(), TicketType.valueOf(report.getType().name()),
+				TicketOrigin.REPORTE, report.getDescription(), report.getCreatedAt(), sla);
+		ticket.faultReport = report;
+		ticket.usagePeriod = period;
+		return ticket;
 	}
 
 	/** Atribui ou reatribui: um ticket em curso tem sempre exatamente um responsável. */
@@ -144,5 +165,13 @@ public class Ticket {
 
 	public Instant getClosedAt() {
 		return closedAt;
+	}
+
+	FaultReport getFaultReport() {
+		return faultReport;
+	}
+
+	UsagePeriod getUsagePeriod() {
+		return usagePeriod;
 	}
 }
