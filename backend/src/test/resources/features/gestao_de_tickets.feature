@@ -117,7 +117,5 @@ Feature: Supervisão de tickets de manutenção (US-ADM-02)
   @TEST_SCRUM-144
   @BR-MAN-07
   Scenario: Um operador não supervisiona tickets
-    When "carlos@mober.test" tenta listar os tickets
-    Then os tickets respondem com o código 403
     When "carlos@mober.test" tenta criar um ticket "AVARIA" para a bicicleta "bike-1"
     Then os tickets respondem com o código 403

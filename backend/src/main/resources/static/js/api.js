@@ -114,11 +114,14 @@ const Mober = (() => {
       method: "POST", body: JSON.stringify({ bicycleFleetId }),
     }),
     listBicycles: () => request("/api/bicycles"),
+    listHubs: () => request("/api/hubs"),
     listTickets: () => request("/api/tickets"),
     createTicket: (fleetId, type, description) =>
       request("/api/tickets", { method: "POST", body: JSON.stringify({ fleetId, type, description }) }),
     assignTicket: (id, operatorId) =>
       request("/api/tickets/" + id + "/assignee", { method: "PATCH", body: JSON.stringify({ operatorId }) }),
+    claimTicket: (id) =>
+      request("/api/tickets/" + id + "/claim", { method: "PATCH" }),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
     createUser: (name, email, password, role) =>
@@ -169,6 +172,7 @@ const Mober = (() => {
     const session = getSession();
     const links = [
       ["map.html", "Encontrar bicicleta", true],
+      ["operator-tickets.html", "Manutenção", true, "OPERATOR"],
       ["profile.html", "A minha conta", true],
       ["admin-tickets.html", "Tickets", true, "ADMIN"],
       ["admin-users.html", "Gestão de contas", true, "ADMIN"],
