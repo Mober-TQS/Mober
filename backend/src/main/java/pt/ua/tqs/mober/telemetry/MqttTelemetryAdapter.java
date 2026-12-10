@@ -1,0 +1,95 @@
+package pt.ua.tqs.mober.telemetry;
+
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+import com.hivemq.client.mqtt.datatypes.MqttQos;
+import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
+import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
+
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import tools.jackson.databind.json.JsonMapper;
+import pt.ua.tqs.mober.fleet.FleetTelemetry;
+
+/**
+ * Adaptador MQTT: o único sítio que conhece o broker e o formato das mensagens do simulador. Subscreve a telemetria
+ * de todas as bicicletas e entrega cada leitura válida a {@link FleetTelemetry}.
+ *
+ * <p>Liga-se em segundo plano e volta a ligar-se sozinho (de 1 s até 2 min entre tentativas): o backend arranca e
+ * serve pedidos mesmo com o broker em baixo. A subscrição é refeita em cada ligação.
+ */
+@Component
+@ConditionalOnProperty(prefix = "mober.telemetry.mqtt", name = "host")
+class MqttTelemetryAdapter {
+
+	private static final Logger LOG = LoggerFactory.getLogger(MqttTelemetryAdapter.class);
+
+	private final TelemetryProperties properties;
+	private final TelemetryMessageParser parser;
+	private final FleetTelemetry telemetry;
+	private final Mqtt5AsyncClient client;
+
+	MqttTelemetryAdapter(TelemetryProperties properties, JsonMapper json, FleetTelemetry telemetry) {
+		this.properties = properties;
+		this.parser = new TelemetryMessageParser(json);
+		this.telemetry = telemetry;
+		this.client = Mqtt5Client.builder()
+				.identifier("mober-backend-" + UUID.randomUUID())
+				.serverHost(properties.host())
+				.serverPort(properties.port())
+				.automaticReconnectWithDefaultConfig()
+				.addConnectedListener(context -> subscribe())
+				.buildAsync();
+	}
+
+	@PostConstruct
+	void connect() {
+		LOG.info("A ligar ao broker de telemetria {}:{}", properties.host(), properties.port());
+		client.connect().exceptionally(error -> {
+			LOG.warn("Broker de telemetria indisponível ({}); a tentar de novo", error.getMessage());
+			return null;
+		});
+	}
+
+	@PreDestroy
+	void disconnect() {
+		client.disconnect();
+	}
+
+	private void subscribe() {
+		client.subscribeWith()
+				.topicFilter(properties.topic())
+				.qos(MqttQos.AT_MOST_ONCE)
+				.callback(message -> onMessage(message.getPayloadAsBytes()))
+				.send()
+				.whenComplete((ack, error) -> {
+					if (error != null) {
+						LOG.error("Não foi possível subscrever {}: {}", properties.topic(), error.getMessage());
+					} else {
+						LOG.info("A receber telemetria de {}", properties.topic());
+					}
+				});
+	}
+
+	/** Nunca lança exceções: uma exceção na thread do cliente MQTT podia parar a subscrição. */
+	void onMessage(byte[] payload) {
+		try {
+			parser.parse(new String(payload, StandardCharsets.UTF_8)).ifPresentOrElse(
+					reading -> {
+						if (!telemetry.record(reading)) {
+							LOG.debug("Leitura de {} ignorada (bicicleta desconhecida ou leitura antiga)",
+									reading.fleetId());
+						}
+					},
+					() -> LOG.warn("Mensagem de telemetria inválida ignorada"));
+		} catch (RuntimeException e) {
+			LOG.error("Erro ao aplicar uma leitura de telemetria", e);
+		}
+	}
+}
