@@ -3,6 +3,8 @@ package pt.ua.tqs.mober.maintenance;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,8 +24,8 @@ import jakarta.validation.constraints.Size;
 import pt.ua.tqs.mober.OpenApiConfig;
 import pt.ua.tqs.mober.maintenance.TicketService.TicketView;
 
-/** Supervisão de tickets de manutenção (US-ADM-02). */
-@Tag(name = "Tickets", description = "Supervisão, criação manual e atribuição de tickets de manutenção (ADMIN)")
+/** Supervisão (US-ADM-02) e consulta/assunção de tickets de manutenção pelo operador (US-OP-01). */
+@Tag(name = "Tickets", description = "Supervisão e atribuição (ADMIN); consulta e assunção (OPERATOR)")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 @RestController
 @RequestMapping("/api/tickets")
@@ -59,5 +61,10 @@ class TicketController {
 	@PatchMapping("/{id}/assignee")
 	TicketView assign(@PathVariable Long id, @Valid @RequestBody Assignment request) {
 		return tickets.assign(id, request.operatorId());
+	}
+
+	@PatchMapping("/{id}/claim")
+	TicketView claim(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+		return tickets.claim(id, Long.valueOf(jwt.getSubject()));
 	}
 }

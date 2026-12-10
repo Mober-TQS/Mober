@@ -92,10 +92,23 @@ class TicketService {
 	/** Atribui ou reatribui um ticket por concluir a um operador ativo (BR-MAN-06). */
 	@Transactional
 	TicketView assign(Long ticketId, Long operatorId) {
+		return assignLocked(ticketId, operatorId, false);
+	}
+
+	/** O operador autenticado assume um ticket ainda aberto para a sua rota (BR-MAN-09, BR-MAN-10). */
+	@Transactional
+	TicketView claim(Long ticketId, Long operatorId) {
+		return assignLocked(ticketId, operatorId, true);
+	}
+
+	private TicketView assignLocked(Long ticketId, Long operatorId, boolean requireOpen) {
 		Ticket ticket = tickets.findByIdForUpdate(ticketId)
 				.orElseThrow(() -> new TicketException.NotFound("Ticket não encontrado"));
 		if (ticket.isClosed()) {
 			throw new TicketException.Conflict("O ticket já está concluído");
+		}
+		if (requireOpen && ticket.getStatus() != TicketStatus.ABERTO) {
+			throw new TicketException.Conflict("O ticket já foi assumido por outro operador");
 		}
 		User operator = users.findById(operatorId)
 				.orElseThrow(() -> new TicketException.NotFound("Operador não encontrado"));
