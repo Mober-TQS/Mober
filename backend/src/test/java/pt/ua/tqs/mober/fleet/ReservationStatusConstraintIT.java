@@ -1,0 +1,102 @@
+package pt.ua.tqs.mober.fleet;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import pt.ua.tqs.mober.TestDatabaseConfig;
+import pt.ua.tqs.mober.user.Role;
+import pt.ua.tqs.mober.user.User;
+import pt.ua.tqs.mober.user.UserRepository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Uma base de dados criada antes da SCRUM-117 tem de passar a aceitar reservas LEVANTADA (BR-EST08-02). */
+@SpringBootTest
+@Import(TestDatabaseConfig.class)
+class ReservationStatusConstraintIT {
+
+	@Autowired
+	ReservationStatusConstraint constraint;
+
+	@Autowired
+	JdbcTemplate jdbc;
+
+	@Autowired
+	ReservationRepository reservations;
+
+	@Autowired
+	BicycleRepository bicycles;
+
+	@Autowired
+	HubRepository hubs;
+
+	@Autowired
+	UserRepository users;
+
+	private Long reservationId;
+
+	@BeforeEach
+	void createAReservation() {
+		clean();
+		User courier = users.save(new User("Estafeta", "constraint@example.org", "hash", Role.COURIER));
+		Hub hub = hubs.save(new Hub("hub-constraint", "Restrição", new BigDecimal("40.6"), new BigDecimal("-8.6"), 2));
+		Bicycle bicycle = bicycles.save(new Bicycle("bike-constraint", hub));
+		reservationId = reservations.save(new Reservation(courier, bicycle, Instant.now())).getId();
+	}
+
+	@AfterEach
+	void clean() {
+		reservations.deleteAll();
+		bicycles.deleteAll();
+		hubs.deleteAll();
+		users.deleteAll();
+	}
+
+	@Test
+	void anOldDatabaseStartsAcceptingPickedUpReservations() {
+		restoreTheConstraintFromBeforePickups();
+		assertThatThrownBy(() -> setStatus("LEVANTADA")).isInstanceOf(DataIntegrityViolationException.class);
+
+		constraint.update();
+
+		setStatus("LEVANTADA");
+		assertThat(reservations.findById(reservationId).orElseThrow().getStatus())
+				.isEqualTo(Reservation.Status.LEVANTADA);
+	}
+
+	@Test
+	void anUnknownStatusIsStillRejected() {
+		constraint.update();
+
+		assertThatThrownBy(() -> setStatus("PERDIDA")).isInstanceOf(DataIntegrityViolationException.class);
+	}
+
+	@Test
+	void itCanRunOnEveryStart() {
+		constraint.update();
+		constraint.update();
+
+		setStatus("EXPIRADA");
+		assertThat(reservations.findById(reservationId).orElseThrow().getStatus())
+				.isEqualTo(Reservation.Status.EXPIRADA);
+	}
+
+	private void restoreTheConstraintFromBeforePickups() {
+		jdbc.execute("alter table reservation drop constraint if exists reservation_status_check, "
+				+ "add constraint reservation_status_check check (status in ('ATIVA', 'EXPIRADA'))");
+	}
+
+	private void setStatus(String status) {
+		jdbc.update("update reservation set status = ? where id = ?", status, reservationId);
+	}
+}

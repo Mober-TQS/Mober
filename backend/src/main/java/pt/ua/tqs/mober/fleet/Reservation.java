@@ -9,7 +9,7 @@ import pt.ua.tqs.mober.user.User;
 @Entity
 @Table(name = "reservation")
 class Reservation {
-    enum Status { ATIVA, EXPIRADA }
+    enum Status { ATIVA, LEVANTADA, EXPIRADA }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
