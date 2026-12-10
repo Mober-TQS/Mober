@@ -41,7 +41,7 @@ public class BikeAvailabilitySteps {
 	private List<Map<String, Object>> results;
 	private Map<String, Object> selectedHub;
 
-	@Before("@REQ_SCRUM-37")
+	@Before("@REQ_SCRUM-37 or @REQ_SCRUM-116")
 	public void clearFleet() {
 		bikes.deleteAll();
 		hubs.deleteAll();
@@ -55,6 +55,11 @@ public class BikeAvailabilitySteps {
 	@Dado("que existe um posto ativo chamado {string}")
 	public void activeHub(String name) {
 		activeHub = hubs.save(AvailabilityFixtures.hub(name, BigDecimal.ZERO, BigDecimal.ZERO, 20, true));
+	}
+
+	@Dado("que existe um posto ativo chamado {string} com capacidade para {int} bicicletas")
+	public void activeHubWithCapacity(String name, int capacity) {
+		activeHub = hubs.save(AvailabilityFixtures.hub(name, BigDecimal.ZERO, BigDecimal.ZERO, capacity, true));
 	}
 
 	@Dado("que o posto {string} tem uma bicicleta disponível sem impedimento e com bateria de {int}%")
@@ -114,6 +119,11 @@ public class BikeAvailabilitySteps {
 	public void count(int expected) {
 		assertThat(selectedHub.get("availableCount")).isEqualTo(expected);
 		assertThat((List<?>) selectedHub.get("bikes")).hasSize(expected);
+	}
+
+	@Então("o posto apresenta {int} vaga(s) para devolução")
+	public void freeSlots(int expected) {
+		assertThat(((Number) selectedHub.get("freeSlots")).longValue()).isEqualTo(expected);
 	}
 
 	@Então("o posto {string} não aparece na consulta")
