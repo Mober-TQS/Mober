@@ -170,6 +170,8 @@ Observação de uma bicicleta num instante: bateria, posição ou hub e estado d
 
 ## 8. Reporte de Avaria
 
+> **Implementação atual (SCRUM-117):** a viagem termina no momento do reporte (não fica aberta até à recolha), não há a janela de 30 minutos para troca nem classificação entre avaria e acidente, e os dados do reporte ficam no próprio ticket. Ver [scrum-117.md](../../scrum-117.md).
+
 Comunicação de um problema sobre uma bicicleta, com tipo obrigatório, instante, descrição obrigatória e imagem opcional. O estafeta escolhe `AVARIA` (por exemplo, travão deixa de funcionar) ou `ACIDENTE` (por exemplo, queda).
 
 - O estafeta reporta apenas a bicicleta do seu período de uso aberto. O operador pode criar um ticket de manutenção diretamente para um problema identificado na frota, sem criar um reporte. Cada reporte refere-se a uma bicicleta e ao utilizador que o submeteu.

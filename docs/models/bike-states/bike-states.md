@@ -34,6 +34,8 @@ Após um reporte, a bicicleta passa primeiro por `SUSPEITA_AVARIA`. A passagem d
 
 ## Regras que não são estados
 
+> **Implementação atual (SCRUM-117):** a viagem termina logo no reporte; a bicicleta fica em `SUSPEITA_AVARIA` sem viagem aberta até o operador a recolher. Ver [scrum-117.md](../../scrum-117.md).
+
 - **Elegibilidade:** uma bicicleta só pode ser atribuída se estiver `DISPONIVEL`, num hub ativo, sem impedimento por avaria e com bateria conhecida igual ou superior ao mínimo configurado. `DISPONIVEL` com bateria baixa não implica elegibilidade; não existe estado `A_CARREGAR` no MVP.
 - **Bloqueio temporário:** o estado do bloqueio físico é distinto. Um pedido confirmado de bloqueio numa paragem mantém a bicicleta em `EM_USO` e não termina a utilização.
 - **Reporte de avaria ou acidente:** o estafeta classifica o reporte como `AVARIA` ou `ACIDENTE`; em ambos os casos é criado um ticket do tipo correspondente e são impedidas novas atribuições. Durante o uso, o estafeta para de utilizar a bicicleta e não a leva ao hub; o operador/técnico confirma a recolha e a transição para `MANUTENCAO`. Até então, fica em `SUSPEITA_AVARIA`, com o período de uso ainda aberto.

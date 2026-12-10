@@ -30,7 +30,7 @@
    No dashboard, o Carlos vê um alerta de que o *Hub Praça dos Restaurantes* tem poucas bicicletas com carga >= 60% e que outro hub residencial periférico está quase a 100% da capacidade. Antes do pico de almoço dos estafetas, passa pelo hub periférico, carrega bicicletas na carrinha, coloca-as no hub dos restaurantes com baterias carregadas e atualiza a movimentação no sistema.
 
 3. **Intervenção nos Hubs e Reparação de Bicicletas (14:00):**
-   O Carlos segue a sua rota pelos 5 tickets que assumiu. Ao chegar ao hub onde o estafeta André deixou a bicicleta com falha nos travões (em estado `Maintenance`), afina e substitui os calços de travão (ou faz a reparação na oficina da Mober).
+   O Carlos segue a sua rota pelos 5 tickets que assumiu. Ao chegar ao local onde o estafeta André parou a bicicleta com falha nos travões (em estado `SUSPEITA_AVARIA`), confirma a avaria, passa-a a `Maintenance`, afina e substitui os calços de travão (ou faz a reparação na oficina da Mober).
 
 4. **Fecho do Ticket e Reativação da Bicicleta (16:15):**
    Concluída a reparação e testada a segurança da bicicleta, o Carlos abre o ticket no seu dashboard, regista as notas da reparação e **fecha o ticket** dentro do prazo de SLA (24 a 48 horas). O sistema passa automaticamente a bicicleta do estado `Maintenance` para **`Available`**, ficando imediatamente visível para os estafetas.
