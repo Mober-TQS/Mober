@@ -15,6 +15,7 @@ import io.cucumber.java.en.When;
 import pt.ua.tqs.mober.fleet.BicycleRepository;
 import pt.ua.tqs.mober.maintenance.Ticket;
 import pt.ua.tqs.mober.maintenance.TicketRepository;
+import pt.ua.tqs.mober.maintenance.TicketStatus;
 import pt.ua.tqs.mober.maintenance.TicketTestData;
 import pt.ua.tqs.mober.user.UserRepository;
 
@@ -91,6 +92,42 @@ public class TicketSteps {
 	@When("o administrador lista os tickets com o SLA {string}")
 	public void adminListsBySla(String sla) throws Exception {
 		send(UserSteps.ADMIN_EMAIL, get("/api/tickets?sla=" + sla));
+	}
+
+	@Given("que existe um ticket {string} aberto para a bicicleta {string}")
+	public void openTicketExists(String type, String fleetId) throws Exception {
+		createTicket(UserSteps.ADMIN_EMAIL, type, fleetId);
+		assertThat(context.lastStatus()).isEqualTo(201);
+	}
+
+	@When("o utilizador {string} consulta os tickets com o estado {string}")
+	public void userListsByStatus(String email, String status) throws Exception {
+		send(email, get("/api/tickets?status=" + status));
+	}
+
+	@When("o utilizador {string} assume esse ticket")
+	public void userClaimsLatestTicket(String email) throws Exception {
+		Ticket ticket = tickets.findAllWithDetails().get(0);
+		send(email, patch("/api/tickets/" + ticket.getId() + "/claim"));
+	}
+
+	@When("o utilizador {string} assume o ticket {long}")
+	public void userClaimsTicketById(String email, long id) throws Exception {
+		send(email, patch("/api/tickets/" + id + "/claim"));
+	}
+
+	@Then("a lista de tickets tem {int} ticket para a bicicleta {string}")
+	public void listHasTicketForBike(int count, String fleetId) {
+		List<String> fleetIds = context.read("$[*].fleetId");
+		assertThat(fleetIds).hasSize(count).contains(fleetId);
+	}
+
+	@Then("o ticket está {string} atribuído a {string}")
+	public void ticketInDatabaseIsAssignedTo(String status, String email) {
+		Ticket persisted = tickets.findAllWithDetails().get(0);
+		assertThat(persisted.getStatus()).isEqualTo(TicketStatus.valueOf(status));
+		assertThat(persisted.getAssignee().getId())
+				.isEqualTo(users.findByEmail(email).orElseThrow().getId());
 	}
 
 	@Then("o ticket está {string} com o SLA {string} e sem responsável")
