@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,12 +14,15 @@ import org.springframework.transaction.annotation.Transactional;
 import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.BicycleMaintenance;
 import pt.ua.tqs.mober.fleet.BicycleStatus;
+import pt.ua.tqs.mober.fleet.FleetException;
 import pt.ua.tqs.mober.fleet.Hub;
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 
-/** Supervisão de tickets pelo administrador (US-ADM-02): consulta, criação manual e atribuição. */
+/**
+ * Supervisão de tickets pelo administrador (US-ADM-02), assunção (US-OP-01) e fecho (US-OP-02) pelo operador.
+ */
 @Service
 class TicketService {
 
@@ -34,8 +39,11 @@ class TicketService {
 	record TicketView(Long id, String fleetId, BicycleStatus bicycleStatus, String hubName, TicketType type,
 			TicketStatus status, TicketOrigin origin, String description, Instant createdAt, Instant dueAt,
 			Instant closedAt, SlaState sla, Assignee assignee, Reporter reporter, BigDecimal latitude,
-			BigDecimal longitude) {
+			BigDecimal longitude, String resolutionNotes) {
 	}
+
+	/** Tipos de ticket que impedem a bicicleta enquanto estão por concluir (BR-MAN-04, BR-MAN-15). */
+	private static final Set<TicketType> BLOCKING_TYPES = EnumSet.of(TicketType.AVARIA, TicketType.ACIDENTE);
 
 	/** Os tickets por concluir aparecem primeiro, do prazo mais próximo para o mais distante. */
 	private static final Comparator<Ticket> MOST_PRESSING_FIRST = Comparator.comparing(Ticket::isClosed)
@@ -127,6 +135,53 @@ class TicketService {
 		return view(ticket, clock.instant());
 	}
 
+	/**
+	 * O operador responsável regista a reparação e fecha o ticket (BR-MAN-12, BR-MAN-13). Sem outra avaria por
+	 * resolver, a bicicleta volta ao serviço (BR-MAN-14 a BR-MAN-16). Bloqueia a bicicleta, depois o ticket e, se for
+	 * preciso, o hub (BR-MAN-17); se alguma regra falhar, nada muda.
+	 */
+	@Transactional
+	TicketView close(Long ticketId, Long operatorId, String notes, String hubIdentifier) {
+		String fleetId = tickets.findBicycleFleetId(ticketId)
+				.orElseThrow(() -> new TicketException.NotFound("Ticket não encontrado"));
+		Bicycle bicycle = bicycles.lock(fleetId).orElseThrow();
+		Ticket ticket = tickets.findByIdForUpdate(ticketId).orElseThrow();
+		if (ticket.getStatus() == TicketStatus.ABERTO) {
+			throw new TicketException.Conflict("O ticket ainda não foi assumido");
+		}
+		if (ticket.isClosed()) {
+			throw new TicketException.Conflict("O ticket já está concluído");
+		}
+		if (!ticket.getAssignee().getId().equals(operatorId)) {
+			throw new TicketException.Conflict("Só o operador responsável pode fechar o ticket");
+		}
+		User operator = users.findById(operatorId)
+				.orElseThrow(() -> new TicketException.NotFound("Operador não encontrado"));
+		if (operator.isSuspended()) {
+			throw new TicketException.Conflict("Só operadores com a conta ativa fecham tickets");
+		}
+		Instant now = clock.instant();
+		ticket.resolve(notes.strip(), now);
+		if (!tickets.existsByBicycleAndIdNotAndTypeInAndStatusNot(bicycle, ticketId, BLOCKING_TYPES,
+				TicketStatus.CONCLUIDO)) {
+			try {
+				bicycles.returnToService(bicycle, hubIdentifier);
+			} catch (FleetException e) {
+				throw translate(e);
+			}
+		}
+		return view(ticket, now);
+	}
+
+	/** Um erro da frota (hub inexistente, inativo ou cheio) com o mesmo significado nas respostas dos tickets. */
+	private static TicketException translate(FleetException exception) {
+		return switch (exception) {
+			case FleetException.NotFound e -> new TicketException.NotFound(e.getMessage());
+			case FleetException.InvalidRequest e -> new TicketException.InvalidRequest(e.getMessage());
+			default -> new TicketException.Conflict(exception.getMessage());
+		};
+	}
+
 	private TicketView view(Ticket ticket, Instant now) {
 		Bicycle bicycle = ticket.getBicycle();
 		Hub hub = bicycle.getCurrentHub();
@@ -139,6 +194,7 @@ class TicketService {
 				ticket.slaState(now, properties.riskWindow()),
 				assignee == null ? null : new Assignee(assignee.getId(), assignee.getName()),
 				reporter == null ? null : new Reporter(reporter.getId(), reporter.getName()),
-				report == null ? null : report.getLatitude(), report == null ? null : report.getLongitude());
+				report == null ? null : report.getLatitude(), report == null ? null : report.getLongitude(),
+				ticket.getResolutionNotes());
 	}
 }
