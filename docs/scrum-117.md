@@ -51,7 +51,7 @@ A localização vem hoje do telemóvel do estafeta. Quando o backend receber a t
 
 ## Cenários de aceitação
 
-Passam para `backend/src/test/resources/features/` na fase em que a funcionalidade é implementada.
+Estão em `backend/src/test/resources/features/`, etiquetados com `@REQ_SCRUM-117` e com a regra que verificam.
 
 ### Levantamento
 
@@ -68,3 +68,17 @@ Passam para `backend/src/test/resources/features/` na fase em que a funcionalida
 4. Sem viagem aberta não se reporta.
 5. Um segundo reporte da mesma viagem é recusado e só existe um ticket.
 6. Depois de reportar, o estafeta reserva e levanta outra bicicleta.
+7. A bicicleta reportada não pode ser reservada.
+
+## Testes
+
+| Tipo | Ficheiros |
+| :--- | :--- |
+| Unitários | `RideServiceTest`, `BicycleMaintenanceTest`, `FaultReportServiceTest` |
+| Persistência (H2) | `RideRepositoryTest` |
+| Camada web | `RideControllerTest`, `FaultReportControllerTest` |
+| Concorrência (PostgreSQL) | `RideConcurrencyIT`, `FaultReportConcurrencyIT` |
+| Atualização de uma base existente (PostgreSQL) | `ReservationStatusConstraintIT` |
+| Aceitação (Cucumber) | `levantamento_de_bicicleta.feature`, `RideSteps`, `reporte_de_avaria.feature`, `FaultReportSteps` |
+
+Sem testes de browser: a interface desta história ainda não existe.
