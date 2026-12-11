@@ -124,6 +124,9 @@ jobs:
       IMAGE_TAG: ${{ github.sha }}
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       MOBER_JWT_SECRET: ${{ secrets.MOBER_JWT_SECRET }}
+      # Criam o primeiro administrador no arranque, se o email ainda não existir
+      MOBER_ADMIN_EMAIL: ${{ secrets.MOBER_ADMIN_EMAIL }}
+      MOBER_ADMIN_PASSWORD: ${{ secrets.MOBER_ADMIN_PASSWORD }}
 
     steps:
       - uses: actions/checkout@v7

@@ -103,7 +103,7 @@ A pasta `/home/gha` só pode ser aberta pelo `gha`. Para correr algo lá dentro,
 | :--- | :--- |
 | Settings → Actions → Runners | Runner `deti-tqs-16`, deve aparecer **Idle** (livre) ou **Active** (a correr um job). |
 | Settings → Actions → General → Fork pull request workflows | **Require approval for all external contributors**: quem não é da organização Mober-TQS precisa de aprovação para correr workflows. Protege a VM de código vindo de forks. |
-| Settings → Secrets and variables → Actions | `DB_PASSWORD` (password do Postgres de produção) e `MOBER_JWT_SECRET` (chave que assina os JWT; mínimo 32 bytes). Nunca os coloques no código nem em mensagens. |
+| Settings → Secrets and variables → Actions | `DB_PASSWORD` (password do Postgres de produção) e `MOBER_JWT_SECRET` (chave que assina os JWT; mínimo 32 bytes). `MOBER_ADMIN_EMAIL` e `MOBER_ADMIN_PASSWORD` (8 a 72 caracteres) criam o primeiro administrador no arranque, se o email ainda não existir; mudar a password depois não altera a conta. Nunca os coloques no código nem em mensagens. |
 | Packages (organização) | Imagem `ghcr.io/mober-tqs/mober-backend`, com uma tag por commit (SHA) e `latest`. |
 | Environments | `production`: o GitHub mostra aqui o histórico de deploys e o URL da aplicação. |
 
