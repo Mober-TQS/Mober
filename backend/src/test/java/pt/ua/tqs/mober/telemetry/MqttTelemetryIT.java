@@ -84,13 +84,14 @@ class MqttTelemetryIT {
 
 		Mqtt5BlockingClient simulator = connect(UUID.randomUUID().toString());
 		try {
-			publish(simulator, "não é telemetria");
 			// Repete a leitura até o backend a aplicar: a subscrição é feita em segundo plano, depois do arranque
 			await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(500)).untilAsserted(() -> {
 				publish(simulator, "95", Instant.now());
 				assertThat(eligible()).isTrue();
 			});
 
+			// Enviada já com a subscrição ativa: a leitura seguinte prova que a mensagem má não a interrompeu
+			publish(simulator, "não é telemetria");
 			publish(simulator, "40", Instant.now().plusSeconds(10));
 			await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
 				assertThat(bicycles.findByFleetId(BIKE).orElseThrow().getBatteryPercent()).isEqualByComparingTo("40");

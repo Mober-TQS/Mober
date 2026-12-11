@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -18,6 +19,8 @@ import pt.ua.tqs.mober.fleet.TelemetryReading;
 class TelemetryMessageParser {
 
 	private static final BigDecimal MAX_BATTERY = BigDecimal.valueOf(100);
+	/** Versão semântica com o número principal 1, como o contrato a escreve (por exemplo {@code 1.0.0}). */
+	private static final Pattern SUPPORTED_VERSION = Pattern.compile("1\\.\\d+\\.\\d+");
 
 	private final JsonMapper json;
 
@@ -29,7 +32,7 @@ class TelemetryMessageParser {
 	Optional<TelemetryReading> parse(String payload) {
 		try {
 			JsonNode message = json.readTree(payload);
-			if (!message.path("schemaVersion").asString("").startsWith("1.")
+			if (!SUPPORTED_VERSION.matcher(message.path("schemaVersion").asString("")).matches()
 					|| !"telemetry".equals(message.path("type").asString(""))) {
 				return Optional.empty();
 			}
