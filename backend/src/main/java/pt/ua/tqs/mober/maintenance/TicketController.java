@@ -24,8 +24,8 @@ import jakarta.validation.constraints.Size;
 import pt.ua.tqs.mober.OpenApiConfig;
 import pt.ua.tqs.mober.maintenance.TicketService.TicketView;
 
-/** Supervisão (US-ADM-02) e consulta/assunção de tickets de manutenção pelo operador (US-OP-01). */
-@Tag(name = "Tickets", description = "Supervisão e atribuição (ADMIN); consulta e assunção (OPERATOR)")
+/** Supervisão (US-ADM-02), consulta e assunção (US-OP-01) e fecho (US-OP-02) de tickets de manutenção. */
+@Tag(name = "Tickets", description = "Supervisão e atribuição (ADMIN); consulta, assunção e fecho (OPERATOR)")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 @RestController
 @RequestMapping("/api/tickets")
@@ -38,6 +38,12 @@ class TicketController {
 	}
 
 	record Assignment(@NotNull Long operatorId) {
+	}
+
+	/** O hub só é preciso quando a bicicleta está fora de um hub (BR-MAN-16). */
+	record Closure(
+			@NotBlank @Size(max = Ticket.MAX_RESOLUTION_NOTES) String notes,
+			@Size(max = 64) String hubIdentifier) {
 	}
 
 	private final TicketService tickets;
@@ -66,5 +72,11 @@ class TicketController {
 	@PatchMapping("/{id}/claim")
 	TicketView claim(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
 		return tickets.claim(id, Long.valueOf(jwt.getSubject()));
+	}
+
+	/** O operador é o da sessão: só o responsável fecha o ticket (BR-MAN-12). */
+	@PatchMapping("/{id}/close")
+	TicketView close(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Closure request) {
+		return tickets.close(id, Long.valueOf(jwt.getSubject()), request.notes(), request.hubIdentifier());
 	}
 }
