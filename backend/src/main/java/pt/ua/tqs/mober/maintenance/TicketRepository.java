@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.maintenance;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,4 +25,15 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 	Optional<Ticket> findByIdForUpdate(@Param("id") Long id);
 
 	boolean existsByBicycleAndTypeAndStatusNot(Bicycle bicycle, TicketType type, TicketStatus status);
+
+	/**
+	 * Só a bicicleta do ticket, sem o carregar: no fecho, a bicicleta é bloqueada antes do ticket, e um ticket lido
+	 * antes do bloqueio podia ficar desatualizado.
+	 */
+	@Query("select t.bicycle.fleetId from Ticket t where t.id = :id")
+	Optional<String> findBicycleFleetId(@Param("id") Long id);
+
+	/** Outro ticket por concluir que impede a bicicleta (BR-MAN-15). */
+	boolean existsByBicycleAndIdNotAndTypeInAndStatusNot(Bicycle bicycle, Long id, Collection<TicketType> types,
+			TicketStatus status);
 }

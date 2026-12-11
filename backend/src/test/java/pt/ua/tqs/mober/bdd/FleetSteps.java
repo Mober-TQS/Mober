@@ -87,6 +87,11 @@ public class FleetSteps {
 		}
 	}
 
+	@Given("que o hub {string} está inativo")
+	public void hubIsInactive(String identifier) {
+		FleetTestData.deactivateHub(hubs, identifier);
+	}
+
 	/** Estados que só os outros fluxos produzem (reserva, viagem, avaria), preparados através do repositório. */
 	@Given("que a bicicleta {string} está no estado {string}")
 	public void bicycleIsInStateOfAnotherFlow(String fleetId, String status) {
@@ -239,6 +244,18 @@ public class FleetSteps {
 		assertThat(context.<String>read("$.fleetId")).isEqualTo(fleetId);
 		assertThat(context.<String>read("$.status")).isEqualTo(status);
 		assertThat(context.<String>read("$.hubIdentifier")).isNull();
+	}
+
+	@Then("a bicicleta {string} é elegível para reserva")
+	public void bicycleIsEligible(String fleetId) {
+		assertThat(context.<String>read("$.fleetId")).isEqualTo(fleetId);
+		assertThat(context.<Boolean>read("$.eligibleForBooking")).isTrue();
+	}
+
+	@Then("a bicicleta {string} não é elegível para reserva")
+	public void bicycleIsNotEligible(String fleetId) {
+		assertThat(context.<String>read("$.fleetId")).isEqualTo(fleetId);
+		assertThat(context.<Boolean>read("$.eligibleForBooking")).isFalse();
 	}
 
 	@Then("a bicicleta {string} tem o estado {string}")
