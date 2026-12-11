@@ -141,6 +141,28 @@ class TicketControllerTest {
 	}
 
 	@Test
+	void theOperatorOfTheSessionClosesATicket() throws Exception {
+		when(service.close(1L, 5L, "Travões afinados", "hub-forum")).thenReturn(VIEW);
+
+		send(Role.OPERATOR, patch("/api/tickets/1/close"), closure("\"Travões afinados\"", "hub-forum"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(1));
+	}
+
+	static Stream<String> invalidClosures() {
+		return Stream.of(closure("\" \"", "hub-forum"), closure("null", "hub-forum"), "{\"hubIdentifier\":\"hub-forum\"}",
+				closure("\"" + "a".repeat(1001) + "\"", "hub-forum"), closure("\"Reparada\"", "h".repeat(65)));
+	}
+
+	@ParameterizedTest
+	@MethodSource("invalidClosures")
+	void anInvalidClosureIsAnswered400(String body) throws Exception {
+		send(Role.OPERATOR, patch("/api/tickets/1/close"), body).andExpect(status().isBadRequest());
+
+		verifyNoInteractions(service);
+	}
+
+	@Test
 	void unauthorizedRolesAreForbiddenPerEndpoint() throws Exception {
 		send(Role.COURIER, get("/api/tickets"), null).andExpect(status().isForbidden());
 		send(Role.COURIER, post("/api/tickets"), ticket("bike-1", "AVARIA", "Travões")).andExpect(status().isForbidden());
@@ -150,6 +172,10 @@ class TicketControllerTest {
 		send(Role.OPERATOR, post("/api/tickets"), ticket("bike-1", "AVARIA", "Travões")).andExpect(status().isForbidden());
 		send(Role.OPERATOR, patch("/api/tickets/1/assignee"), "{\"operatorId\":7}").andExpect(status().isForbidden());
 		send(Role.ADMIN, patch("/api/tickets/1/claim"), null).andExpect(status().isForbidden());
+		send(Role.ADMIN, patch("/api/tickets/1/close"), closure("\"Reparada\"", "hub-forum"))
+				.andExpect(status().isForbidden());
+		send(Role.COURIER, patch("/api/tickets/1/close"), closure("\"Reparada\"", "hub-forum"))
+				.andExpect(status().isForbidden());
 
 		verifyNoInteractions(service);
 	}
@@ -171,6 +197,11 @@ class TicketControllerTest {
 
 	private static String ticket(String fleetId, String type, String description) {
 		return "{\"fleetId\":\"%s\",\"type\":\"%s\",\"description\":\"%s\"}".formatted(fleetId, type, description);
+	}
+
+	/** As notas vão como JSON, para se poder enviar {@code null}. */
+	private static String closure(String jsonNotes, String hubIdentifier) {
+		return "{\"notes\":%s,\"hubIdentifier\":\"%s\"}".formatted(jsonNotes, hubIdentifier);
 	}
 
 	private ResultActions send(Role role, MockHttpServletRequestBuilder request, String body) throws Exception {
