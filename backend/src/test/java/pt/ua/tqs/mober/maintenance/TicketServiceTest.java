@@ -7,12 +7,15 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -20,6 +23,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.BicycleMaintenance;
 import pt.ua.tqs.mober.fleet.BicycleStatus;
+import pt.ua.tqs.mober.fleet.FleetException;
+import pt.ua.tqs.mober.fleet.FleetTestData;
 import pt.ua.tqs.mober.fleet.Hub;
 import pt.ua.tqs.mober.maintenance.TicketService.TicketView;
 import pt.ua.tqs.mober.user.Role;
@@ -28,7 +33,9 @@ import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -264,6 +271,69 @@ class TicketServiceTest {
 		TicketView closed = service.close(1L, 7L, "Travões afinados", null);
 
 		assertThat(closed.status()).isEqualTo(TicketStatus.CONCLUIDO);
+		verify(bicycles, never()).returnToService(any(), any());
+	}
+
+	@Test
+	void aTicketThatDoesNotExistCannotBeClosed() {
+		assertThatThrownBy(() -> service.close(99L, 7L, "Reparada", null))
+				.isInstanceOf(TicketException.NotFound.class);
+		verifyNoInteractions(bicycles);
+	}
+
+	@Test
+	void anUnclaimedTicketCannotBeClosed() {
+		Ticket ticket = existing(1, NOW);
+		when(tickets.findBicycleFleetId(1L)).thenReturn(Optional.of(BIKE));
+
+		assertCloseIsRefused(7L, "ainda não foi assumido");
+		assertThat(ticket.getStatus()).isEqualTo(TicketStatus.ABERTO);
+	}
+
+	@Test
+	void aClosedTicketCannotBeClosedAgain() {
+		inProgress(1).close(NOW);
+
+		assertCloseIsRefused(7L, "já está concluído");
+	}
+
+	@Test
+	void onlyTheAssigneeClosesTheTicket() {
+		Ticket ticket = inProgress(1);
+
+		assertCloseIsRefused(8L, "operador responsável");
+		assertThat(ticket.getStatus()).isEqualTo(TicketStatus.EM_CURSO);
+	}
+
+	@Test
+	void aSuspendedOperatorCannotCloseTheTicket() {
+		Ticket ticket = inProgress(1);
+		when(operator.isSuspended()).thenReturn(true);
+
+		assertCloseIsRefused(7L, "conta ativa");
+		assertThat(ticket.getStatus()).isEqualTo(TicketStatus.EM_CURSO);
+	}
+
+	static Stream<Arguments> fleetErrors() {
+		return Stream.of(arguments(FleetTestData.unknownHub(), TicketException.NotFound.class),
+				arguments(FleetTestData.missingHub(), TicketException.InvalidRequest.class),
+				arguments(FleetTestData.inactiveHub(), TicketException.Conflict.class),
+				arguments(FleetTestData.fullHub(), TicketException.Conflict.class));
+	}
+
+	@ParameterizedTest
+	@MethodSource("fleetErrors")
+	void aHubProblemKeepsItsMeaningInTheTicketError(FleetException fleetError, Class<? extends TicketException> expected) {
+		inProgress(1);
+		doThrow(fleetError).when(bicycles).returnToService(bicycle, "hub-forum");
+
+		assertThatThrownBy(() -> service.close(1L, 7L, "Reparada", "hub-forum"))
+				.isInstanceOf(expected).hasMessage(fleetError.getMessage());
+	}
+
+	private void assertCloseIsRefused(Long operatorId, String reason) {
+		assertThatThrownBy(() -> service.close(1L, operatorId, "Reparada", null))
+				.isInstanceOf(TicketException.Conflict.class).hasMessageContaining(reason);
 		verify(bicycles, never()).returnToService(any(), any());
 	}
 

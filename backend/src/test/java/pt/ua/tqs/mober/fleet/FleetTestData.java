@@ -36,6 +36,24 @@ public final class FleetTestData {
 		context.getBean(RideService.class).pickUp(courierId);
 	}
 
+	// Os erros que colocar uma bicicleta num hub pode dar; os construtores são privados ao pacote
+
+	public static FleetException unknownHub() {
+		return new FleetException.NotFound("Hub não encontrado");
+	}
+
+	public static FleetException missingHub() {
+		return new FleetException.InvalidRequest("É obrigatório indicar o hub onde a bicicleta fica");
+	}
+
+	public static FleetException inactiveHub() {
+		return new FleetException.HubInactive("O hub está inativo");
+	}
+
+	public static FleetException fullHub() {
+		return new FleetException.HubFull("O hub não tem vagas livres");
+	}
+
 	/** Desativa o hub: a API de administração ainda não o permite. */
 	public static void deactivateHub(HubRepository hubs, String identifier) {
 		Hub hub = hubs.findByIdentifier(identifier).orElseThrow();

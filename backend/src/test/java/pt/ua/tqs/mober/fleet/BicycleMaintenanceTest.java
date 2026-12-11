@@ -126,6 +126,19 @@ class BicycleMaintenanceTest {
 		verifyNoInteractions(fleet);
 	}
 
+	@ParameterizedTest
+	@EnumSource(names = { "RESERVADA", "EM_USO", "RETIRADA" })
+	void closingATicketDoesNotTouchABicycleInAnotherState(BicycleStatus status) {
+		Bicycle bicycle = blockedBicycle(status);
+
+		maintenance.returnToService(bicycle, "hub-forum");
+
+		assertThat(bicycle.getStatus()).isEqualTo(status);
+		assertThat(bicycle.isFaultBlocked()).isTrue();
+		assertThat(bicycle.getCurrentHub()).isNull();
+		verifyNoInteractions(fleet);
+	}
+
 	/** Uma bicicleta com impedimento por avaria; fora de um hub, a não ser que esteja DISPONIVEL. */
 	private static Bicycle blockedBicycle(BicycleStatus status) {
 		Bicycle bicycle = new Bicycle(BIKE, new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3));
