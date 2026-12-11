@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import com.hivemq.client.mqtt.datatypes.MqttQos;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
+import com.hivemq.client.mqtt.mqtt5.lifecycle.Mqtt5ClientDisconnectedContext;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -40,11 +41,15 @@ class MqttTelemetryAdapter {
 		this.parser = new TelemetryMessageParser(json);
 		this.telemetry = telemetry;
 		this.client = Mqtt5Client.builder()
-				.identifier("mober-backend-" + UUID.randomUUID())
+				.identifier(properties.clientId() != null ? properties.clientId() : "mober-backend-" + UUID.randomUUID())
 				.serverHost(properties.host())
 				.serverPort(properties.port())
 				.automaticReconnectWithDefaultConfig()
 				.addConnectedListener(context -> subscribe())
+				// Sem isto o cliente voltava também a subscrever sozinho e cada leitura chegava em duplicado
+				.addDisconnectedListener(context -> ((Mqtt5ClientDisconnectedContext) context)
+						.getReconnector()
+						.resubscribeIfSessionExpired(false))
 				.buildAsync();
 	}
 

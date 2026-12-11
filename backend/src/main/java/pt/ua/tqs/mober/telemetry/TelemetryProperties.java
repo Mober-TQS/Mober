@@ -10,8 +10,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param host  máquina do broker (no docker-compose, {@code broker})
  * @param port  porta do broker
  * @param topic filtro dos tópicos de telemetria do contrato do simulador
+ * @param clientId identificador do backend no broker; se faltar é gerado um aleatório
  */
 @ConfigurationProperties("mober.telemetry.mqtt")
 public record TelemetryProperties(String host, @DefaultValue("1883") int port,
-		@DefaultValue("fleet/+/vehicles/+/telemetry") String topic) {
+		@DefaultValue("fleet/+/vehicles/+/telemetry") String topic, String clientId) {
 }
