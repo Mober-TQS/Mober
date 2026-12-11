@@ -88,7 +88,7 @@ class MqttTelemetryAdapter {
 			parser.parse(new String(payload, StandardCharsets.UTF_8)).ifPresentOrElse(
 					reading -> {
 						if (!telemetry.record(reading)) {
-							LOG.debug("Leitura de {} ignorada (bicicleta desconhecida ou leitura antiga)",
+							LOG.debug("Leitura de {} ignorada (bicicleta desconhecida, leitura antiga ou com data no futuro)",
 									reading.fleetId());
 						}
 					},

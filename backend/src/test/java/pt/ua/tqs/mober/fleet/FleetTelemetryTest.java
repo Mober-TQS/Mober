@@ -1,14 +1,16 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -23,11 +25,18 @@ class FleetTelemetryTest {
 	private static final BigDecimal MIN_BATTERY = BigDecimal.valueOf(75);
 	private static final Instant LAST = Instant.parse("2026-12-10T10:00:00Z");
 
+	/** Relógio fixo do backend, um minuto depois da última leitura registada. */
+	private static final Instant NOW = LAST.plusSeconds(60);
+
 	@Mock
 	BicycleRepository bicycles;
 
-	@InjectMocks
-	FleetTelemetry telemetry;
+	private FleetTelemetry telemetry;
+
+	@BeforeEach
+	void setUp() {
+		telemetry = new FleetTelemetry(bicycles, Clock.fixed(NOW, ZoneOffset.UTC));
+	}
 
 	private final Bicycle bicycle = new Bicycle(BIKE, new Hub("hub-forum", "Forum Aveiro", BigDecimal.ONE,
 			BigDecimal.ONE, 8));
@@ -67,6 +76,39 @@ class FleetTelemetryTest {
 
 		assertThat(applied).isFalse();
 		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("90");
+	}
+
+	@Test
+	void aReadingUpToOneMinuteAheadOfTheBackendClockIsAccepted() {
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+
+		boolean applied = telemetry.record(new TelemetryReading(BIKE, BigDecimal.TEN, NOW.plusSeconds(60)));
+
+		assertThat(applied).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "2026-12-10T10:02:01Z", "2100-01-01T00:00:00Z" })
+	void aReadingMoreThanOneMinuteInTheFutureIsIgnored(Instant future) {
+		bicycle.setBatteryPercent(BigDecimal.valueOf(90));
+		bicycle.setBatteryUpdatedAt(LAST);
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+
+		boolean applied = telemetry.record(new TelemetryReading(BIKE, BigDecimal.TEN, future));
+
+		assertThat(applied).isFalse();
+		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("90");
+		assertThat(bicycle.getBatteryUpdatedAt()).isEqualTo(LAST);
+	}
+
+	@Test
+	void aBatteryJustBelowTheMinimumIsNotRoundedUpToEligible() {
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+
+		telemetry.record(new TelemetryReading(BIKE, new BigDecimal("74.999"), NOW));
+
+		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("74.99");
+		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isFalse();
 	}
 
 	@Test
