@@ -1,0 +1,76 @@
+package pt.ua.tqs.mober.telemetry;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import pt.ua.tqs.mober.fleet.TelemetryReading;
+
+/**
+ * Lê uma mensagem de telemetria do contrato do simulador ({@code simulator/contract/schemas/telemetry.schema.json},
+ * versão 1.x). Só tira o que a frota usa; campos novos de versões menores seguintes são ignorados.
+ */
+class TelemetryMessageParser {
+
+	private static final BigDecimal MAX_BATTERY = BigDecimal.valueOf(100);
+	/** Versão semântica com o número principal 1, como o contrato a escreve (por exemplo {@code 1.0.0}). */
+	private static final Pattern SUPPORTED_VERSION = Pattern.compile("1\\.\\d+\\.\\d+");
+	/** Tópico MQTT esperado ({@code fleet/<fleetId>/vehicles/<vehicleId>/telemetry}) sem usar {@code $} para rejeitar {@code \n} final. */
+	private static final Pattern TOPIC_PATTERN = Pattern
+			.compile("fleet/([A-Za-z0-9_-]{1,64})/vehicles/([A-Za-z0-9_-]{1,64})/telemetry");
+
+	private final JsonMapper json;
+
+	TelemetryMessageParser(JsonMapper json) {
+		this.json = json;
+	}
+
+	/** Vazio se o tópico ou a mensagem não forem telemetria válida: uma mensagem má nunca deve parar a subscrição. */
+	Optional<TelemetryReading> parse(String topic, String payload) {
+		if (topic == null || payload == null) {
+			return Optional.empty();
+		}
+		Matcher topicMatcher = TOPIC_PATTERN.matcher(topic);
+		if (!topicMatcher.matches()) {
+			return Optional.empty();
+		}
+		String topicFleetId = topicMatcher.group(1);
+		String topicVehicleId = topicMatcher.group(2);
+		try {
+			JsonNode message = json.readTree(payload);
+			if (!SUPPORTED_VERSION.matcher(message.path("schemaVersion").asString("")).matches()
+					|| !"telemetry".equals(message.path("type").asString(""))) {
+				return Optional.empty();
+			}
+			JsonNode fleetIdNode = message.path("fleetId");
+			JsonNode vehicleIdNode = message.path("vehicleId");
+			if (!fleetIdNode.isString() || !vehicleIdNode.isString()) {
+				return Optional.empty();
+			}
+			String fleetId = fleetIdNode.asString("");
+			String vehicleId = vehicleIdNode.asString("");
+			if (!topicFleetId.equals(fleetId) || !topicVehicleId.equals(vehicleId)) {
+				return Optional.empty();
+			}
+			JsonNode battery = message.path("data").path("batteryPercent");
+			if (!battery.isNumber()) {
+				return Optional.empty();
+			}
+			BigDecimal percent = battery.decimalValue();
+			if (percent.signum() < 0 || percent.compareTo(MAX_BATTERY) > 0) {
+				return Optional.empty();
+			}
+			Instant timestamp = Instant.parse(message.path("timestamp").asString(""));
+			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp));
+		} catch (JacksonException | DateTimeParseException e) {
+			return Optional.empty();
+		}
+	}
+}
