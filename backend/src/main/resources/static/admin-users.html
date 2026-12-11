@@ -4,12 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Möber · Gestão de contas</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 
-<main>
+<main id="content">
   <h1>Gestão de contas</h1>
   <p class="muted">Vê, altera e cria contas da equipa.</p>
 
@@ -22,21 +23,24 @@
 
   <div class="card">
     <div class="toolbar">
-      <h2 style="margin:0">Contas</h2>
+      <h2>Contas</h2>
       <input id="filter" type="search" aria-label="Pesquisar contas por nome ou email" placeholder="Pesquisar por nome ou email">
-      <button class="ghost" id="reload-btn">Atualizar</button>
+      <button type="button" class="ghost" id="reload-btn">Atualizar</button>
     </div>
-    <table>
-      <thead>
-        <tr><th>Nome</th><th>Email</th><th>Role</th><th>Estado</th><th>Ações</th></tr>
-      </thead>
-      <tbody id="users-body"><tr><td colspan="5" class="muted">A carregar…</td></tr></tbody>
-    </table>
-    <div id="table-msg" class="msg"></div>
+    <div id="table-msg" class="msg" role="status" aria-live="polite"></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Nome</th><th>Email</th><th>Role</th><th>Estado</th><th>Ações</th></tr>
+        </thead>
+        <tbody id="users-body"><tr><td colspan="5" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
   </div>
 
   <div class="card">
     <h2>Criar conta</h2>
+    <div id="create-msg" class="msg" role="status" aria-live="polite"></div>
     <form id="create-form">
       <div class="form-row">
         <div><label for="new-name">Nome</label><input id="new-name" required maxlength="255"></div>
@@ -49,7 +53,6 @@
       </div>
       <div class="actions"><button type="submit" id="create-btn">Criar conta</button></div>
     </form>
-    <div id="create-msg" class="msg"></div>
   </div>
 </main>
 
@@ -87,6 +90,7 @@
 
     // Role: altera ao escolher outro valor
     const roleSelect = Mober.el("select", {
+      "aria-label": "Role de " + u.name,
       disabled: isSelf ? "" : null,
       title: isSelf ? "Não podes alterar a tua própria conta" : "",
       onchange: (event) => changeUser(u, { role: event.target.value }),
@@ -94,6 +98,7 @@
       Mober.el("option", { value, selected: value === u.role ? "selected" : null }, label)));
 
     const toggle = Mober.el("button", {
+      type: "button",
       class: u.suspended ? "ghost" : "danger",
       disabled: isSelf ? "" : null,
       onclick: () => changeUser(u, { suspended: !u.suspended }),

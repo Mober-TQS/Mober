@@ -4,26 +4,28 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Möber · A tua conta</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 
-<main>
+<main id="content">
   <h1>A tua conta</h1>
+  <p class="muted">Os teus dados e a sessão iniciada neste browser.</p>
 
   <div class="card">
+    <h2>Dados da conta</h2>
     <dl class="kv" id="profile"><dt>A carregar…</dt><dd></dd></dl>
   </div>
 
   <div class="card">
     <h2>Sessão iniciada</h2>
+    <div id="msg" class="msg" role="status" aria-live="polite"></div>
     <p class="muted" id="session-info"></p>
     <div class="actions">
-      <button id="refresh-btn">Manter sessão ativa</button>
-      <button class="ghost" id="logout-btn">Sair</button>
+      <button type="button" id="refresh-btn">Manter sessão ativa</button>
     </div>
-    <div id="msg" class="msg"></div>
   </div>
 </main>
 
@@ -75,8 +77,6 @@
       Mober.showMsg("msg", e.message);
     }
   });
-
-  document.getElementById("logout-btn").addEventListener("click", Mober.logout);
 
   if (session) {
     renderProfile(session.user);

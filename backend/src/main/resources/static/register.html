@@ -4,15 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Möber · Criar conta</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 
-<main>
+<main id="content">
   <div class="card center-card">
+    <img class="auth-logo" src="img/logo.png" alt="Möber" width="120" height="120">
     <h1>Junta-te à Möber</h1>
     <p class="muted">Cria a tua conta em menos de um minuto.</p>
+    <div id="msg" class="msg" role="status" aria-live="polite"></div>
     <form id="register-form">
       <label for="name">Nome</label>
       <input id="name" required maxlength="255" autocomplete="name">
@@ -24,7 +27,6 @@
         <button type="submit" id="submit-btn">Criar conta</button>
       </div>
     </form>
-    <div id="msg" class="msg"></div>
     <p class="muted">Já tens conta? <a href="index.html">Entrar</a></p>
   </div>
 </main>
