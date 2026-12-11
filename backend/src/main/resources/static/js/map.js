@@ -82,7 +82,7 @@ function render() {
 
   if (!visibleHubs.length) {
     $("stations").append(
-      make("p", "panel-copy", location && !showAll && loaded
+      make("p", "muted", location && !showAll && loaded
         ? `Não há postos${returnMode ? " com vagas" : ""} num raio de ${radiusKm} km. Podes ver todos os postos.`
         : returnMode && loaded ? "Não há postos com vagas para devolução." : "Não há postos para apresentar."),
     );
@@ -133,7 +133,7 @@ function render() {
         radius: 10,
         color: "#fff",
         weight: 3,
-        fillColor: (returnMode ? hub.freeSlots : hub.availableCount) ? "#326c38" : "#829381",
+        fillColor: (returnMode ? hub.freeSlots : hub.availableCount) ? "#047857" : "#8a96a3",
         fillOpacity: 1,
       }).addTo(map);
       marker.on("click", () => selectHub(hub.identifier));
@@ -164,7 +164,7 @@ function showDetails() {
   box.replaceChildren(make("h4", "", hub.name));
   if (returnMode) {
     box.append(make("p", "", `${hub.freeSlots} ${hub.freeSlots === 1 ? "vaga disponível" : "vagas disponíveis"}`));
-    box.append(make("p", "panel-copy", "A disponibilidade pode mudar. Atualiza antes de te deslocares."));
+    box.append(make("p", "muted", "A disponibilidade pode mudar. Atualiza antes de te deslocares."));
     return;
   }
   box.append(
@@ -176,7 +176,7 @@ function showDetails() {
   );
   if (!hub.bikes.length) {
     box.append(
-      make("p", "panel-copy", "Não há bicicletas elegíveis neste posto."),
+      make("p", "muted", "Não há bicicletas elegíveis neste posto."),
     );
     return;
   }
@@ -185,7 +185,7 @@ function showDetails() {
     const item = make("li", "bike-row");
     item.append(make("span", "", `Bicicleta ${bike.fleetId} · ${bike.battery}% de bateria`));
     if (courier) {
-      const button = make("button", "button dark", "Reservar");
+      const button = make("button", "", "Reservar");
       button.type = "button";
       button.setAttribute("aria-label", `Reservar bicicleta ${bike.fleetId}`);
       button.disabled = !reservationKnown || reservationPending || !!activeReservation;
@@ -208,7 +208,7 @@ function renderReservation() {
   } else if (!reservationMessage) {
     status.append(make("p", "", reservationKnown ? "Não tens uma reserva ativa." : "A consultar a tua reserva…"));
   }
-  if (reservationMessage) status.append(make("p", reservationError ? "error" : "", reservationMessage));
+  if (reservationMessage) status.append(make("p", reservationError ? "msg error" : "msg", reservationMessage));
   if (selectedId != null) showDetails();
 }
 

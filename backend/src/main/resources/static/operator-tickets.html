@@ -3,13 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Möber · Manutenção (Operador)</title>
+<title>Möber · Tickets e estado da frota</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 
-<main class="wide">
+<main id="content">
   <h1>Tickets e estado da frota</h1>
   <p class="muted">Consulta os tickets em aberto, assume os que vais resolver e acompanha os postos e bicicletas com problemas.</p>
 
@@ -22,7 +23,7 @@
 
   <div class="card">
     <div class="toolbar">
-      <h2 style="margin:0">Tickets de manutenção</h2>
+      <h2>Tickets de manutenção</h2>
       <label for="f-scope">Vista</label>
       <select id="f-scope">
         <option value="OPEN">Em aberto (para assumir)</option>
@@ -31,6 +32,7 @@
       </select>
       <button class="ghost" id="reload-btn" type="button">Atualizar</button>
     </div>
+    <div id="tickets-msg" class="msg" role="status" aria-live="polite"></div>
     <div class="table-scroll">
       <table>
         <thead>
@@ -39,7 +41,6 @@
         <tbody id="tickets-body"><tr><td colspan="7" class="muted">A carregar…</td></tr></tbody>
       </table>
     </div>
-    <div id="tickets-msg" class="msg" role="status"></div>
   </div>
 
   <div class="card">
