@@ -6,6 +6,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import com.hivemq.client.mqtt.datatypes.MqttQos;
@@ -13,7 +15,6 @@ import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
 import com.hivemq.client.mqtt.mqtt5.lifecycle.Mqtt5ClientDisconnectedContext;
 
-import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import tools.jackson.databind.json.JsonMapper;
 import pt.ua.tqs.mober.fleet.FleetTelemetry;
@@ -53,7 +54,7 @@ class MqttTelemetryAdapter {
 				.buildAsync();
 	}
 
-	@PostConstruct
+	@EventListener(ApplicationReadyEvent.class)
 	void connect() {
 		LOG.info("A ligar ao broker de telemetria {}:{}", properties.host(), properties.port());
 		client.connect().exceptionally(error -> {
