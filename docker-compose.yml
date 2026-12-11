@@ -49,8 +49,11 @@ services:
     image: eclipse-mosquitto:2.0.22
     container_name: mober-mqtt-broker
     command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    # Sem autenticação: só acessível na própria máquina. O backend e o simulador usam a rede interna do compose
     ports:
-      - "1883:1883"
+      - "127.0.0.1:1883:1883"
+    mem_limit: 64m
+    restart: unless-stopped
 
   simulator:
     build:
