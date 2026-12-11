@@ -224,9 +224,12 @@
   // ---------- Fechar ticket (US-OP-02) ----------
   let closing = null;
 
-  // Fora de um hub, o operador diz onde deixa a bicicleta (BR-MAN-16)
+  // Fora de um hub, o operador diz onde deixa a bicicleta (BR-MAN-16), a não ser que outra avaria ou acidente
+  // por concluir a mantenha impedida (BR-MAN-15)
   function needsHub(ticket) {
-    return ticket.bicycleStatus === "MANUTENCAO" || ticket.bicycleStatus === "SUSPEITA_AVARIA";
+    const outsideHub = ticket.bicycleStatus === "MANUTENCAO" || ticket.bicycleStatus === "SUSPEITA_AVARIA";
+    return outsideHub && !tickets.some(other => other.id !== ticket.id && other.fleetId === ticket.fleetId
+      && other.status !== "CONCLUIDO" && (other.type === "AVARIA" || other.type === "ACIDENTE"));
   }
 
   function openCloseForm(ticket) {
@@ -240,8 +243,9 @@
     $("close-hub").required = withHub;
     const options = hubs.filter(h => h.active && h.freeSlots > 0)
       .map(h => el("option", { value: h.identifier }, `${h.name} (${h.freeSlots} vagas livres)`));
-    $("close-hub").replaceChildren(...(options.length ? options
-      : [el("option", { value: "" }, "Nenhum hub ativo com vagas")]));
+    // A primeira opção não tem valor: com o campo obrigatório, o operador tem mesmo de escolher
+    const placeholder = el("option", { value: "" }, options.length ? "Escolher hub" : "Nenhum hub ativo com vagas");
+    $("close-hub").replaceChildren(placeholder, ...options);
 
     $("close-card").classList.remove("hidden");
     $("close-card").scrollIntoView({ behavior: "smooth" });
@@ -258,7 +262,7 @@
     const ticket = closing;
     $("close-submit").disabled = true;
     try {
-      const hub = needsHub(ticket) ? $("close-hub").value : null;
+      const hub = $("close-hub").required ? $("close-hub").value : null;
       await api.closeTicket(ticket.id, $("close-notes").value, hub);
       hideCloseForm();
       showMsg("tickets-msg", `Ticket #${ticket.id} fechado.`, true);
@@ -283,7 +287,7 @@
   }
 
   Mober.renderNav("operator-tickets.html");
-  const session = Mober.requireLogin("OPERATOR");
+  const session = Mober.requireRole("OPERATOR");
   if (session) {
     currentUserId = session.user.id;
     $("f-scope").addEventListener("change", renderTickets);

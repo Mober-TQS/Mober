@@ -1,12 +1,16 @@
 package pt.ua.tqs.mober.maintenance;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -22,6 +26,8 @@ import com.microsoft.playwright.options.AriaRole;
 import pt.ua.tqs.mober.TestDatabaseConfig;
 import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.BicycleRepository;
+import pt.ua.tqs.mober.fleet.BicycleStatus;
+import pt.ua.tqs.mober.fleet.FleetTestData;
 import pt.ua.tqs.mober.fleet.Hub;
 import pt.ua.tqs.mober.fleet.HubRepository;
 import pt.ua.tqs.mober.user.Role;
@@ -178,6 +184,78 @@ class TicketWebIT {
 		assertThat(row(id)).containsText("Travões afinados");
 	}
 
+	@ParameterizedTest
+	@EnumSource(names = { "MANUTENCAO", "SUSPEITA_AVARIA" })
+	void closingATicketOfABicycleOutsideAHubRequiresChoosingOne(BicycleStatus status) {
+		Ticket open = TicketTestData.dueIn(tickets, bicycles.save(new Bicycle("bike-fora-" + unique, hub)), 60);
+		FleetTestData.putInStateOfAnotherFlow(bicycles, "bike-fora-" + unique, status);
+		String id = open.getId().toString();
+		claimAndOpenCloseForm(id);
+		Locator hubChoice = page.getByLabel("Hub onde deixas a bicicleta");
+		page.getByLabel("Notas da reparação").fill("Pneu trocado");
+
+		assertThat(hubChoice).hasValue("");
+		page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Confirmar fecho")).click();
+		assertThat(page.locator("#close-hub:invalid")).hasCount(1);
+		assertThat(page.locator("#close-card")).isVisible();
+
+		hubChoice.selectOption(hub.getIdentifier());
+		page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Confirmar fecho")).click();
+
+		assertThat(page.locator("#tickets-msg")).containsText("fechado");
+		assertThat(page.locator("#bikes-body")).containsText("Sem bicicletas com problemas");
+	}
+
+	@Test
+	void withAnotherBlockingTicketTheFormDoesNotAskForAHub() {
+		Bicycle bike = bicycles.save(new Bicycle("bike-duas-" + unique, hub));
+		Ticket fault = TicketTestData.dueIn(tickets, bike, 60);
+		tickets.save(new Ticket(bike, TicketType.ACIDENTE, TicketOrigin.MANUAL, "Queda", Instant.now(),
+				Duration.ofHours(24)));
+		FleetTestData.putInStateOfAnotherFlow(bicycles, "bike-duas-" + unique, BicycleStatus.MANUTENCAO);
+		claimAndOpenCloseForm(fault.getId().toString());
+
+		assertThat(page.getByLabel("Notas da reparação")).isVisible();
+		assertThat(page.locator("#close-hub-field")).isHidden();
+		page.getByLabel("Notas da reparação").fill("Travões afinados");
+		page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Confirmar fecho")).click();
+
+		assertThat(page.locator("#tickets-msg")).containsText("fechado");
+	}
+
+	@ParameterizedTest
+	@EnumSource(names = { "COURIER", "ADMIN" })
+	void onlyAnOperatorCanOpenTheMaintenancePage(Role role) {
+		logIn(role);
+
+		page.navigate(url("operator-tickets.html"));
+
+		assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
+	}
+
+	@Test
+	void theAdministratorSeesTheRepairNotes() {
+		Ticket ticket = TicketTestData.dueIn(tickets, bicycles.save(new Bicycle("notas-" + unique, hub)), 60);
+		ticket.assignTo(account("Carlos " + unique, Role.OPERATOR));
+		ticket.resolve("Corrente substituída", Instant.now());
+		tickets.save(ticket);
+		logIn(Role.ADMIN);
+
+		page.navigate(url("admin-tickets.html"));
+
+		assertThat(row("notas-" + unique)).containsText("Reparação: Corrente substituída");
+	}
+
+	private void claimAndOpenCloseForm(String id) {
+		logIn(Role.OPERATOR);
+		page.navigate(url("operator-tickets.html"));
+		// com "#", para o número não coincidir com os dígitos de uma data ou do nome da bicicleta
+		row("#" + id).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Assumir ticket")).click();
+		assertThat(page.locator("#s-mine")).hasText("1");
+		page.getByLabel("Vista").selectOption("MINE");
+		row("#" + id).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Fechar ticket")).click();
+	}
+
 	private Locator row(String text) {
 		return page.locator("#tickets-body tr").filter(new Locator.FilterOptions().setHasText(text));
 	}
@@ -195,6 +273,6 @@ class TicketWebIT {
 		page.locator("#email").fill(account("Conta " + unique, role).getEmail());
 		page.locator("#password").fill(unique);
 		page.locator("#submit-btn").click();
-		page.waitForURL(Pattern.compile(".*/(admin-users|profile)\\.html"));
+		page.waitForURL(Pattern.compile(".*/(admin-users|profile|map)\\.html"));
 	}
 }

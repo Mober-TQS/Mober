@@ -34,7 +34,7 @@ Os tickets passam a mostrar as notas da reparação (`resolutionNotes`).
 
 ## Interface
 
-* `operator-tickets.html`: na vista "Os meus em curso", o botão **Fechar ticket** abre um formulário com as notas e, se a bicicleta estiver fora de um hub, a escolha do hub.
+* `operator-tickets.html`: na vista "Os meus em curso", o botão **Fechar ticket** abre um formulário com as notas e, se a bicicleta estiver fora de um hub e não tiver outra avaria ou acidente por concluir, a escolha do hub (sem nenhum pré-selecionado). A página é só para o `OPERATOR`; os outros perfis são redirecionados.
 * `admin-tickets.html`: mostra as notas da reparação dos tickets concluídos.
 
 ## Testes
