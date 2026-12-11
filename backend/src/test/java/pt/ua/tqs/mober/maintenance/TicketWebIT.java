@@ -275,6 +275,6 @@ class TicketWebIT {
 		page.locator("#email").fill(account("Conta " + unique, role).getEmail());
 		page.locator("#password").fill(unique);
 		page.locator("#submit-btn").click();
-		page.waitForURL(Pattern.compile(".*/(admin-users|operator-tickets)\\.html"));
+		page.waitForURL(Pattern.compile(".*/(admin-users|operator-tickets|map)\\.html"));
 	}
 }
