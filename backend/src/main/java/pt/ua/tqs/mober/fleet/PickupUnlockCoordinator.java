@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -40,10 +41,27 @@ class PickupUnlockCoordinator {
 
     @Transactional(propagation = Propagation.NEVER)
     PickupStages.Snapshot recover(UUID key, Long userId) {
+        return recover(key, userId, Instant.MIN);
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    PickupStages.Snapshot recover(UUID key, Long userId, Instant preparationCutoff) {
         PickupStages.Command command = stages.prepareAutomaticReconciliation(key, userId);
-        if (command == null) return resume(key, userId, stages.status(key, userId));
+        if (command == null) {
+            PickupStages.Snapshot snapshot = stages.status(key, userId);
+            if (snapshot.status() == PickupAttempt.Status.PREPARADA) {
+                compensation.releaseAbandonedPreparation(key, userId, preparationCutoff);
+                return stages.status(key, userId);
+            }
+            return resume(key, userId, snapshot);
+        }
         MqttUnlockAdapter.Result result = mqtt.unlock(command.vehicleId(), command.commandId(), command.expiresAt());
         return resume(key, userId, stages.recordResult(key, userId, command.commandId(), result));
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    void abortAbandonedPreparation(UUID key, Long userId) {
+        compensation.releaseAbandonedPreparation(key, userId, Instant.MAX);
     }
 
     private PickupStages.Snapshot resume(UUID key, Long userId, PickupStages.Snapshot snapshot) {

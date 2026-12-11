@@ -56,4 +56,32 @@ class PickupAttemptTest {
         assertThatThrownBy(attempt::refuseAfterCompensation).isInstanceOf(IllegalStateException.class);
         assertThat(attempt.getPendingBicycleId()).isEqualTo(2L);
     }
+
+    @Test
+    void expiresPreparationOnlyWhenPreparedAndClearsPendingResources() {
+        attempt.expirePreparation();
+        assertThat(attempt.getStatus()).isEqualTo(PickupAttempt.Status.RECUSADA);
+        assertThat(attempt.getPendingUserId()).isNull();
+        assertThat(attempt.getPendingBicycleId()).isNull();
+        assertThatThrownBy(attempt::expirePreparation).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void expirePreparationRejectsAuthorizedAttempt() {
+        attempt.depositAuthorized();
+        assertThatThrownBy(attempt::expirePreparation).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void recoveryDueForPreparedDependsOnPreparationCutoffAndDeferral() {
+        Instant createdAt = Instant.parse("2026-01-01T10:00:00Z");
+        Instant now = createdAt.plusSeconds(120);
+        assertThat(attempt.recoveryDue(now)).isFalse();
+        assertThat(attempt.recoveryDue(now, createdAt.minusSeconds(1))).isFalse();
+        assertThat(attempt.recoveryDue(now, createdAt)).isTrue();
+        assertThat(attempt.recoveryDue(now, createdAt.plusSeconds(1))).isTrue();
+        attempt.deferRecoveryUntil(now.plusSeconds(30));
+        assertThat(attempt.recoveryDue(now, createdAt)).isFalse();
+        assertThat(attempt.recoveryDue(now.plusSeconds(30), createdAt)).isTrue();
+    }
 }

@@ -24,10 +24,12 @@ interface PickupAttemptRepository extends JpaRepository<PickupAttempt, Long> {
                                   pt.ua.tqs.mober.fleet.PickupAttempt.Status.RECONCILIACAO_PENDENTE)
                     and p.commandLeaseUntil is not null and p.commandLeaseUntil <= :now)
                    or p.status in (pt.ua.tqs.mober.fleet.PickupAttempt.Status.DESBLOQUEIO_CONFIRMADO,
-                                   pt.ua.tqs.mober.fleet.PickupAttempt.Status.RECUSA_CONFIRMADA))
+                                   pt.ua.tqs.mober.fleet.PickupAttempt.Status.RECUSA_CONFIRMADA)
+                   or (p.status = pt.ua.tqs.mober.fleet.PickupAttempt.Status.PREPARADA
+                       and p.createdAt <= :preparationCutoff))
             order by p.createdAt, p.id
             """)
-    List<RecoveryCandidate> findRecoveryCandidates(Instant now, Pageable page);
+    List<RecoveryCandidate> findRecoveryCandidates(Instant now, Instant preparationCutoff, Pageable page);
 
     @Query("select p.user.id from PickupAttempt p where p.requestKey = :key")
     Optional<Long> findUserIdByKey(String key);

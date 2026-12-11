@@ -43,4 +43,38 @@ class PickupUnlockCoordinatorTest {
         assertThat(new PickupUnlockCoordinator(stages, mqtt, completion, compensation).start(key, 1L)).isEqualTo(pending);
         verifyNoInteractions(mqtt);
     }
+
+    @Test
+    void recoverReleasesAbandonedPreparationWhenStillPrepared() {
+        PickupStages stages = mock(PickupStages.class);
+        MqttUnlockAdapter mqtt = mock(MqttUnlockAdapter.class);
+        PickupCompletionService completion = mock(PickupCompletionService.class);
+        PickupCompensationService compensation = mock(PickupCompensationService.class);
+        UUID key = UUID.randomUUID();
+        Instant cutoff = Instant.parse("2026-01-01T00:00:00Z");
+        var prepared = new PickupStages.Snapshot(PickupAttempt.Status.PREPARADA, null);
+        var refused = new PickupStages.Snapshot(PickupAttempt.Status.RECUSADA, null);
+        when(stages.prepareAutomaticReconciliation(key, 1L)).thenReturn(null);
+        when(stages.status(key, 1L)).thenReturn(prepared, refused);
+
+        var result = new PickupUnlockCoordinator(stages, mqtt, completion, compensation).recover(key, 1L, cutoff);
+
+        assertThat(result).isEqualTo(refused);
+        verify(compensation).releaseAbandonedPreparation(key, 1L, cutoff);
+        verifyNoInteractions(mqtt, completion);
+    }
+
+    @Test
+    void abortAbandonedPreparationDelegatesWithMaxCutoff() {
+        PickupStages stages = mock(PickupStages.class);
+        MqttUnlockAdapter mqtt = mock(MqttUnlockAdapter.class);
+        PickupCompletionService completion = mock(PickupCompletionService.class);
+        PickupCompensationService compensation = mock(PickupCompensationService.class);
+        UUID key = UUID.randomUUID();
+
+        new PickupUnlockCoordinator(stages, mqtt, completion, compensation).abortAbandonedPreparation(key, 1L);
+
+        verify(compensation).releaseAbandonedPreparation(key, 1L, Instant.MAX);
+        verifyNoInteractions(stages, mqtt, completion);
+    }
 }

@@ -53,7 +53,16 @@ class PickupRequestService {
     ReservedResult startReserved(Long userId) {
         UUID requestId = UUID.randomUUID();
         Long reservationId = preparation.prepareReserved(requestId, userId);
-        return new ReservedResult(reservationId, view(requestId, coordinator.start(requestId, userId)));
+        try {
+            return new ReservedResult(reservationId, view(requestId, coordinator.start(requestId, userId)));
+        } catch (RuntimeException ex) {
+            try {
+                coordinator.abortAbandonedPreparation(requestId, userId);
+            } catch (RuntimeException cleanupEx) {
+                ex.addSuppressed(cleanupEx);
+            }
+            throw ex;
+        }
     }
 
     View status(UUID requestId, Long userId) {

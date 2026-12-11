@@ -104,9 +104,14 @@ class PickupStages {
 
     @Transactional
     boolean claimRecovery(UUID key, Long userId, Instant now, Duration delay) {
+        return claimRecovery(key, userId, now, delay, Instant.MIN);
+    }
+
+    @Transactional
+    boolean claimRecovery(UUID key, Long userId, Instant now, Duration delay, Instant preparationCutoff) {
         users.findByIdForUpdate(userId).orElseThrow(() -> new IllegalArgumentException("Utilizador inexistente."));
         PickupAttempt attempt = lockOwned(key, userId);
-        if (!attempt.recoveryDue(now)) return false;
+        if (!attempt.recoveryDue(now, preparationCutoff)) return false;
         attempt.deferRecoveryUntil(now.plus(delay));
         return true;
     }

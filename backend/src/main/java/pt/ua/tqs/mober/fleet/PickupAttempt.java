@@ -103,11 +103,19 @@ class PickupAttempt {
         clearPending();
     }
 
+    /** Liberta uma preparação abandonada antes de autorizar a caução. */
+    void expirePreparation() {
+        require(Status.PREPARADA);
+        status = Status.RECUSADA;
+        clearPending();
+    }
+
     private void clearPending() { pendingUserId = null; pendingBicycleId = null; }
     private void require(Status expected) {
         if (status != expected) throw new IllegalStateException("Transição de levantamento inválida.");
     }
     Status getStatus() { return status; }
+    Instant getCreatedAt() { return createdAt; }
     Long getPendingUserId() { return pendingUserId; }
     Long getPendingBicycleId() { return pendingBicycleId; }
     String getCommandId() { return commandId; }
@@ -133,8 +141,13 @@ class PickupAttempt {
     }
 
     boolean recoveryDue(Instant now) {
+        return recoveryDue(now, Instant.MIN);
+    }
+
+    boolean recoveryDue(Instant now, Instant preparationCutoff) {
         if (nextRecoveryAt != null && now.isBefore(nextRecoveryAt)) return false;
         return switch (status) {
+            case PREPARADA -> !createdAt.isAfter(preparationCutoff);
             case DESBLOQUEIO_PENDENTE, RECONCILIACAO_PENDENTE ->
                     commandLeaseUntil != null && !now.isBefore(commandLeaseUntil);
             case DESBLOQUEIO_CONFIRMADO, RECUSA_CONFIRMADA -> true;
