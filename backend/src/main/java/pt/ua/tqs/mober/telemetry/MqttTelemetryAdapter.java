@@ -72,7 +72,7 @@ class MqttTelemetryAdapter {
 		client.subscribeWith()
 				.topicFilter(properties.topic())
 				.qos(MqttQos.AT_MOST_ONCE)
-				.callback(message -> onMessage(message.getPayloadAsBytes()))
+				.callback(message -> onMessage(message.getTopic().toString(), message.getPayloadAsBytes()))
 				.send()
 				.whenComplete((ack, error) -> {
 					if (error != null) {
@@ -84,9 +84,13 @@ class MqttTelemetryAdapter {
 	}
 
 	/** Nunca lança exceções: uma exceção na thread do cliente MQTT podia parar a subscrição. */
-	void onMessage(byte[] payload) {
+	void onMessage(String topic, byte[] payload) {
+		if (topic == null || payload == null) {
+			LOG.warn("Mensagem de telemetria inválida ignorada");
+			return;
+		}
 		try {
-			parser.parse(new String(payload, StandardCharsets.UTF_8)).ifPresentOrElse(
+			parser.parse(topic, new String(payload, StandardCharsets.UTF_8)).ifPresentOrElse(
 					reading -> {
 						if (!telemetry.record(reading)) {
 							LOG.debug("Leitura de {} ignorada (bicicleta desconhecida, leitura antiga ou com data no futuro)",

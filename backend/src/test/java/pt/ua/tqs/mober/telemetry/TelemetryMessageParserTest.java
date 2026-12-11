@@ -6,8 +6,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -31,7 +33,9 @@ class TelemetryMessageParserTest {
 			"telemetry-hub-only-with-fault.json, scooter-0007, 12,   2026-11-10T10:12:00Z" })
 	void aValidContractExampleGivesTheBicycleBatteryAndTime(String file, String vehicleId, BigDecimal battery,
 			Instant timestamp) throws IOException {
-		TelemetryReading reading = parser.parse(Files.readString(EXAMPLES.resolve("valid").resolve(file))).orElseThrow();
+		String topic = "fleet/fleet-01/vehicles/" + vehicleId + "/telemetry";
+		TelemetryReading reading = parser.parse(topic, Files.readString(EXAMPLES.resolve("valid").resolve(file)))
+				.orElseThrow();
 
 		assertThat(reading.fleetId()).isEqualTo(vehicleId);
 		assertThat(reading.batteryPercent()).isEqualByComparingTo(battery);
@@ -44,9 +48,11 @@ class TelemetryMessageParserTest {
 			"telemetry-missing-schema-version.json",
 			"telemetry-wrong-envelope-type.json",
 			"telemetry-battery-negative.json",
-			"telemetry-battery-over-100.json" })
+			"telemetry-battery-over-100.json",
+			"telemetry-vehicle-id-with-slash.json" })
 	void anInvalidContractExampleIsIgnored(String file) throws IOException {
-		assertThat(parser.parse(Files.readString(EXAMPLES.resolve("invalid").resolve(file)))).isEmpty();
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				Files.readString(EXAMPLES.resolve("invalid").resolve(file)))).isEmpty();
 	}
 
 	@ParameterizedTest
@@ -54,7 +60,7 @@ class TelemetryMessageParserTest {
 	void theLimitsOfTheBatteryRangeAreAccepted(String battery) {
 		String message = message("1.0.0", "telemetry", "b", battery, "2026-11-10T10:00:00Z");
 
-		assertThat(parser.parse(message)).isPresent();
+		assertThat(parser.parse("fleet/mober-fleet-01/vehicles/b/telemetry", message)).isPresent();
 	}
 
 	@ParameterizedTest
@@ -68,7 +74,80 @@ class TelemetryMessageParserTest {
 			"{\"schemaVersion\": \"1.0.0\", \"type\": \"telemetry\", \"vehicleId\": \"b\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": -1}}",
 			"{\"schemaVersion\": \"1.0.0\", \"type\": \"telemetry\", \"vehicleId\": \"b\", \"timestamp\": \"ontem\", \"data\": {\"batteryPercent\": 50}}" })
 	void anInvalidMessageIsIgnored(String message) {
-		assertThat(parser.parse(message)).isEmpty();
+		assertThat(parser.parse("fleet/mober-fleet-01/vehicles/b/telemetry", message)).isEmpty();
+	}
+
+	@Test
+	void aMatchingTopicAndPayloadIsAccepted() {
+		String payload = message("fleet-01", "bike-0042");
+
+		TelemetryReading reading = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload).orElseThrow();
+
+		assertThat(reading.fleetId()).isEqualTo("bike-0042");
+		assertThat(reading.batteryPercent()).isEqualByComparingTo("78.5");
+		assertThat(reading.timestamp()).isEqualTo(Instant.parse("2026-11-10T10:00:00Z"));
+	}
+
+	@Test
+	void aMismatchedFleetIdBetweenTopicAndPayloadIsIgnored() {
+		String payload = message("fleet-01", "bike-0042");
+
+		assertThat(parser.parse("fleet/other-fleet/vehicles/bike-0042/telemetry", payload)).isEmpty();
+	}
+
+	@Test
+	void aMismatchedVehicleIdBetweenTopicAndPayloadIsIgnored() {
+		String payload = message("fleet-01", "bike-0042");
+
+		assertThat(parser.parse("fleet/fleet-01/vehicles/other-bike/telemetry", payload)).isEmpty();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{\"schemaVersion\": \"1.0.0\", \"type\": \"telemetry\", \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}",
+			"{\"schemaVersion\": \"1.0.0\", \"type\": \"telemetry\", \"fleetId\": \"   \", \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}",
+			"{\"schemaVersion\": \"1.0.0\", \"type\": \"telemetry\", \"fleetId\": 123, \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}" })
+	void aMessageWithMissingBlankOrNonTextFleetIdIsIgnored(String payload) {
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload)).isEmpty();
+	}
+
+	@ParameterizedTest
+	@NullSource
+	@ValueSource(strings = {
+			"fleet/fleet-01/vehicles/bike-0042/events",
+			"v2/fleet/fleet-01/vehicles/bike-0042/telemetry",
+			"fleet//vehicles/bike-0042/telemetry",
+			"fleet/fleet-01/vehicles/bike-0042/telemetry/extra",
+			"   " })
+	void anInvalidTopicStructureIsIgnored(String topic) {
+		assertThat(parser.parse(topic, message("fleet-01", "bike-0042"))).isEmpty();
+	}
+
+	@Test
+	void aTrailingNewlineInTopicIsIgnored() {
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry\n", message("fleet-01", "bike-0042")))
+				.isEmpty();
+	}
+
+	@Test
+	void aTrailingNewlineInJsonVehicleIdIsIgnored() {
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", message("fleet-01", "bike-0042\\n")))
+				.isEmpty();
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042\n/telemetry", message("fleet-01", "bike-0042\\n")))
+				.isEmpty();
+	}
+
+	@Test
+	void aNullPayloadIsIgnored() {
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", null)).isEmpty();
+	}
+
+	static String message(String fleetId, String vehicleId) {
+		return """
+				{"schemaVersion": "1.0.0", "messageId": "7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", "type": "telemetry",
+				 "timestamp": "2026-11-10T10:00:00Z", "fleetId": "%s", "vehicleId": "%s",
+				 "data": {"batteryPercent": 78.5, "lockState": "locked", "position": null, "hubId": "hub-forum", "faultCode": null}}"""
+				.formatted(fleetId, vehicleId);
 	}
 
 	static String message(String schemaVersion, String type, String vehicleId, String battery, String timestamp) {

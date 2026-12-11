@@ -112,7 +112,7 @@ class MqttTelemetryIT {
 			connect(BACKEND_CLIENT_ID).disconnect();
 			awaitDelivery(simulator, "sonda-depois");
 
-			publish(simulator, reading("leitura-unica", "50", Instant.now()));
+			publish(simulator, "leitura-unica", reading("leitura-unica", "50", Instant.now()));
 
 			// Espera o tempo todo antes de contar: uma entrega duplicada chegaria logo a seguir à primeira
 			verify(fleetTelemetry, after(1000).times(1)).record(readingOf("leitura-unica"));
@@ -124,7 +124,7 @@ class MqttTelemetryIT {
 	/** Publica até o backend receber: a subscrição é feita em segundo plano. */
 	private void awaitDelivery(Mqtt5BlockingClient simulator, String vehicleId) {
 		await().atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(500)).untilAsserted(() -> {
-			publish(simulator, reading(vehicleId, "50", Instant.now()));
+			publish(simulator, vehicleId, reading(vehicleId, "50", Instant.now()));
 			verify(fleetTelemetry, atLeastOnce()).record(readingOf(vehicleId));
 		});
 	}
@@ -157,8 +157,12 @@ class MqttTelemetryIT {
 	}
 
 	private static void publish(Mqtt5BlockingClient client, String payload) {
+		publish(client, BIKE, payload);
+	}
+
+	private static void publish(Mqtt5BlockingClient client, String vehicleId, String payload) {
 		client.publishWith()
-				.topic("fleet/mober-fleet-01/vehicles/" + BIKE + "/telemetry")
+				.topic("fleet/mober-fleet-01/vehicles/" + vehicleId + "/telemetry")
 				.payload(payload.getBytes(StandardCharsets.UTF_8))
 				.send();
 	}
