@@ -30,6 +30,7 @@ services:
       MOBER_JWT_SECRET: ${MOBER_JWT_SECRET:-}
       MOBER_ADMIN_EMAIL: ${MOBER_ADMIN_EMAIL:-}
       MOBER_ADMIN_PASSWORD: ${MOBER_ADMIN_PASSWORD:-}
+      MOBER_MQTT_HOST: broker
       # Telemetria do simulador e os mesmos hubs/bicicletas do cenário que ele publica
       MOBER_TELEMETRY_MQTT_HOST: broker
       MOBER_SEED_SCENARIO: file:/config/mober.yml

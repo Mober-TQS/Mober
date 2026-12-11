@@ -52,8 +52,35 @@ class HubAvailabilityControllerTest {
 	@Test
 	void authenticationIsRequired() throws Exception {
 		mvc.perform(get("/api/hubs/availability")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/hubs/availability/replacements")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token"))
 				.andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void replacementsIncludeOnlyHubsWithEligibleBikesInDistanceOrder() throws Exception {
+		String auth = "Bearer " + token();
+		when(source.findHubs()).thenReturn(List.of(
+				new HubAvailabilityService.Hub("far", "Longe", BigDecimal.ONE, BigDecimal.ZERO, true, 10),
+				new HubAvailabilityService.Hub("empty", "Vazio", BigDecimal.ZERO, BigDecimal.ZERO, true, 10),
+				new HubAvailabilityService.Hub("near", "Perto", new BigDecimal("0.1"), BigDecimal.ZERO, true, 10),
+				new HubAvailabilityService.Hub("inactive", "Inativo", BigDecimal.ZERO, BigDecimal.ZERO, false, 10)));
+		when(source.findBikes()).thenReturn(List.of(
+				new HubAvailabilityService.Bike("far-bike", "far", true, new BigDecimal("80")),
+				new HubAvailabilityService.Bike("near-bike", "near", true, new BigDecimal("75")),
+				new HubAvailabilityService.Bike("low", "empty", false, new BigDecimal("74")),
+				new HubAvailabilityService.Bike("inactive-bike", "inactive", true, new BigDecimal("90"))));
+		mvc.perform(get("/api/hubs/availability/replacements").header(HttpHeaders.AUTHORIZATION, auth)
+				.param("latitude", "0").param("longitude", "0"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+				.andExpect(jsonPath("$[0].identifier").value("near"))
+				.andExpect(jsonPath("$[0].bikes[0].battery").value(75))
+				.andExpect(jsonPath("$[1].identifier").value("far"));
+		mvc.perform(get("/api/hubs/availability/replacements").header(HttpHeaders.AUTHORIZATION, auth)
+				.param("latitude", "91").param("longitude", "0")).andExpect(status().isBadRequest());
+		when(source.findBikes()).thenReturn(List.of());
+		mvc.perform(get("/api/hubs/availability/replacements").header(HttpHeaders.AUTHORIZATION, auth))
+				.andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
 	}
 
 	private String token() {

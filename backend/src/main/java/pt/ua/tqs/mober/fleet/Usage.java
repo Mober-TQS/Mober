@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.time.Duration;
+import java.math.BigDecimal;
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -46,6 +47,9 @@ class Usage {
 	@Column(nullable = false, updatable = false)
 	private Instant returnDueAt;
 
+	@Column(precision = 10, scale = 2) private BigDecimal pricePerKm;
+	@Column(precision = 10, scale = 2) private BigDecimal lateFeePerHour;
+
 	/** Vazio enquanto a utilização está ativa. */
 	@Column
 	private Instant endedAt;
@@ -59,6 +63,12 @@ class Usage {
 	}
 
 	Usage(User user, Instant startedAt, Duration maxDuration) {
+		this(user, startedAt, maxDuration, new BigDecimal("0.07"), new BigDecimal("2.00"));
+	}
+
+	Usage(User user, Instant startedAt, Duration maxDuration, BigDecimal pricePerKm, BigDecimal lateFeePerHour) {
+		this.pricePerKm = pricePerKm;
+		this.lateFeePerHour = lateFeePerHour;
 		this.user = user;
 		this.status = Status.ATIVA;
 		this.startedAt = startedAt;

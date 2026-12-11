@@ -7,6 +7,9 @@
 
 .reservation-panel { border-left: 4px solid var(--mint); }
 .reservation-panel p { margin: 4px 0; }
+#ride-panel .msg, #reservation-panel .msg { margin: 8px 0 0; }
+#reservation-status button { margin-top: 8px; }
+.msg.warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
 
 /* Mapa e lista de postos lado a lado; em ecrãs pequenos, um por baixo do outro */
 .map-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(280px, 1fr); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
@@ -38,6 +41,7 @@
 .details p { margin: 4px 0; }
 .details ul { margin: 8px 0 0; padding: 0; list-style: none; }
 .bike-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.bike-row > span:first-child { margin-right: auto; }
 .bike-row:last-child { border-bottom: 0; }
 .bike-row button { padding: 6px 12px; }
 
