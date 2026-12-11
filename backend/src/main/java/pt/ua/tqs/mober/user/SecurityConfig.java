@@ -47,7 +47,7 @@ public class SecurityConfig {
 				.authorizeHttpRequests(requests -> requests
 						.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
 						// Páginas e recursos estáticos são públicos: os dados continuam protegidos pela API
-						.requestMatchers("/", "/*.html", "/css/**", "/js/**")
+						.requestMatchers("/", "/*.html", "/css/**", "/js/**", "/img/**")
 						.permitAll()
 						.requestMatchers("/api/status", "/actuator/health", "/actuator/prometheus", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
 						.permitAll()

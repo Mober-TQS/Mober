@@ -16,8 +16,8 @@ const Mober = (() => {
     423: "Esta conta está suspensa. Contacta um administrador.",
   };
 
-  // Página inicial de cada role depois do login; o operador ainda não tem dashboard (US-OP-01)
-  const HOME_PAGES = { COURIER: "map.html", OPERATOR: "profile.html", ADMIN: "admin-users.html" };
+  // Página inicial de cada role depois do login: a primeira do menu desse perfil
+  const HOME_PAGES = { COURIER: "map.html", OPERATOR: "operator-tickets.html", ADMIN: "admin-users.html" };
 
   // ---------- Sessão ----------
 
@@ -164,40 +164,41 @@ const Mober = (() => {
     return iso ? new Date(iso).toLocaleString("pt-PT") : "—";
   }
 
-  /** Desenha a barra de navegação conforme a sessão. `active` é o nome do ficheiro da página atual. */
+  /** Menu de cada perfil: só as páginas a que esse perfil tem acesso, pela ordem em que aparecem. */
+  const MENUS = {
+    COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
+    OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
+    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
+  };
+
+  /**
+   * Desenha o cabeçalho comum: logótipo, menu do perfil, utilizador e "Terminar sessão".
+   * `active` é o nome do ficheiro da página atual, que fica destacada no menu.
+   */
   function renderNav(active) {
     const session = getSession();
-    const links = [
-      ["map.html", "Encontrar bicicleta", true],
-      ["operator-tickets.html", "Manutenção", true, "OPERATOR"],
-      ["profile.html", "A minha conta", true],
-      ["admin-tickets.html", "Tickets", true, "ADMIN"],
-      ["admin-users.html", "Gestão de contas", true, "ADMIN"],
-    ];
+    const container = document.getElementById("topbar");
+    const brand = el("a", { href: session ? homePage(session) : "index.html", class: "brand", "aria-label": "Möber, página inicial" },
+      el("img", { src: "img/logo-icon.png", alt: "", width: 49, height: 36 }),
+      el("span", { "aria-hidden": "true" }, "möber"));
 
-    const nav = el("nav");
-    links.forEach(([href, label, needsLogin, role]) => {
-      if (needsLogin && !session) return;
-      if (role && (!session || session.user.role !== role)) return;
-      nav.append(el("a", { href, class: href === active ? "active" : "" }, label));
-    });
-
-    const who = el("div", { class: "who" });
+    const inner = el("div", { class: "inner" }, brand);
     if (session) {
-      who.append(session.user.name + " · ", roleBadge(session.user.role), el("button", {
-        class: "ghost",
-        onclick: logout,
-      }, "Sair"));
+      const items = (MENUS[session.user.role] || [["profile.html", "Perfil"]]).map(([href, label]) =>
+        el("li", {}, el("a", { href, "aria-current": href === active ? "page" : null }, label)));
+      inner.append(
+        el("nav", { "aria-label": "Menu principal" }, el("ul", {}, items)),
+        el("div", { class: "who" },
+          el("span", { class: "who-name", title: session.user.name }, session.user.name),
+          roleBadge(session.user.role),
+          el("button", { type: "button", class: "ghost", onclick: logout }, "Terminar sessão")));
     } else {
-      who.append(el("a", { href: "index.html" }, "Entrar"), " · ", el("a", { href: "register.html" }, "Criar conta"));
+      inner.append(el("div", { class: "who" },
+        el("a", { href: "index.html", "aria-current": active === "index.html" ? "page" : null }, "Entrar"),
+        el("a", { href: "register.html", "aria-current": active === "register.html" ? "page" : null }, "Criar conta")));
     }
 
-    const container = document.getElementById("topbar");
-    container.textContent = "";
-    container.append(el("div", { class: "inner" },
-      el("a", { href: "index.html", class: "brand" }, "Möber"),
-      nav,
-      who));
+    container.replaceChildren(el("a", { href: "#content", class: "skip-link" }, "Saltar para o conteúdo"), inner);
   }
 
   function logout() {

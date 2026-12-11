@@ -86,7 +86,7 @@ class AccountWebIT {
 		login(page, courier.getEmail(), PASSWORD);
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
-		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("A minha conta")).click();
+		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Perfil")).click();
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText("Rita Costa");
@@ -108,13 +108,13 @@ class AccountWebIT {
 	}
 
 	@Test
-	void operatorGoesToTheirProfileAfterLoggingIn() {
+	void operatorGoesToTheirTicketsAfterLoggingIn() {
 		User operator = arrange("Carlos Mendes", Role.OPERATOR, false);
 		Page page = context.newPage();
 
 		login(page, operator.getEmail(), PASSWORD);
 
-		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
+		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/operator-tickets\\.html"));
 	}
 
 	@Test
@@ -159,7 +159,7 @@ class AccountWebIT {
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		PlaywrightAssertions.assertThat(page.getByRole(AriaRole.LINK,
-				new Page.GetByRoleOptions().setName("Gestão de contas"))).hasCount(0);
+				new Page.GetByRoleOptions().setName("Contas"))).hasCount(0);
 	}
 
 	@Test
