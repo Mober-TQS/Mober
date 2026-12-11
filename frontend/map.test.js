@@ -85,7 +85,8 @@ test("usa a sessão das outras páginas e mostra a lista real", async () => {
   });
   assert.equal(calls[0].url, "/api/hubs/availability");
   assert.equal(calls[0].options.headers.Authorization, "Bearer test-token");
-  assert.match($("topbar").textContent, /Encontrar bicicleta/);
+  assert.match($("topbar").textContent, /Rita/);
+  assert.equal($("topbar").querySelector('nav a[aria-current="page"]').textContent, "Mapa");
   $("stations").querySelector("button").click();
   assert.match($("details").textContent, /Bicicleta bike-7 · 80%/);
 });

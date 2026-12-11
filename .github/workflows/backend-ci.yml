@@ -67,7 +67,7 @@ jobs:
   # CD: só corre num push para a main (ou seja, depois de um merge) e só se o job build passar,
   # incluindo os testes e o Quality Gate do SonarQube Cloud. Os PRs nunca chegam a estes jobs.
   image:
-    name: Publish backend image
+    name: Publish backend and simulator images
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -76,6 +76,7 @@ jobs:
       packages: write
     env:
       IMAGE: ghcr.io/mober-tqs/mober-backend
+      SIMULATOR_IMAGE: ghcr.io/mober-tqs/mober-simulator
 
     steps:
       - uses: actions/checkout@v7
@@ -87,13 +88,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A imagem é construída aqui e não na VM, para a VM só ter de fazer pull (recursos limitados)
+      # As imagens são construídas aqui e não na VM, para a VM só ter de fazer pull (recursos limitados)
       - name: Build and push backend image
         run: |
           docker build \
             --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
             -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" backend
           docker push --all-tags "$IMAGE"
+
+      # Não há bicicletas reais: o simulador corre na VM e é ele que publica a telemetria
+      - name: Build and push simulator image
+        run: |
+          docker build \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            -t "$SIMULATOR_IMAGE:${{ github.sha }}" -t "$SIMULATOR_IMAGE:latest" simulator
+          docker push --all-tags "$SIMULATOR_IMAGE"
 
   deploy:
     name: Deploy to deti-tqs-16
@@ -115,6 +124,9 @@ jobs:
       IMAGE_TAG: ${{ github.sha }}
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       MOBER_JWT_SECRET: ${{ secrets.MOBER_JWT_SECRET }}
+      # Criam o primeiro administrador no arranque, se o email ainda não existir
+      MOBER_ADMIN_EMAIL: ${{ secrets.MOBER_ADMIN_EMAIL }}
+      MOBER_ADMIN_PASSWORD: ${{ secrets.MOBER_ADMIN_PASSWORD }}
 
     steps:
       - uses: actions/checkout@v7
@@ -129,8 +141,8 @@ jobs:
       # O nome de projeto fixo (-p mober) mantém o volume da base de dados entre deploys
       - name: Pull and start the application
         run: |
-          docker compose -p mober pull backend
-          docker compose -p mober up -d --no-build database backend
+          docker compose -p mober pull backend simulator
+          docker compose -p mober up -d --no-build database broker backend simulator
 
       - name: Smoke test /api/status
         run: |

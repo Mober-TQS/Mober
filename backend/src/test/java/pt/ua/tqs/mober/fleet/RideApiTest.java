@@ -15,7 +15,7 @@ import pt.ua.tqs.mober.user.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:rideapi;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver", "spring.jpa.hibernate.ddl-auto=create-drop", "mober.telemetry.enabled=false"})
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:rideapi;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver", "spring.jpa.hibernate.ddl-auto=create-drop"})
 @AutoConfigureMockMvc
 @Transactional
 class RideApiTest {
@@ -26,7 +26,7 @@ class RideApiTest {
     @Autowired UsageRepository rides;
     @Autowired UsagePeriodRepository periods;
     @Autowired JwtEncoder encoder;
-    @Autowired MqttBatteryTelemetry telemetry;
+    @Autowired FleetTelemetry telemetry;
     User courier;
     String courierToken;
     String otherToken;
@@ -108,14 +108,8 @@ class RideApiTest {
         bicycles.saveAndFlush(bike);
         Usage ride = rides.saveAndFlush(new Usage(courier, now.minusSeconds(120), java.time.Duration.ofHours(10)));
         periods.saveAndFlush(new UsagePeriod(ride, bike, null, hub, now.minusSeconds(120)));
-        String payload = """
-                {"schemaVersion":"1.0.0","messageId":"7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01",
-                "type":"telemetry","timestamp":"%s","fleetId":"mober-fleet-01",
-                "vehicleId":"telemetry-bike","data":{"batteryPercent":15.5}}
-                """.formatted(now);
-        telemetry.receive("fleet/mober-fleet-01/vehicles/telemetry-bike/telemetry", payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        String older = payload.replace(now.toString(), now.minusSeconds(1).toString()).replace("15.5", "90");
-        telemetry.receive("fleet/mober-fleet-01/vehicles/telemetry-bike/telemetry", older.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        telemetry.record(new TelemetryReading("telemetry-bike", new BigDecimal("15.5"), now));
+        telemetry.record(new TelemetryReading("telemetry-bike", new BigDecimal("90"), now.minusSeconds(1)));
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.batteryPercent").value(15.5))
                 .andExpect(jsonPath("$.batteryStatus").value("FRESH"));

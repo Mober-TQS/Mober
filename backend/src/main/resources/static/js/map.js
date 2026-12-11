@@ -97,7 +97,7 @@ function render() {
 
   if (!visibleHubs.length) {
     $("stations").append(
-      make("p", "panel-copy", !loaded ? "" : returnMode ? "Não há postos com vagas para devolução." : location && !showAll
+      make("p", "muted", !loaded ? "" : returnMode ? "Não há postos com vagas para devolução." : location && !showAll
         ? replacements ? `Não há bicicletas para troca num raio de ${radiusKm} km. Podes ver todos os postos.`
           : `Não há postos num raio de ${radiusKm} km. Podes ver todos os postos.`
         : replacements ? "Não há bicicletas elegíveis para troca." : "Não há postos para apresentar."),
@@ -149,7 +149,7 @@ function render() {
         radius: 10,
         color: "#fff",
         weight: 3,
-        fillColor: (returnMode ? hub.freeSlots : hub.availableCount) ? "#326c38" : "#829381",
+        fillColor: (returnMode ? hub.freeSlots : hub.availableCount) ? "#047857" : "#8a96a3",
         fillOpacity: 1,
       }).addTo(map);
       marker.on("click", () => selectHub(hub.identifier));
@@ -180,7 +180,7 @@ function showDetails() {
   box.replaceChildren(make("h4", "", hub.name));
   if (returnMode) {
     box.append(make("p", "", `${hub.freeSlots} ${hub.freeSlots === 1 ? "vaga disponível" : "vagas disponíveis"}`));
-    box.append(make("p", "panel-copy", "A disponibilidade pode mudar. Atualiza antes de te deslocares."));
+    box.append(make("p", "muted", "A disponibilidade pode mudar. Atualiza antes de te deslocares."));
     return;
   }
   box.append(
@@ -192,7 +192,7 @@ function showDetails() {
   );
   if (!hub.bikes.length) {
     box.append(
-      make("p", "panel-copy", "Não há bicicletas elegíveis neste posto."),
+      make("p", "muted", "Não há bicicletas elegíveis neste posto."),
     );
     return;
   }
@@ -201,14 +201,14 @@ function showDetails() {
     const item = make("li", "bike-row");
     item.append(make("span", "", `Bicicleta ${bike.fleetId} · ${bike.battery}% de bateria`));
     if (courier) {
-      const button = make("button", "button dark", "Reservar");
+      const button = make("button", "", "Reservar");
       button.type = "button";
       button.setAttribute("aria-label", `Reservar bicicleta ${bike.fleetId}`);
       button.disabled = !reservationKnown || reservationPending || !!activeReservation;
       button.addEventListener("click", () => reserve(bike.fleetId));
       item.append(button);
       if (!activeReservation) {
-        const pickupButton = make("button", "button secondary", "Levantar");
+        const pickupButton = make("button", "ghost", "Levantar");
         pickupButton.type = "button";
         pickupButton.setAttribute("aria-label", `Levantar bicicleta ${bike.fleetId}`);
         pickupButton.disabled = !reservationKnown || !rideKnown || !pickupStorageAvailable || !!activeRide || !!pickup || pickupBusy;
@@ -229,7 +229,7 @@ function renderReservation() {
     const date = new Date(activeReservation.expiresAt);
     status.append(make("p", "", `Bicicleta ${activeReservation.bicycleFleetId} · ${activeReservation.hub.name}`));
     status.append(make("p", "", `Levanta até ${date.toLocaleString("pt-PT")}.`));
-    const button = make("button", "button dark", "Levantar bicicleta reservada");
+    const button = make("button", "", "Levantar bicicleta reservada");
     button.type = "button";
     button.disabled = !rideKnown || !pickupStorageAvailable || !!activeRide || !!pickup || pickupBusy || reservationPending;
     button.addEventListener("click", () => startPickup(activeReservation.bicycleFleetId));
@@ -237,7 +237,7 @@ function renderReservation() {
   } else if (!reservationMessage) {
     status.append(make("p", "", reservationKnown ? "Não tens uma reserva ativa." : "A consultar a tua reserva…"));
   }
-  if (reservationMessage) status.append(make("p", reservationError ? "error" : "", reservationMessage));
+  if (reservationMessage) status.append(make("p", reservationError ? "msg error" : "msg", reservationMessage));
   if (selectedId != null) showDetails();
 }
 
@@ -267,7 +267,7 @@ function renderRide() {
     ? "Bateria baixa. Encontra uma bicicleta carregada para trocar." : "";
   const message = $("pickup-status");
   message.replaceChildren();
-  if (pickupMessage) message.append(make("p", pickupError ? "error" : "", pickupMessage));
+  if (pickupMessage) message.append(make("p", pickupError ? "msg error" : "msg", pickupMessage));
   renderReservation();
 }
 

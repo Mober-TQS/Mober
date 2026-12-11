@@ -3,13 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Möber · Manutenção (Operador)</title>
+<title>Möber · Tickets e estado da frota</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 
-<main class="wide">
+<main id="content">
   <h1>Tickets e estado da frota</h1>
   <p class="muted">Consulta os tickets em aberto, assume os que vais resolver e acompanha os postos e bicicletas com problemas.</p>
 
@@ -22,7 +23,7 @@
 
   <div class="card">
     <div class="toolbar">
-      <h2 style="margin:0">Tickets de manutenção</h2>
+      <h2>Tickets de manutenção</h2>
       <label for="f-scope">Vista</label>
       <select id="f-scope">
         <option value="OPEN">Em aberto (para assumir)</option>
@@ -31,6 +32,7 @@
       </select>
       <button class="ghost" id="reload-btn" type="button">Atualizar</button>
     </div>
+    <div id="tickets-msg" class="msg" role="status" aria-live="polite"></div>
     <div class="table-scroll">
       <table>
         <thead>
@@ -39,7 +41,23 @@
         <tbody id="tickets-body"><tr><td colspan="7" class="muted">A carregar…</td></tr></tbody>
       </table>
     </div>
-    <div id="tickets-msg" class="msg" role="status"></div>
+  </div>
+
+  <div class="card hidden" id="close-card">
+    <h2 id="close-title">Fechar ticket</h2>
+    <form id="close-form">
+      <label for="close-notes">Notas da reparação</label>
+      <textarea id="close-notes" maxlength="1000" required placeholder="O que foi feito para reparar a bicicleta"></textarea>
+      <div id="close-hub-field" class="hidden">
+        <label for="close-hub">Hub onde deixas a bicicleta</label>
+        <select id="close-hub"></select>
+      </div>
+      <div class="toolbar" style="margin-top:12px">
+        <button type="submit" id="close-submit">Confirmar fecho</button>
+        <button type="button" class="ghost" id="close-cancel">Cancelar</button>
+      </div>
+    </form>
+    <div id="close-msg" class="msg" role="status"></div>
   </div>
 
   <div class="card">
@@ -143,6 +161,10 @@
           }
         });
         actionCell.append(btn);
+      } else if (isMine(ticket)) {
+        const btn = el("button", { type: "button" }, "Fechar ticket");
+        btn.addEventListener("click", () => openCloseForm(ticket));
+        actionCell.append(btn);
       } else {
         actionCell.append(el("span", { class: "muted" }, ticket.assignee ? ticket.assignee.name : "—"));
       }
@@ -152,7 +174,8 @@
         el("td", {}, el("strong", {}, ticket.fleetId), el("div", { class: "muted" }, ticket.hubName || "Sem hub")),
         el("td", {}, el("strong", {}, TYPES[ticket.type] || ticket.type), el("div", { class: "muted" }, ticket.description)),
         el("td", {}, ORIGINS[ticket.origin] || ticket.origin),
-        el("td", {}, STATUSES[ticket.status] || ticket.status),
+        el("td", {}, STATUSES[ticket.status] || ticket.status,
+          ticket.resolutionNotes ? el("div", { class: "muted" }, ticket.resolutionNotes) : null),
         el("td", {}, slaBadge(ticket.sla), el("div", { class: "muted" }, Mober.formatDate(ticket.dueAt))),
         actionCell,
       ));
@@ -195,6 +218,63 @@
     });
   }
 
+  function isMine(ticket) {
+    return ticket.status === "EM_CURSO" && ticket.assignee && ticket.assignee.id === currentUserId;
+  }
+
+  // ---------- Fechar ticket (US-OP-02) ----------
+  let closing = null;
+
+  // Fora de um hub, o operador diz onde deixa a bicicleta (BR-MAN-16), a não ser que outra avaria ou acidente
+  // por concluir a mantenha impedida (BR-MAN-15)
+  function needsHub(ticket) {
+    const outsideHub = ticket.bicycleStatus === "MANUTENCAO" || ticket.bicycleStatus === "SUSPEITA_AVARIA";
+    return outsideHub && !tickets.some(other => other.id !== ticket.id && other.fleetId === ticket.fleetId
+      && other.status !== "CONCLUIDO" && (other.type === "AVARIA" || other.type === "ACIDENTE"));
+  }
+
+  function openCloseForm(ticket) {
+    closing = ticket;
+    $("close-title").textContent = `Fechar ticket #${ticket.id} · ${ticket.fleetId}`;
+    $("close-notes").value = "";
+    showMsg("close-msg", "");
+
+    const withHub = needsHub(ticket);
+    $("close-hub-field").classList.toggle("hidden", !withHub);
+    $("close-hub").required = withHub;
+    const options = hubs.filter(h => h.active && h.freeSlots > 0)
+      .map(h => el("option", { value: h.identifier }, `${h.name} (${h.freeSlots} vagas livres)`));
+    // A primeira opção não tem valor: com o campo obrigatório, o operador tem mesmo de escolher
+    const placeholder = el("option", { value: "" }, options.length ? "Escolher hub" : "Nenhum hub ativo com vagas");
+    $("close-hub").replaceChildren(placeholder, ...options);
+
+    $("close-card").classList.remove("hidden");
+    $("close-card").scrollIntoView({ behavior: "smooth" });
+    $("close-notes").focus();
+  }
+
+  function hideCloseForm() {
+    closing = null;
+    $("close-card").classList.add("hidden");
+  }
+
+  async function submitClose(event) {
+    event.preventDefault();
+    const ticket = closing;
+    $("close-submit").disabled = true;
+    try {
+      const hub = $("close-hub").required ? $("close-hub").value : null;
+      await api.closeTicket(ticket.id, $("close-notes").value, hub);
+      hideCloseForm();
+      showMsg("tickets-msg", `Ticket #${ticket.id} fechado.`, true);
+      await reload();
+    } catch (e) {
+      showMsg("close-msg", e.message);
+    } finally {
+      $("close-submit").disabled = false;
+    }
+  }
+
   async function reload() {
     try {
       [tickets, bikes, hubs] = await Promise.all([api.listTickets(), api.listBicycles(), api.listHubs()]);
@@ -208,11 +288,13 @@
   }
 
   Mober.renderNav("operator-tickets.html");
-  const session = Mober.requireLogin("OPERATOR");
+  const session = Mober.requireRole("OPERATOR");
   if (session) {
     currentUserId = session.user.id;
     $("f-scope").addEventListener("change", renderTickets);
     $("reload-btn").addEventListener("click", reload);
+    $("close-form").addEventListener("submit", submitClose);
+    $("close-cancel").addEventListener("click", hideCloseForm);
     await reload();
   }
 </script>

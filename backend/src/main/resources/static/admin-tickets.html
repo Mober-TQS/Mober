@@ -4,12 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Möber · Tickets de manutenção</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 
-<main class="wide">
+<main id="content">
   <h1>Tickets de manutenção</h1>
   <p class="muted">Acompanha os prazos, cria tickets e atribui-os a operadores.</p>
 
@@ -22,13 +23,14 @@
 
   <div class="card">
     <div class="toolbar">
-      <h2 style="margin:0">Tickets</h2>
+      <h2>Tickets</h2>
       <label for="f-status">Estado</label>
       <select id="f-status"><option value="">Todos</option></select>
       <label for="f-sla">SLA</label>
       <select id="f-sla"><option value="">Todos</option></select>
-      <button class="ghost" id="reload-btn">Atualizar</button>
+      <button type="button" class="ghost" id="reload-btn">Atualizar</button>
     </div>
+    <div id="table-msg" class="msg" role="status" aria-live="polite"></div>
     <div class="table-scroll">
       <table>
         <thead>
@@ -37,11 +39,11 @@
         <tbody id="tickets-body"><tr><td colspan="7" class="muted">A carregar…</td></tr></tbody>
       </table>
     </div>
-    <div id="table-msg" class="msg" role="status"></div>
   </div>
 
   <div class="card">
     <h2>Criar ticket</h2>
+    <div id="create-msg" class="msg" role="status" aria-live="polite"></div>
     <form id="create-form">
       <div class="form-row">
         <div><label for="new-bike">Bicicleta</label><select id="new-bike" required></select></div>
@@ -52,7 +54,6 @@
       <p class="muted">Uma avaria ou um acidente impede logo novas reservas da bicicleta.</p>
       <div class="actions"><button type="submit" id="create-btn">Criar ticket</button></div>
     </form>
-    <div id="create-msg" class="msg" role="status"></div>
   </div>
 </main>
 
@@ -105,6 +106,7 @@
         value: o.id, selected: current && current.id === o.id ? "selected" : null,
       }, o.name)));
     const button = el("button", {
+      type: "button",
       onclick: () => assign(ticket, select.value),
     }, current ? "Reatribuir" : "Atribuir");
     return el("td", { class: "assign" },
@@ -117,7 +119,8 @@
       el("td", {}, t.fleetId, el("div", { class: "muted" }, t.hubName || "Fora de um hub")),
       el("td", { class: "ticket-description" }, el("strong", {}, ALL_TYPES[t.type]), el("div", {}, t.description)),
       el("td", {}, ORIGINS[t.origin]),
-      el("td", {}, el("span", { class: "badge" }, STATUSES[t.status])),
+      el("td", {}, el("span", { class: "badge" }, STATUSES[t.status]),
+        t.resolutionNotes ? el("div", { class: "muted" }, "Reparação: " + t.resolutionNotes) : null),
       el("td", {}, el("span", { class: "badge sla-" + t.sla }, SLAS[t.sla]),
         el("div", {}, remaining(t)),
         el("div", { class: "muted" }, Mober.formatDate(t.dueAt))),

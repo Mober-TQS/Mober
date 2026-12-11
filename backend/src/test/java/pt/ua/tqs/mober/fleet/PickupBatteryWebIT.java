@@ -71,6 +71,8 @@ class PickupBatteryWebIT {
             simulator.start();
             properties.add("mober.mqtt.host", broker::getHost);
             properties.add("mober.mqtt.port", () -> broker.getMappedPort(1883));
+            properties.add("mober.telemetry.mqtt.host", broker::getHost);
+            properties.add("mober.telemetry.mqtt.port", () -> broker.getMappedPort(1883));
             properties.add("mober.pickup.recovery-initial-delay-ms", () -> 3600000);
         } catch (Exception ex) { stop(); throw ex; }
     }

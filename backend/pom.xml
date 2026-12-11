@@ -44,11 +44,6 @@
 	</dependencyManagement>
 	<dependencies>
 		<dependency>
-			<groupId>com.hivemq</groupId>
-			<artifactId>hivemq-mqtt-client</artifactId>
-			<version>1.4.2</version>
-		</dependency>
-		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security</artifactId>
 		</dependency>
@@ -98,6 +93,17 @@
 			<artifactId>spring-boot-starter-data-jpa-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Cliente MQTT do adaptador de telemetria (o mesmo que o simulador usa para publicar) -->
+		<dependency>
+			<groupId>com.hivemq</groupId>
+			<artifactId>hivemq-mqtt-client</artifactId>
+			<version>1.4.2</version>
+		</dependency>
+		<!-- Lê o cenário do simulador (YAML) para criar os hubs e as bicicletas iniciais -->
+		<dependency>
+			<groupId>tools.jackson.dataformat</groupId>
+			<artifactId>jackson-dataformat-yaml</artifactId>
+		</dependency>
 		<!-- Base em memória para os testes @DataJpaTest rápidos (Surefire); a unicidade e os bloqueios
 		     são testados no PostgreSQL de produção, com Testcontainers (*IT, Failsafe) -->
 		<dependency>
@@ -115,10 +121,27 @@
 			<artifactId>testcontainers-postgresql</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Broker MQTT real (Mosquitto) no teste de integração do adaptador de telemetria -->
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.awaitility</groupId>
+			<artifactId>awaitility</artifactId>
+			<scope>test</scope>
+		</dependency>
 		<dependency>
 			<groupId>com.microsoft.playwright</groupId>
 			<artifactId>playwright</artifactId>
 			<version>1.65.2</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>com.deque.html.axe-core</groupId>
+			<artifactId>playwright</artifactId>
+			<version>4.14.1</version>
 			<scope>test</scope>
 		</dependency>
 		<dependency>

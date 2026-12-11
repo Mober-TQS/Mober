@@ -7,6 +7,10 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -16,10 +20,15 @@ import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** O que uma avaria reportada faz à viagem e à bicicleta (BR-EST08-06 e BR-EST08-07). */
+/**
+ * O que uma avaria reportada faz à viagem e à bicicleta (BR-EST08-06 e BR-EST08-07), e como a bicicleta reparada
+ * volta ao serviço (BR-MAN-14, BR-MAN-16).
+ */
 @ExtendWith(MockitoExtension.class)
 class BicycleMaintenanceTest {
 
@@ -36,6 +45,9 @@ class BicycleMaintenanceTest {
 
 	@Mock
 	UserRepository users;
+
+	@Mock
+	FleetService fleet;
 
 	@InjectMocks
 	BicycleMaintenance maintenance;
@@ -73,5 +85,68 @@ class BicycleMaintenanceTest {
 		assertThat(maintenance.endRideForFault(COURIER_ID, REPORTED_AT)).isEmpty();
 
 		verifyNoInteractions(bicycles);
+	}
+
+	// ---- devolver ao serviço (BR-MAN-14, BR-MAN-16) ----
+
+	@Test
+	void aRepairedBicycleInAHubStaysThereWithoutTheFaultBlock() {
+		Bicycle bicycle = blockedBicycle(BicycleStatus.DISPONIVEL);
+
+		maintenance.returnToService(bicycle, "outro-hub");
+
+		assertThat(bicycle.isFaultBlocked()).isFalse();
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.DISPONIVEL);
+		verifyNoInteractions(fleet);
+	}
+
+	@ParameterizedTest
+	@EnumSource(names = { "MANUTENCAO", "SUSPEITA_AVARIA" })
+	void aRepairedBicycleOutsideAHubBecomesAvailableInTheChosenHub(BicycleStatus status) {
+		Bicycle bicycle = blockedBicycle(status);
+
+		maintenance.returnToService(bicycle, "hub-forum");
+
+		verify(fleet).placeInHub(bicycle, "hub-forum");
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.DISPONIVEL);
+		assertThat(bicycle.isFaultBlocked()).isFalse();
+	}
+
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ValueSource(strings = " ")
+	void aBicycleOutsideAHubDoesNotReturnWithoutAHub(String hub) {
+		Bicycle bicycle = blockedBicycle(BicycleStatus.MANUTENCAO);
+
+		assertThatThrownBy(() -> maintenance.returnToService(bicycle, hub))
+				.isInstanceOf(FleetException.InvalidRequest.class);
+
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.MANUTENCAO);
+		assertThat(bicycle.isFaultBlocked()).isTrue();
+		verifyNoInteractions(fleet);
+	}
+
+	@ParameterizedTest
+	@EnumSource(names = { "RESERVADA", "EM_USO", "RETIRADA" })
+	void closingATicketDoesNotTouchABicycleInAnotherState(BicycleStatus status) {
+		Bicycle bicycle = blockedBicycle(status);
+
+		maintenance.returnToService(bicycle, "hub-forum");
+
+		assertThat(bicycle.getStatus()).isEqualTo(status);
+		assertThat(bicycle.isFaultBlocked()).isTrue();
+		assertThat(bicycle.getCurrentHub()).isNull();
+		verifyNoInteractions(fleet);
+	}
+
+	/** Uma bicicleta com impedimento por avaria; fora de um hub, a não ser que esteja DISPONIVEL. */
+	private static Bicycle blockedBicycle(BicycleStatus status) {
+		Bicycle bicycle = new Bicycle(BIKE, new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3));
+		bicycle.setStatus(status);
+		if (status != BicycleStatus.DISPONIVEL) {
+			bicycle.setCurrentHub(null);
+		}
+		bicycle.setFaultBlocked(true);
+		return bicycle;
 	}
 }

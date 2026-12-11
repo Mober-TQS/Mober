@@ -16,9 +16,9 @@ merge na main
   │
   ├─ job "build"   (runner do GitHub)   testes (./mvnw clean verify) + Quality Gate do SonarQube Cloud
   │      │ só continua se passar
-  ├─ job "image"   (runner do GitHub)   constrói a imagem Docker do backend e publica-a no GHCR
+  ├─ job "image"   (runner do GitHub)   constrói as imagens do backend e do simulador e publica-as no GHCR
   │      │ só continua se passar
-  └─ job "deploy"  (runner na VM)       pull da imagem + docker compose up + smoke test a /api/status
+  └─ job "deploy"  (runner na VM)       pull das imagens + docker compose up + smoke test a /api/status
 ```
 
 - Se os testes ou o Quality Gate falharem, os jobs `image` e `deploy` não correm.
@@ -103,7 +103,7 @@ A pasta `/home/gha` só pode ser aberta pelo `gha`. Para correr algo lá dentro,
 | :--- | :--- |
 | Settings → Actions → Runners | Runner `deti-tqs-16`, deve aparecer **Idle** (livre) ou **Active** (a correr um job). |
 | Settings → Actions → General → Fork pull request workflows | **Require approval for all external contributors**: quem não é da organização Mober-TQS precisa de aprovação para correr workflows. Protege a VM de código vindo de forks. |
-| Settings → Secrets and variables → Actions | `DB_PASSWORD` (password do Postgres de produção) e `MOBER_JWT_SECRET` (chave que assina os JWT; mínimo 32 bytes). Nunca os coloques no código nem em mensagens. |
+| Settings → Secrets and variables → Actions | `DB_PASSWORD` (password do Postgres de produção) e `MOBER_JWT_SECRET` (chave que assina os JWT; mínimo 32 bytes). `MOBER_ADMIN_EMAIL` e `MOBER_ADMIN_PASSWORD` (8 a 72 caracteres) criam o primeiro administrador no arranque, se o email ainda não existir; mudar a password depois não altera a conta. Nunca os coloques no código nem em mensagens. |
 | Packages (organização) | Imagem `ghcr.io/mober-tqs/mober-backend`, com uma tag por commit (SHA) e `latest`. |
 | Environments | `production`: o GitHub mostra aqui o histórico de deploys e o URL da aplicação. |
 
@@ -117,14 +117,14 @@ O deploy usa o [`docker-compose.yml`](../../docker-compose.yml) da raiz com o no
 | :--- | :--- | :--- | :--- |
 | `mober-backend` | `ghcr.io/mober-tqs/mober-backend:<sha do commit>` | `8080` (pública na rede da UA) | Limite de 768 MB de RAM; reinicia sozinho. |
 | `mober-database` | `postgres:17-alpine` | `5432` só em `127.0.0.1` | Dados no volume `mober_database-data`, que sobrevive aos deploys. |
-
-O broker MQTT e o simulador **ainda não** são publicados: o backend ainda não consome telemetria, e o simulador teria de ser compilado na VM. Quando o backend passar a usar MQTT, basta acrescentar `broker` (e uma imagem publicada do simulador) ao job `deploy`.
+| `mober-mqtt-broker` | `eclipse-mosquitto:2.0.22` | `1883` só em `127.0.0.1` | Sem autenticação, por isso não é exposto à rede. Limite de 64 MB. |
+| `mober-telemetry-simulator` | `ghcr.io/mober-tqs/mober-simulator:<sha do commit>` | — | Faz de frota (não há bicicletas reais): publica a telemetria que o backend consome. Limite de 256 MB. |
 
 ### O que o job `deploy` faz, passo a passo
 
 1. Faz checkout do commit (para ter o `docker-compose.yml`).
 2. Faz login no GHCR com o token do próprio workflow.
-3. `docker compose -p mober pull backend` e `docker compose -p mober up -d --no-build database backend`, com `IMAGE_TAG` igual ao SHA do commit e os secrets como variáveis de ambiente.
+3. `docker compose -p mober pull backend simulator` e `docker compose -p mober up -d --no-build database broker backend simulator`, com `IMAGE_TAG` igual ao SHA do commit e os secrets como variáveis de ambiente.
 4. **Smoke test:** chama `http://localhost:8080/api/status` até 30 vezes, de 5 em 5 segundos. Se nunca responder `200`, o job falha e mostra os últimos logs do backend.
 5. Apaga as imagens que já não estão em uso, para não encher o disco.
 
@@ -234,7 +234,7 @@ Se for preciso registar o runner de novo (por exemplo, se for removido no GitHub
 O `docker-compose.yml` também funciona na tua máquina. Sem `IMAGE_TAG` definido, o backend é construído a partir de `./backend`:
 
 ```bash
-docker compose up -d --build database backend
+docker compose up -d --build database broker backend simulator
 ```
 
 ```bash
