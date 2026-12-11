@@ -300,8 +300,13 @@ function schedulePickupCheck() {
 }
 
 async function applyPickupResult(result) {
-  if (!pickup || result?.requestId !== pickup.requestId || !["PENDING", "STARTED", "REJECTED"].includes(result.outcome)) {
+  if (!pickup || result?.requestId !== pickup.requestId || !["PENDING", "STARTED", "REJECTED", "MANUAL_REVIEW"].includes(result.outcome)) {
     throw new Error("Não foi possível confirmar o estado do levantamento.");
+  }
+  if (result.outcome === "MANUAL_REVIEW") {
+    pickupMessage = `O levantamento da bicicleta ${pickup.bicycleFleetId} precisa de verificação no posto. Contacta o operador com a referência ${pickup.requestId}.`;
+    pickupError = true;
+    return;
   }
   if (result.outcome === "PENDING") {
     pickupMessage = "Levantamento pendente. Estamos a confirmar o desbloqueio.";
@@ -349,6 +354,18 @@ async function checkPickup() {
   }
 }
 
+function newPickupRequestId() {
+  const crypto = window.crypto;
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+
+  // getRandomValues também está disponível em HTTP e mantém a aleatoriedade criptográfica.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
 async function startPickup(bicycleFleetId) {
   if (!rideKnown || !pickupStorageAvailable || activeRide || pickup || pickupBusy || !reservationKnown) return;
   try {
@@ -362,7 +379,7 @@ async function startPickup(bicycleFleetId) {
       await checkPickup();
       return;
     }
-    const requestId = window.crypto.randomUUID();
+    const requestId = newPickupRequestId();
     savePickup({ requestId, bicycleFleetId });
   } catch {
     pickupError = true;

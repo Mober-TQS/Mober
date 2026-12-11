@@ -25,20 +25,20 @@ class PickupController {
     PickupController(PickupRequestService service) { this.service = service; }
 
     @PostMapping
-    @ApiResponse(responseCode = "200", description = "Resultado final: STARTED ou REJECTED.")
+    @ApiResponse(responseCode = "200", description = "STARTED, REJECTED ou MANUAL_REVIEW.")
     @ApiResponse(responseCode = "202", description = "Resultado pendente; consultar novamente pelo requestId.")
     @ApiResponse(responseCode = "400", description = "Pedido inválido.")
     @ApiResponse(responseCode = "404", description = "Bicicleta inexistente.")
     @ApiResponse(responseCode = "409", description = "Bicicleta ou utilização em conflito.")
     @Operation(summary = "Iniciar o levantamento de uma bicicleta",
-            description = "Reutiliza o mesmo requestId para repetir o pedido. PENDING indica que o resultado ainda não é conhecido; consulta o estado com o mesmo identificador.",
+            description = "Reutiliza o mesmo requestId para repetir o pedido. PENDING indica que o resultado ainda não é conhecido. MANUAL_REVIEW indica que a bicicleta tem de ser verificada no posto.",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
     ResponseEntity<PickupRequestService.View> start(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody StartRequest request) {
         return response(service.start(request.requestId(), Long.valueOf(jwt.getSubject()), request.bicycleFleetId()));
     }
 
     @GetMapping("/{requestId}")
-    @ApiResponse(responseCode = "200", description = "Resultado final: STARTED ou REJECTED.")
+    @ApiResponse(responseCode = "200", description = "STARTED, REJECTED ou MANUAL_REVIEW.")
     @ApiResponse(responseCode = "202", description = "Levantamento pendente.")
     @ApiResponse(responseCode = "404", description = "Tentativa inexistente ou pertencente a outro utilizador.")
     @Operation(summary = "Consultar uma tentativa de levantamento própria",

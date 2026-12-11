@@ -31,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * automática fica adiada para não se antecipar aos testes.
  */
 @SpringBootTest(properties = "mober.reservations.expiration-interval-ms=3600000")
-@Import(TestDatabaseConfig.class)
+@Import({TestDatabaseConfig.class, pt.ua.tqs.mober.fleet.PickupMqttTestConfig.class})
 class RideConcurrencyIT {
 
 	@Autowired
@@ -42,6 +42,9 @@ class RideConcurrencyIT {
 
 	@Autowired
 	UsageRepository usages;
+
+	@Autowired
+	org.springframework.jdbc.core.JdbcTemplate jdbc;
 
 	@Autowired
 	UsagePeriodRepository periods;
@@ -68,12 +71,16 @@ class RideConcurrencyIT {
 		Hub hub = hubs.save(new Hub("hub-ride", "Viagens", new BigDecimal("40.6"), new BigDecimal("-8.6"), 2));
 		bicycle = new Bicycle("bike-ride", hub);
 		bicycle.setStatus(BicycleStatus.RESERVADA);
+		bicycle.setBatteryPercent(new BigDecimal("90"));
 		bicycle = bicycles.save(bicycle);
 	}
 
 	/** Os períodos primeiro: referem as reservas, que outros testes apagam. */
 	@AfterEach
 	void clean() {
+		jdbc.update("delete from pickup_command");
+		jdbc.update("delete from pickup_attempt");
+		jdbc.update("delete from deposit_authorization");
 		periods.deleteAll();
 		usages.deleteAll();
 		reservations.deleteAll();
@@ -88,7 +95,7 @@ class RideConcurrencyIT {
 
 		var results = race(() -> service.pickUp(courier.getId()), () -> service.pickUp(courier.getId()));
 
-		assertThat(results).hasAtLeastOneElementOfType(RideService.RideView.class)
+		assertThat(results).hasAtLeastOneElementOfType(RideService.ReservedPickup.class)
 				.hasAtLeastOneElementOfType(RideConflict.class);
 		assertThat(usages.count()).isEqualTo(1);
 		assertThat(periods.count()).isEqualTo(1);

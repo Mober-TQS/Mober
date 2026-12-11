@@ -393,6 +393,23 @@ test("levanta uma bicicleta disponível e apresenta a utilização ativa", async
   dom.window.close();
 });
 
+test("levanta via HTTP quando o navegador não expõe randomUUID", async () => {
+  let requestId;
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (_url, options) => {
+      if (options.method !== "POST") return response(204);
+      ({ requestId } = JSON.parse(options.body));
+      return response(200, { requestId, outcome: "REJECTED" });
+    },
+  });
+  dom.reconfigure({ url: "http://mober.test/map.html" });
+  Object.defineProperty(dom.window.crypto, "randomUUID", { value: undefined });
+  $("stations").querySelector("button").click();
+  $("details").querySelector('[aria-label="Levantar bicicleta bike-7"]').click();
+  await flush();
+  assert.match(requestId, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
 test("a bicicleta reservada pode ser levantada pelo painel da reserva", async () => {
   let payload;
   const { $, dom } = await setup(async () => response(200, bikeHub()), {

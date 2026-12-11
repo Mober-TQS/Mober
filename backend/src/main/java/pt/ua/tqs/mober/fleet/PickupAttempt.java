@@ -11,7 +11,7 @@ import pt.ua.tqs.mober.user.User;
 @Table(name = "pickup_attempt")
 class PickupAttempt {
     enum Status { PREPARADA, CAUCAO_AUTORIZADA, DESBLOQUEIO_PENDENTE,
-        RECONCILIACAO_PENDENTE, RECUSA_CONFIRMADA, DESBLOQUEIO_CONFIRMADO, CONCLUIDA, RECUSADA }
+        RECONCILIACAO_PENDENTE, REVISAO_MANUAL, RECUSA_CONFIRMADA, DESBLOQUEIO_CONFIRMADO, CONCLUIDA, RECUSADA }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false, unique = true, updatable = false, length = 36) private String requestKey;
@@ -122,6 +122,16 @@ class PickupAttempt {
         hadUncertainOutcome = true;
         status = Status.RECONCILIACAO_PENDENTE;
     }
+    void requireManualReview() {
+        require(Status.RECONCILIACAO_PENDENTE);
+        status = Status.REVISAO_MANUAL;
+    }
+
+    void confirmSecured() {
+        require(Status.REVISAO_MANUAL);
+        status = Status.RECUSA_CONFIRMADA;
+    }
+
     boolean recoveryDue(Instant now) {
         if (nextRecoveryAt != null && now.isBefore(nextRecoveryAt)) return false;
         return switch (status) {

@@ -29,6 +29,9 @@ interface PickupAttemptRepository extends JpaRepository<PickupAttempt, Long> {
             """)
     List<RecoveryCandidate> findRecoveryCandidates(Instant now, Pageable page);
 
+    @Query("select p.user.id from PickupAttempt p where p.requestKey = :key")
+    Optional<Long> findUserIdByKey(String key);
+
     Optional<PickupAttempt> findByPendingUserId(Long userId);
     Optional<PickupAttempt> findByPendingBicycleId(Long bicycleId);
     @Query("select p.bicycle.fleetId from PickupAttempt p where p.requestKey = :key and p.user.id = :userId")

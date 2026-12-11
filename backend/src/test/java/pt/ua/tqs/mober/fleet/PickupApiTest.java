@@ -14,15 +14,18 @@ import org.springframework.security.oauth2.jwt.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import pt.ua.tqs.mober.user.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:pickupapi;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver", "spring.jpa.hibernate.ddl-auto=create-drop", "mober.pickup.recovery-initial-delay-ms=3600000"})
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:pickupapi;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver", "spring.jpa.hibernate.ddl-auto=create-drop", "mober.pickup.recovery-initial-delay-ms=3600000", "mober.pickup.max-unlock-attempts=1"})
 @AutoConfigureMockMvc
 class PickupApiTest {
     @Autowired MockMvc mvc;
+    @Autowired PickupRecovery recovery;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired UserRepository users;
     @Autowired HubRepository hubs;
     @Autowired BicycleRepository bicycles;
@@ -95,6 +98,59 @@ class PickupApiTest {
         mvc.perform(post("/api/rides/pickups").header("Authorization", "Bearer " + otherToken)
                 .contentType(MediaType.APPLICATION_JSON).content(body(UUID.randomUUID(), bikeId))).andExpect(status().isConflict());
     }
+    @Test
+    void exhaustedUnlockRequiresStaffConfirmationBeforeReleasingBikeAndDeposit() throws Exception {
+        when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class)))
+                .thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));
+        mvc.perform(post("/api/rides/pickups").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(body(requestId, bikeId)))
+                .andExpect(status().isAccepted());
+        jdbc.update("update pickup_attempt set command_lease_until = ? where request_key = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(1)), requestId.toString());
+        recovery.recover();
+        recovery.recover();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from pickup_command c join pickup_attempt a on a.id = c.attempt_id
+                where a.request_key = ?
+                """, Long.class, requestId.toString())).isEqualTo(1L);
+
+        mvc.perform(get("/api/rides/pickups/" + requestId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("MANUAL_REVIEW"));
+        String review = "/api/pickup-reviews/" + requestId + "/confirm-secured";
+        mvc.perform(post(review).header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        assertThat(bicycles.findByFleetId(bikeId).orElseThrow().hasPendingPickup()).isTrue();
+        assertThat(depositStatus()).isEqualTo("AUTHORIZED");
+
+        mvc.perform(post(review).header("Authorization", "Bearer " + adminToken)).andExpect(status().isNoContent());
+        mvc.perform(post(review).header("Authorization", "Bearer " + adminToken)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/rides/pickups/" + requestId).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("REJECTED"));
+        assertThat(bicycles.findByFleetId(bikeId).orElseThrow().hasPendingPickup()).isFalse();
+        assertThat(depositStatus()).isEqualTo("RELEASED");
+        verify(mqtt, times(1)).unlock(eq(bikeId), any(UUID.class), any(Instant.class));
+    }
+
+    private String depositStatus() {
+        return jdbc.queryForObject("select status from deposit_authorization where operation_key = ?",
+                String.class, requestId.toString());
+    }
+
+    @Test
+    void legacyPickupReportsPendingInsteadOfStartingBeforeUnlock() throws Exception {
+        when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class)))
+                .thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));
+        mvc.perform(post("/api/reservations").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"bicycleFleetId\":\"%s\"}".formatted(bikeId)))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/rides").header("Authorization", "Bearer " + token))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.outcome").value("PENDING"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+        mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+        verify(mqtt).unlock(eq(bikeId), any(UUID.class), any(Instant.class));
+    }
+
     @Test
     void refusalIsReportedAfterCompensation() throws Exception {
         when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class))).thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.REJECTED, "FAULT"));

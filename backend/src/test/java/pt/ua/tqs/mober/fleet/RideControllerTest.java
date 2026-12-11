@@ -62,7 +62,7 @@ class RideControllerTest {
 
 	@Test
 	void picksUpTheBicycleOfTheCourierInTheToken() throws Exception {
-		when(service.pickUp(5L)).thenReturn(RIDE);
+		when(service.pickUp(5L)).thenReturn(new RideService.ReservedPickup(RIDE, null));
 
 		send(Role.COURIER, post("/api/rides"))
 				.andExpect(status().isCreated())

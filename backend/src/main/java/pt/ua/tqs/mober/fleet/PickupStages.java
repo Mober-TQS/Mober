@@ -22,10 +22,12 @@ class PickupStages {
     private final PickupCommandRepository commands;
     private final Clock clock;
     private final Duration commandTimeout;
+    private final int maxUnlockAttempts;
 
     PickupStages(PickupAttemptRepository attempts, SimulatedDepositService deposits, UserRepository users,
             PickupCommandRepository commands, Clock clock,
             @Value("${mober.mqtt.command-timeout:PT10S}") Duration commandTimeout,
+            @Value("${mober.pickup.max-unlock-attempts:3}") int maxUnlockAttempts,
             @Value("${mober.pickup.deposit-amount:10.00}") BigDecimal depositAmount) {
         if (depositAmount.signum() <= 0 || depositAmount.scale() > 2) throw new IllegalArgumentException("Caução inválida.");
         this.attempts = attempts;
@@ -36,6 +38,8 @@ class PickupStages {
         this.commands = commands;
         this.clock = clock;
         this.commandTimeout = commandTimeout;
+        if (maxUnlockAttempts < 1) throw new IllegalArgumentException("Limite de desbloqueios inválido.");
+        this.maxUnlockAttempts = maxUnlockAttempts;
     }
 
     @Transactional
@@ -91,6 +95,10 @@ class PickupStages {
             attempt.abandonExpiredCommand(clock.instant());
         }
         if (attempt.getStatus() != PickupAttempt.Status.RECONCILIACAO_PENDENTE) return null;
+        if (commands.countByAttempt(attempt) >= maxUnlockAttempts) {
+            attempt.requireManualReview();
+            return null;
+        }
         return claim(attempt);
     }
 

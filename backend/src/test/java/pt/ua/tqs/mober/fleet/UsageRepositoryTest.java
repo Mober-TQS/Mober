@@ -42,6 +42,10 @@ class UsageRepositoryTest {
 	@Autowired
 	TestEntityManager entityManager;
 
+    @Autowired PickupAttemptRepository attempts;
+    @Autowired PickupCommandRepository commands;
+    @Autowired DepositAuthorizationRepository deposits;
+
 	private User courier;
 	private Hub hub;
 	private Long reservationId;
@@ -53,6 +57,7 @@ class UsageRepositoryTest {
 		Bicycle bicycle = entityManager.persist(new Bicycle("mober-bike-0001", hub));
 		reservationId = entityManager.persist(new Reservation(courier, bicycle, NOW)).getId();
 		bicycle.setStatus(BicycleStatus.RESERVADA);
+		bicycle.setBatteryPercent(new BigDecimal("90"));
 		entityManager.flush();
 		entityManager.clear();
 	}
@@ -99,8 +104,18 @@ class UsageRepositoryTest {
 	}
 
 	private void pickUp() {
-		new RideService(usages, periods, reservations, bicycles, users, org.mockito.Mockito.mock(PickupAttemptRepository.class), new UsageProperties(Duration.ofHours(10)),
-				Clock.fixed(NOW, ZoneOffset.UTC)).pickUp(courier.getId());
+		var clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        var properties = new UsageProperties(Duration.ofHours(10));
+        var preparation = new PickupPreparationService(users, bicycles, usages, reservations, attempts,
+                new FleetProperties(new BigDecimal("75")), clock);
+        var stages = new PickupStages(attempts, new SimulatedDepositService(deposits, clock, users), users,
+                commands, clock, Duration.ofSeconds(10), 3, new BigDecimal("10.00"));
+        var completion = new PickupCompletionService(users, bicycles, attempts, reservations, deposits,
+                usages, periods, clock, properties, new BigDecimal("0.07"), new BigDecimal("2.00"));
+        var coordinator = new PickupUnlockCoordinator(stages, new PickupMqttTestConfig().confirmedUnlocks(),
+                completion, new PickupCompensationService(users, bicycles, attempts,
+                        new SimulatedDepositService(deposits, clock, users)));
+        new RideService(new PickupRequestService(preparation, coordinator, stages), periods).pickUp(courier.getId());
 		entityManager.flush();
 		entityManager.clear();
 	}

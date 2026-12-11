@@ -9,8 +9,9 @@ import org.springframework.transaction.annotation.Transactional;
 /** Coordena transações separadas antes e depois do contacto com o simulador. */
 @Service
 class PickupRequestService {
-    enum Outcome { PENDING, STARTED, REJECTED }
+    enum Outcome { PENDING, STARTED, REJECTED, MANUAL_REVIEW }
     record View(UUID requestId, Outcome outcome) { }
+    record ReservedResult(Long reservationId, View attempt) { }
 
     static class InvalidPickup extends RuntimeException {
         InvalidPickup(String message) { super(message); }
@@ -48,6 +49,13 @@ class PickupRequestService {
         return view(requestId, coordinator.start(requestId, userId));
     }
 
+    @Transactional(propagation = Propagation.NEVER)
+    ReservedResult startReserved(Long userId) {
+        UUID requestId = UUID.randomUUID();
+        Long reservationId = preparation.prepareReserved(requestId, userId);
+        return new ReservedResult(reservationId, view(requestId, coordinator.start(requestId, userId)));
+    }
+
     View status(UUID requestId, Long userId) {
         try {
             return view(requestId, stages.status(requestId, userId));
@@ -60,6 +68,7 @@ class PickupRequestService {
         Outcome outcome = switch (snapshot.status()) {
             case CONCLUIDA -> Outcome.STARTED;
             case RECUSADA -> Outcome.REJECTED;
+            case REVISAO_MANUAL -> Outcome.MANUAL_REVIEW;
             default -> Outcome.PENDING;
         };
         return new View(requestId, outcome);

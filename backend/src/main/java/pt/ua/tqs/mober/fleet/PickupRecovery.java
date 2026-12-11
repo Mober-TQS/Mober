@@ -46,6 +46,10 @@ class PickupRecovery {
                 Long userId = candidate.getUserId();
                 if (!stages.claimRecovery(key, userId, clock.instant(), retryDelay)) continue;
                 var result = coordinator.recover(key, userId);
+                if (result.status() == PickupAttempt.Status.REVISAO_MANUAL) {
+                    log.warn("Tentativa {} exige verificação do bloqueio da bicicleta", key);
+                    continue;
+                }
                 log.info("Recuperação da tentativa {}: {}", key, result.status());
             } catch (RuntimeException ex) {
                 log.warn("Não foi possível recuperar a tentativa {}", candidate.getRequestKey(), ex);

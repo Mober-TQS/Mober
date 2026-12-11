@@ -10,7 +10,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -40,9 +39,6 @@ class RideServiceTest {
 	UsageRepository usages;
 
 	@Mock
-	UsagePeriodRepository periods;
-
-	@Mock
 	ReservationRepository reservations;
 
 	@Mock
@@ -67,64 +63,49 @@ class RideServiceTest {
 		bicycle = new Bicycle(BIKE, hub);
 		ReflectionTestUtils.setField(bicycle, "id", 10L);
 		reservation = new Reservation(courier, bicycle, RESERVED_AT);
+		ReflectionTestUtils.setField(reservation, "id", 20L);
+		bicycle.setBatteryPercent(new BigDecimal("90"));
 		bicycle.setStatus(BicycleStatus.RESERVADA);
 	}
 
-	@Test
-	void pickingUpStartsAUsageWithTenHoursToReturnAndAPeriodForThatBicycle() {
-		theCourierHasAnActiveReservation();
-		savingWorks();
-		Instant pickedUpAt = RESERVED_AT.plusSeconds(60);
+    @Test
+    void reservedPickupProtectsTheBicycleWithoutStartingUsageBeforeUnlock() {
+        theCourierHasAnActiveReservation();
+        var key = java.util.UUID.randomUUID();
 
-		serviceAt(pickedUpAt).pickUp(COURIER_ID);
+        assertThat(serviceAt(RESERVED_AT.plusSeconds(60)).prepareReserved(key, COURIER_ID)).isEqualTo(20L);
 
-		ArgumentCaptor<Usage> usage = ArgumentCaptor.forClass(Usage.class);
-		verify(usages).save(usage.capture());
-		assertThat(usage.getValue().getUser()).isSameAs(courier);
-		assertThat(usage.getValue().getStatus()).isEqualTo(Usage.Status.ATIVA);
-		assertThat(usage.getValue().getStartedAt()).isEqualTo(pickedUpAt);
-		assertThat(usage.getValue().getReturnDueAt()).isEqualTo(pickedUpAt.plus(Duration.ofHours(10)));
-		assertThat(usage.getValue().getEndedAt()).isNull();
-		ArgumentCaptor<UsagePeriod> period = ArgumentCaptor.forClass(UsagePeriod.class);
-		verify(periods).save(period.capture());
-		assertThat(period.getValue().getUsage()).isSameAs(usage.getValue());
-		assertThat(period.getValue().getBicycle()).isSameAs(bicycle);
-		assertThat(period.getValue().getReservation()).isSameAs(reservation);
-		assertThat(period.getValue().getPickupHub()).isSameAs(hub);
-		assertThat(period.getValue().getStartedAt()).isEqualTo(pickedUpAt);
-		assertThat(period.getValue().getEndedAt()).isNull();
-	}
+        assertThat(bicycle.heldForPickup(key.toString())).isTrue();
+        assertThat(reservation.getStatus()).isEqualTo(Reservation.Status.ATIVA);
+        verify(usages, never()).save(any());
+    }
 
-	@Test
-	void pickingUpStartsARideAndTakesTheBicycleOutOfTheHub() {
-		theCourierHasAnActiveReservation();
-		savingWorks();
+    @Test
+    void reservedPickupRechecksBatteryBeforeCreatingAnAttempt() {
+        theCourierHasAnActiveReservation();
+        bicycle.setBatteryPercent(new BigDecimal("74"));
 
-		RideService.RideView ride = serviceAt(RESERVED_AT.plusSeconds(60)).pickUp(COURIER_ID);
-
-		assertThat(ride.bicycleFleetId()).isEqualTo(BIKE);
-		assertThat(ride.hub().identifier()).isEqualTo("hub-forum");
-		assertThat(ride.startedAt()).isEqualTo(RESERVED_AT.plusSeconds(60));
-		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.EM_USO);
-		assertThat(bicycle.getCurrentHub()).isNull();
-		assertThat(reservation.getStatus()).isEqualTo(Reservation.Status.LEVANTADA);
-	}
+        assertThatThrownBy(() -> serviceAt(RESERVED_AT.plusSeconds(60)).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
+                .isInstanceOfSatisfying(RideConflict.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo("BICYCLE_NOT_AVAILABLE"));
+        assertThat(bicycle.hasPendingPickup()).isFalse();
+        verify(attempts, never()).saveAndFlush(any());
+    }
 
 	@Test
 	void theLastMillisecondOfTheReservationStillCounts() {
 		theCourierHasAnActiveReservation();
-		savingWorks();
 
-		serviceAt(DEADLINE.minusMillis(1)).pickUp(COURIER_ID);
+		serviceAt(DEADLINE.minusMillis(1)).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID);
 
-		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.EM_USO);
+		assertThat(bicycle.hasPendingPickup()).isTrue();
 	}
 
 	@Test
 	void atTheDeadlineTheReservationHasExpiredAndTheBicycleIsFreed() {
 		theCourierHasAnActiveReservation();
 
-		assertThatThrownBy(() -> serviceAt(DEADLINE).pickUp(COURIER_ID))
+		assertThatThrownBy(() -> serviceAt(DEADLINE).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
 				.isInstanceOfSatisfying(RideConflict.class,
 						conflict -> assertThat(conflict.code()).isEqualTo("RESERVATION_EXPIRED"));
 
@@ -132,7 +113,6 @@ class RideServiceTest {
 		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.DISPONIVEL);
 		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
 		verify(usages, never()).save(any());
-		verifyNoInteractions(periods);
 	}
 
 	@Test
@@ -141,12 +121,11 @@ class RideServiceTest {
 		when(usages.findByActiveUserId(COURIER_ID)).thenReturn(Optional.empty());
 		when(reservations.findActiveBicycleFleetId(COURIER_ID)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> serviceAt(RESERVED_AT).pickUp(COURIER_ID))
+		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
 				.isInstanceOfSatisfying(RideConflict.class,
 						conflict -> assertThat(conflict.code()).isEqualTo("NO_ACTIVE_RESERVATION"));
 
 		verify(usages, never()).save(any());
-		verifyNoInteractions(periods);
 	}
 
 	@Test
@@ -155,11 +134,11 @@ class RideServiceTest {
 		when(usages.findByActiveUserId(COURIER_ID))
 				.thenReturn(Optional.of(new Usage(courier, RESERVED_AT, Duration.ofHours(10))));
 
-		assertThatThrownBy(() -> serviceAt(RESERVED_AT).pickUp(COURIER_ID))
+		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
 				.isInstanceOfSatisfying(RideConflict.class,
 						conflict -> assertThat(conflict.code()).isEqualTo("RIDE_ALREADY_OPEN"));
 
-		verifyNoInteractions(periods, reservations, bicycles);
+		verifyNoInteractions(reservations, bicycles);
 	}
 
 	@Test
@@ -167,13 +146,12 @@ class RideServiceTest {
 		theCourierHasAnActiveReservation();
 		bicycle.setFaultBlocked(true);
 
-		assertThatThrownBy(() -> serviceAt(RESERVED_AT).pickUp(COURIER_ID))
+		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
 				.isInstanceOfSatisfying(RideConflict.class,
 						conflict -> assertThat(conflict.code()).isEqualTo("BICYCLE_NOT_AVAILABLE"));
 
 		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.RESERVADA);
 		verify(usages, never()).save(any());
-		verifyNoInteractions(periods);
 	}
 
 	private void theCourierHasAnActiveReservation() {
@@ -184,13 +162,8 @@ class RideServiceTest {
 		when(reservations.findByActiveUserId(COURIER_ID)).thenReturn(Optional.of(reservation));
 	}
 
-	private void savingWorks() {
-		when(usages.save(any())).thenAnswer(call -> call.getArgument(0));
-		when(periods.save(any())).thenAnswer(call -> call.getArgument(0));
-	}
-
-	private RideService serviceAt(Instant now) {
-		return new RideService(usages, periods, reservations, bicycles, users, attempts,
-				new UsageProperties(Duration.ofHours(10)), Clock.fixed(now, ZoneOffset.UTC));
-	}
+    private PickupPreparationService serviceAt(Instant now) {
+        return new PickupPreparationService(users, bicycles, usages, reservations, attempts,
+                new FleetProperties(new BigDecimal("75")), Clock.fixed(now, ZoneOffset.UTC));
+    }
 }
