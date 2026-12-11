@@ -24,7 +24,7 @@ import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** BR-MAN-03 e BR-MAN-10 em PostgreSQL: criação e assunção simultânea de tickets. */
+/** BR-MAN-03, BR-MAN-10 e BR-MAN-17 em PostgreSQL: criação, assunção e fecho simultâneos de tickets. */
 @SpringBootTest
 @Import(TestDatabaseConfig.class)
 class TicketConcurrencyIT {
@@ -90,6 +90,26 @@ class TicketConcurrencyIT {
 		assertThat(persisted.getAssignee().getId()).isIn(op1.getId(), op2.getId());
 	}
 
+	@RepeatedTest(3)
+	void twoSimultaneousClosesOfTheSameTicketOnlyOneSucceeds() throws Exception {
+		Hub hub = hubs.save(new Hub("hub-close", "Close", new BigDecimal("40.6"), new BigDecimal("-8.6"), 2));
+		bicycles.save(new Bicycle("bike-close", hub));
+		Long ticketId = service.create("bike-close", TicketType.AVARIA, "Travões").id();
+		User operator = users.save(new User("Op", "op-close@mober.test", "hash", Role.OPERATOR));
+		service.claim(ticketId, operator.getId());
+		CyclicBarrier start = new CyclicBarrier(2);
+
+		var requests = Stream.generate(() -> CompletableFuture.supplyAsync(() -> close(start, ticketId, operator.getId())))
+				.limit(2).toList();
+
+		Object first = requests.get(0).get(30, TimeUnit.SECONDS);
+		Object second = requests.get(1).get(30, TimeUnit.SECONDS);
+		assertThat(Stream.of(first, second)).hasAtLeastOneElementOfType(TicketService.TicketView.class)
+				.hasAtLeastOneElementOfType(TicketException.Conflict.class);
+		assertThat(tickets.findById(ticketId).orElseThrow().getStatus()).isEqualTo(TicketStatus.CONCLUIDO);
+		assertThat(bicycles.findByFleetId("bike-close").orElseThrow().isFaultBlocked()).isFalse();
+	}
+
 	/** O ticket criado ou a exceção que o impediu. */
 	private Object create(CyclicBarrier start) {
 		try {
@@ -104,6 +124,15 @@ class TicketConcurrencyIT {
 		try {
 			start.await(10, TimeUnit.SECONDS);
 			return service.claim(ticketId, operatorId);
+		} catch (Exception e) {
+			return e;
+		}
+	}
+
+	private Object close(CyclicBarrier start, Long ticketId, Long operatorId) {
+		try {
+			start.await(10, TimeUnit.SECONDS);
+			return service.close(ticketId, operatorId, "Travões afinados", null);
 		} catch (Exception e) {
 			return e;
 		}
