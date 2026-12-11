@@ -130,6 +130,19 @@ class MqttTelemetryAdapterTest {
 		verifyNoInteractions(fleetTelemetry);
 	}
 
+	@Test
+	void catchesRuntimeExceptionFromFleetTelemetryWithoutPropagating() {
+		FleetTelemetry fleetTelemetry = mock(FleetTelemetry.class);
+		when(fleetTelemetry.record(any())).thenThrow(new RuntimeException("erro transitório da BD"));
+		MqttTelemetryAdapter adapter = newAdapter(fleetTelemetry);
+		byte[] payload = validPayload("fleet-01", "bike-0042").getBytes(StandardCharsets.UTF_8);
+
+		assertThatCode(() -> adapter.onMessage("fleet/fleet-01/vehicles/bike-0042/telemetry", payload))
+				.doesNotThrowAnyException();
+
+		verify(fleetTelemetry, times(1)).record(any());
+	}
+
 	private static MqttTelemetryAdapter newAdapter(FleetTelemetry fleetTelemetry) {
 		return new MqttTelemetryAdapter(
 				new TelemetryProperties("127.0.0.1", 1883, "fleet/+/vehicles/+/telemetry", "test-client"),

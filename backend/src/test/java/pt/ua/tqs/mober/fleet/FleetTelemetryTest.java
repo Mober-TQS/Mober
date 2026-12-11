@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -108,6 +109,23 @@ class FleetTelemetryTest {
 		telemetry.record(new TelemetryReading(BIKE, new BigDecimal("74.999"), NOW));
 
 		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("74.99");
+		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isFalse();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = BicycleStatus.class, names = { "RESERVADA", "EM_USO", "SUSPEITA_AVARIA", "MANUTENCAO" })
+	void aReadingUpdatesBatteryRegardlessOfBicycleStatus(BicycleStatus status) {
+		bicycle.setStatus(status);
+		if (status == BicycleStatus.EM_USO || status == BicycleStatus.MANUTENCAO) {
+			bicycle.setCurrentHub(null);
+		}
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+
+		boolean applied = telemetry.record(new TelemetryReading(BIKE, BigDecimal.valueOf(80), NOW));
+
+		assertThat(applied).isTrue();
+		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("80");
+		assertThat(bicycle.getBatteryUpdatedAt()).isEqualTo(NOW);
 		assertThat(bicycle.isEligibleForBooking(MIN_BATTERY)).isFalse();
 	}
 
