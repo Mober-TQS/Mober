@@ -4,14 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Möber · Entrar</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header class="topbar" id="topbar"></header>
 
-<main>
+<main id="content">
   <div class="card center-card">
+    <img class="auth-logo" src="img/logo.png" alt="Möber" width="120" height="120">
     <h1>Entrar</h1>
+    <p class="muted">Usa o email e a password da tua conta.</p>
+    <div id="msg" class="msg" role="status" aria-live="polite"></div>
     <form id="login-form">
       <label for="email">Email</label>
       <input id="email" type="email" required autocomplete="username">
@@ -21,7 +25,6 @@
         <button type="submit" id="submit-btn">Entrar</button>
       </div>
     </form>
-    <div id="msg" class="msg"></div>
     <p class="muted">Ainda não tens conta? <a href="register.html">Criar conta</a></p>
   </div>
 </main>

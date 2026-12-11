@@ -128,9 +128,11 @@ class TicketWebIT {
 
 		assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		// só com o menu já desenhado é que a falta do link prova alguma coisa
-		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("A minha conta"))).isVisible();
-		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Tickets"))).hasCount(0);
-		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Manutenção"))).isVisible();
+		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Perfil"))).isVisible();
+		assertThat(page.locator("#topbar a[href='admin-tickets.html']")).hasCount(0);
+		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Contas"))).hasCount(0);
+		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Tickets")))
+				.hasAttribute("href", "operator-tickets.html");
 	}
 
 	@Test
@@ -174,6 +176,6 @@ class TicketWebIT {
 		page.locator("#email").fill(account("Conta " + unique, role).getEmail());
 		page.locator("#password").fill(unique);
 		page.locator("#submit-btn").click();
-		page.waitForURL(Pattern.compile(".*/(admin-users|profile)\\.html"));
+		page.waitForURL(Pattern.compile(".*/(admin-users|operator-tickets)\\.html"));
 	}
 }
