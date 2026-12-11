@@ -1,0 +1,48 @@
+/* Só o que é específico de map.html; o resto vem de style.css. */
+.location-line { margin: 0 0 12px; }
+
+.radius-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.radius-controls label { margin: 0; }
+.radius-controls input { width: 6rem; }
+
+.reservation-panel { border-left: 4px solid var(--mint); }
+.reservation-panel p { margin: 4px 0; }
+
+/* Mapa e lista de postos lado a lado; em ecrãs pequenos, um por baixo do outro */
+.map-layout { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(280px, 1fr); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.map-wrap { position: relative; min-height: 460px; background: var(--info-soft); }
+.map-wrap #map { height: 100%; min-height: 460px; z-index: 0; }
+.map-message { position: absolute; z-index: 500; top: 12px; left: 12px; right: 12px; margin: 0; }
+
+.panel { padding: 18px; border-left: 1px solid var(--border); min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.panel-head h3 { margin: 0; }
+.count { display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 999px; background: var(--mint-soft); color: var(--ok); font-weight: 700; }
+
+.station-list { display: grid; gap: 8px; max-height: 320px; overflow: auto; }
+.station-list > .muted { margin: 0; }
+.station {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px;
+  text-align: left; font-weight: 400; color: var(--text);
+  background: #f8fafb; border: 1px solid var(--border); border-radius: 8px;
+}
+.station:hover { background: var(--mint-soft); border-color: var(--mint); }
+.station.selected { background: var(--mint-soft); border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
+.station-icon { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; background: var(--mint-soft); color: var(--green); }
+.station-name { font-weight: 700; }
+.station-meta { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.station-count { margin-left: auto; font-size: 18px; font-weight: 700; color: var(--navy); white-space: nowrap; }
+
+.details { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.details h4 { margin: 0 0 6px; color: var(--navy); }
+.details p { margin: 4px 0; }
+.details ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.bike-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.bike-row:last-child { border-bottom: 0; }
+.bike-row button { padding: 6px 12px; }
+
+@media (max-width: 850px) {
+  .map-layout { grid-template-columns: 1fr; }
+  .map-wrap, .map-wrap #map { min-height: 320px; }
+  .panel { border-left: 0; border-top: 1px solid var(--border); }
+}

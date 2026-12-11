@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Gestão de contas</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main id="content">
+  <h1>Gestão de contas</h1>
+  <p class="muted">Vê, altera e cria contas da equipa.</p>
+
+  <div class="grid">
+    <div class="card"><div class="stat-label">Total</div><div class="stat" id="s-total">—</div></div>
+    <div class="card"><div class="stat-label">Estafetas</div><div class="stat" id="s-courier">—</div></div>
+    <div class="card"><div class="stat-label">Operadores e admins</div><div class="stat" id="s-staff">—</div></div>
+    <div class="card"><div class="stat-label">Suspensas</div><div class="stat" id="s-suspended">—</div></div>
+  </div>
+
+  <div class="card">
+    <div class="toolbar">
+      <h2>Contas</h2>
+      <input id="filter" type="search" aria-label="Pesquisar contas por nome ou email" placeholder="Pesquisar por nome ou email">
+      <button type="button" class="ghost" id="reload-btn">Atualizar</button>
+    </div>
+    <div id="table-msg" class="msg" role="status" aria-live="polite"></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Nome</th><th>Email</th><th>Role</th><th>Estado</th><th>Ações</th></tr>
+        </thead>
+        <tbody id="users-body"><tr><td colspan="5" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Criar conta</h2>
+    <div id="create-msg" class="msg" role="status" aria-live="polite"></div>
+    <form id="create-form">
+      <div class="form-row">
+        <div><label for="new-name">Nome</label><input id="new-name" required maxlength="255"></div>
+        <div><label for="new-email">Email</label><input id="new-email" type="email" required maxlength="254"></div>
+        <div><label for="new-password">Password (mínimo 8)</label><input id="new-password" type="password" required minlength="8" maxlength="72"></div>
+        <div>
+          <label for="new-role">Role</label>
+          <select id="new-role"></select>
+        </div>
+      </div>
+      <div class="actions"><button type="submit" id="create-btn">Criar conta</button></div>
+    </form>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script>
+  Mober.renderNav("admin-users.html");
+  const session = Mober.requireRole("ADMIN");
+
+  let users = [];
+
+  function renderStats() {
+    const count = (fn) => users.filter(fn).length;
+    document.getElementById("s-total").textContent = users.length;
+    document.getElementById("s-courier").textContent = count(u => u.role === "COURIER");
+    document.getElementById("s-staff").textContent = count(u => u.role !== "COURIER");
+    document.getElementById("s-suspended").textContent = count(u => u.suspended);
+  }
+
+  function renderTable() {
+    const term = document.getElementById("filter").value.trim().toLowerCase();
+    const visible = users.filter(u =>
+      !term || u.name.toLowerCase().includes(term) || u.email.toLowerCase().includes(term));
+
+    const body = document.getElementById("users-body");
+    body.textContent = "";
+    if (visible.length === 0) {
+      body.append(Mober.el("tr", {}, Mober.el("td", { colspan: 5, class: "muted" }, "Nenhuma conta encontrada.")));
+      return;
+    }
+    visible.forEach(u => body.append(userRow(u)));
+  }
+
+  function userRow(u) {
+    const isSelf = u.id === session.user.id;
+
+    // Role: altera ao escolher outro valor
+    const roleSelect = Mober.el("select", {
+      "aria-label": "Role de " + u.name,
+      disabled: isSelf ? "" : null,
+      title: isSelf ? "Não podes alterar a tua própria conta" : "",
+      onchange: (event) => changeUser(u, { role: event.target.value }),
+    }, Object.entries(Mober.ROLE_LABELS).map(([value, label]) =>
+      Mober.el("option", { value, selected: value === u.role ? "selected" : null }, label)));
+
+    const toggle = Mober.el("button", {
+      type: "button",
+      class: u.suspended ? "ghost" : "danger",
+      disabled: isSelf ? "" : null,
+      onclick: () => changeUser(u, { suspended: !u.suspended }),
+    }, u.suspended ? "Reativar" : "Suspender");
+
+    return Mober.el("tr", {},
+      Mober.el("td", {}, u.name),
+      Mober.el("td", {}, u.email),
+      Mober.el("td", {}, roleSelect),
+      Mober.el("td", {}, Mober.statusBadge(u.suspended)),
+      Mober.el("td", {}, toggle));
+  }
+
+  async function loadUsers() {
+    try {
+      users = await Mober.api.listUsers();
+      renderStats();
+      renderTable();
+      Mober.showMsg("table-msg", "");
+    } catch (e) {
+      Mober.showMsg("table-msg", e.message);
+    }
+  }
+
+  async function changeUser(user, changes) {
+    try {
+      await Mober.api.updateUser(user.id, changes);
+      Mober.showMsg("table-msg", "Conta de " + user.name + " atualizada.", true);
+    } catch (e) {
+      Mober.showMsg("table-msg", e.message);
+    }
+    loadUsers(); // mostra o estado real, também em caso de erro
+  }
+
+  document.getElementById("filter").addEventListener("input", renderTable);
+  document.getElementById("reload-btn").addEventListener("click", loadUsers);
+
+  // Opções de role a partir da lista conhecida no front-end
+  const roleSelect = document.getElementById("new-role");
+  Object.entries(Mober.ROLE_LABELS).forEach(([value, label]) =>
+    roleSelect.append(Mober.el("option", { value }, label + " (" + value + ")")));
+
+  document.getElementById("create-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = document.getElementById("create-btn");
+    button.disabled = true;
+    try {
+      await Mober.api.createUser(
+        document.getElementById("new-name").value,
+        document.getElementById("new-email").value,
+        document.getElementById("new-password").value,
+        roleSelect.value
+      );
+      Mober.showMsg("create-msg", "Conta criada.", true);
+      event.target.reset();
+      loadUsers();
+    } catch (e) {
+      Mober.showMsg("create-msg", e.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  if (session) loadUsers();
+</script>
+</body>
+</html>

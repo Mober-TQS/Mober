@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · A tua conta</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main id="content">
+  <h1>A tua conta</h1>
+  <p class="muted">Os teus dados e a sessão iniciada neste browser.</p>
+
+  <div class="card">
+    <h2>Dados da conta</h2>
+    <dl class="kv" id="profile"><dt>A carregar…</dt><dd></dd></dl>
+  </div>
+
+  <div class="card">
+    <h2>Sessão iniciada</h2>
+    <div id="msg" class="msg" role="status" aria-live="polite"></div>
+    <p class="muted" id="session-info"></p>
+    <div class="actions">
+      <button type="button" id="refresh-btn">Manter sessão ativa</button>
+    </div>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script>
+  Mober.renderNav("profile.html");
+  const session = Mober.requireLogin();
+
+  function renderSessionInfo() {
+    const s = Mober.getSession();
+    document.getElementById("session-info").textContent =
+      "Sessão válida até " + Mober.formatDate(s.expiresAt) + ".";
+  }
+
+  function renderProfile(user) {
+    const dl = document.getElementById("profile");
+    dl.textContent = "";
+    [
+      ["Nome", user.name],
+      ["Email", user.email],
+      ["Role", Mober.ROLE_LABELS[user.role] || user.role],
+      ["Estado", user.suspended ? "Suspensa" : "Ativa"],
+      ["ID", user.id],
+    ].forEach(([label, value]) => {
+      dl.append(Mober.el("dt", {}, label), Mober.el("dd", {}, value));
+    });
+  }
+
+  async function load() {
+    try {
+      // Vai buscar os dados à base de dados: reflete alterações feitas por um administrador
+      const user = await Mober.api.me();
+      session.user = user;
+      Mober.saveSession(session);
+      renderProfile(user);
+      renderSessionInfo();
+    } catch (e) {
+      Mober.showMsg("msg", e.message);
+    }
+  }
+
+  document.getElementById("refresh-btn").addEventListener("click", async () => {
+    try {
+      const renewed = await Mober.api.refresh();
+      Mober.saveSession(renewed);
+      Mober.showMsg("msg", "Sessão prolongada.", true);
+      renderSessionInfo();
+    } catch (e) {
+      Mober.showMsg("msg", e.message);
+    }
+  });
+
+  if (session) {
+    renderProfile(session.user);
+    renderSessionInfo();
+    load();
+  }
+</script>
+</body>
+</html>

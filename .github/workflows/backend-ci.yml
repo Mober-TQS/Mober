@@ -32,7 +32,7 @@ jobs:
 
       - name: Analyze backend and check Quality Gate
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8.5.0
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         with:
           projectBaseDir: backend
           args: >
@@ -40,4 +40,109 @@ jobs:
             -Dsonar.projectKey=Mober-TQS_Mober
             -Dsonar.java.binaries=target/classes
             -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+            -Dsonar.coverage.exclusions=src/main/resources/static/**
             -Dsonar.qualitygate.wait=true
+
+      - name: Import test results into Xray
+        if: ${{ !cancelled() && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') }}
+        working-directory: backend
+        env:
+          XRAY_CLIENT_ID: ${{ secrets.XRAY_CLIENT_ID }}
+          XRAY_CLIENT_SECRET: ${{ secrets.XRAY_CLIENT_SECRET }}
+        run: |
+          XRAY=https://xray.cloud.getxray.app/api/v2
+          TOKEN=$(printf '{"client_id":"%s","client_secret":"%s"}' "$XRAY_CLIENT_ID" "$XRAY_CLIENT_SECRET" \
+            | curl -sS --fail-with-body -H "Content-Type: application/json" --data @- $XRAY/authenticate \
+            | tr -d '"')
+          if [ -f target/cucumber-reports/cucumber.json ]; then
+            curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+              --data-binary @target/cucumber-reports/cucumber.json "$XRAY/import/execution/cucumber"
+          fi
+          if [ -f target/failsafe-reports/TEST-pt.ua.tqs.mober.user.AuthIT.xml ]; then
+            curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" -H "Content-Type: text/xml" \
+              --data-binary @target/failsafe-reports/TEST-pt.ua.tqs.mober.user.AuthIT.xml \
+              "$XRAY/import/execution/junit?projectKey=SCRUM"
+          fi
+
+  # CD: só corre num push para a main (ou seja, depois de um merge) e só se o job build passar,
+  # incluindo os testes e o Quality Gate do SonarQube Cloud. Os PRs nunca chegam a estes jobs.
+  image:
+    name: Publish backend image
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/mober-tqs/mober-backend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A imagem é construída aqui e não na VM, para a VM só ter de fazer pull (recursos limitados)
+      - name: Build and push backend image
+        run: |
+          docker build \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" backend
+          docker push --all-tags "$IMAGE"
+
+  deploy:
+    name: Deploy to deti-tqs-16
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Self-hosted runner instalado na VM do grupo
+    runs-on: [self-hosted, mober-vm]
+    environment:
+      name: production
+      url: http://deti-tqs-16.ua.pt:8080/api/status
+    # Dois merges seguidos fazem deploy um de cada vez, nunca em paralelo
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      MOBER_JWT_SECRET: ${{ secrets.MOBER_JWT_SECRET }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # O nome de projeto fixo (-p mober) mantém o volume da base de dados entre deploys
+      - name: Pull and start the application
+        run: |
+          docker compose -p mober pull backend
+          docker compose -p mober up -d --no-build database backend
+
+      - name: Smoke test /api/status
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/api/status; then exit 0; fi
+            sleep 5
+          done
+          echo "A aplicação não respondeu em /api/status"
+          docker compose -p mober logs --tail 200 backend
+          exit 1
+
+      # Apaga imagens antigas que já não estão em uso, para não encher o disco da VM
+      - name: Remove unused images
+        if: always()
+        run: docker image prune -af

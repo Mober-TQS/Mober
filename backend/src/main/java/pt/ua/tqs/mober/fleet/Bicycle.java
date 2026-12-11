@@ -1,0 +1,125 @@
+package pt.ua.tqs.mober.fleet;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+/** Bicicleta elétrica da frota. Nunca é apagada: a retirada é um estado final que preserva o histórico. */
+@Entity
+@Table(name = "bicycle")
+public class Bicycle {
+
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	private Long id;
+
+	/** Identificador de negócio, imutável; é o que o simulador envia em {@code vehicleId}. */
+	@Column(nullable = false, unique = true, updatable = false, length = 64)
+	private String fleetId;
+
+	/** Hub cujo lugar a bicicleta ocupa; vazio em viagem, em manutenção ou retirada. */
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "current_hub_id")
+	private Hub currentHub;
+
+	@Enumerated(EnumType.STRING)
+	@Column(nullable = false)
+	private BicycleStatus status;
+
+	/**
+	 * Desconhecida até chegar a primeira leitura de telemetria ou o primeiro registo do operador depois de uma
+	 * troca de bateria: nunca é inventada no registo da bicicleta.
+	 */
+	@Column(precision = 5, scale = 2)
+	private BigDecimal batteryPercent;
+
+	/** Quando o operador registou a bateria; vazio se nunca o fez. Permite decidir entre este valor e a telemetria. */
+	@Column
+	private Instant batteryUpdatedAt;
+
+	@Column(nullable = false)
+	private boolean faultBlocked;
+
+	protected Bicycle() {
+		// exigido pelo JPA
+	}
+
+	/** Uma bicicleta nova começa sempre {@link BicycleStatus#DISPONIVEL}, num hub. */
+	public Bicycle(String fleetId, Hub hub) {
+		this.fleetId = fleetId;
+		this.currentHub = hub;
+		this.status = BicycleStatus.DISPONIVEL;
+	}
+
+	/**
+	 * Elegível para reserva ou levantamento: disponível, num hub ativo, bateria conhecida e pelo menos igual ao
+	 * mínimo, sem avaria. O mínimo é o configurado em {@link FleetProperties#minBatteryPercent()}.
+	 */
+	public boolean isEligibleForBooking(BigDecimal minBattery) {
+		return status == BicycleStatus.DISPONIVEL
+				&& currentHub != null
+				&& currentHub.isActive()
+				&& !faultBlocked
+				&& batteryPercent != null
+				&& batteryPercent.compareTo(minBattery) >= 0;
+	}
+
+	public Long getId() {
+		return id;
+	}
+
+	public String getFleetId() {
+		return fleetId;
+	}
+
+	public Hub getCurrentHub() {
+		return currentHub;
+	}
+
+	void setCurrentHub(Hub currentHub) {
+		this.currentHub = currentHub;
+	}
+
+	public BicycleStatus getStatus() {
+		return status;
+	}
+
+	void setStatus(BicycleStatus status) {
+		this.status = status;
+	}
+
+	public BigDecimal getBatteryPercent() {
+		return batteryPercent;
+	}
+
+	void setBatteryPercent(BigDecimal batteryPercent) {
+		this.batteryPercent = batteryPercent;
+	}
+
+	public Instant getBatteryUpdatedAt() {
+		return batteryUpdatedAt;
+	}
+
+	void setBatteryUpdatedAt(Instant batteryUpdatedAt) {
+		this.batteryUpdatedAt = batteryUpdatedAt;
+	}
+
+	public boolean isFaultBlocked() {
+		return faultBlocked;
+	}
+
+	void setFaultBlocked(boolean faultBlocked) {
+		this.faultBlocked = faultBlocked;
+	}
+}

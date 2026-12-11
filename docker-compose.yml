@@ -1,0 +1,91 @@
+services:
+  database:
+    image: postgres:17-alpine
+    container_name: mober-database
+    environment:
+      POSTGRES_DB: mober
+      POSTGRES_USER: ${DB_USER:-mober}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-mober}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - database-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    # Em CI/CD a imagem vem do GHCR (IMAGE_TAG = commit); localmente é construída a partir de ./backend
+    image: ghcr.io/mober-tqs/mober-backend:${IMAGE_TAG:-latest}
+    build:
+      context: ./backend
+    container_name: mober-backend
+    environment:
+      DB_URL: jdbc:postgresql://database:5432/mober
+      DB_USER: ${DB_USER:-mober}
+      DB_PASSWORD: ${DB_PASSWORD:-mober}
+      MOBER_JWT_SECRET: ${MOBER_JWT_SECRET:-}
+      MOBER_ADMIN_EMAIL: ${MOBER_ADMIN_EMAIL:-}
+      MOBER_ADMIN_PASSWORD: ${MOBER_ADMIN_PASSWORD:-}
+    ports:
+      - "${MOBER_PORT:-8080}:8080"
+    depends_on:
+      database:
+        condition: service_healthy
+    mem_limit: 768m
+    restart: unless-stopped
+
+  broker:
+    image: eclipse-mosquitto:2.0.22
+    container_name: mober-mqtt-broker
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    ports:
+      - "1883:1883"
+
+  simulator:
+    build:
+      context: ./simulator
+    container_name: mober-telemetry-simulator
+    environment:
+      SIMULATOR_MQTT_HOST: broker
+      SIMULATOR_MQTT_PORT: 1883
+      SIMULATOR_SCENARIO_FILE: classpath:scenarios/mober.yml
+    depends_on:
+      - broker
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: mober-prometheus
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - backend
+    mem_limit: 256m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: mober-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    mem_limit: 256m
+    restart: unless-stopped
+
+volumes:
+  database-data:
+  grafana-data:
