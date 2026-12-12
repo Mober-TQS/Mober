@@ -37,8 +37,9 @@ export function requestLocation(geolocation) {
   });
 }
 
-export function availabilityUrl(coords) {
+export function availabilityUrl(coords, replacements = false) {
+  const path = replacements ? "/api/hubs/availability/replacements" : "/api/hubs/availability";
   return coords
-    ? `/api/hubs/availability?${new URLSearchParams(coords)}`
-    : "/api/hubs/availability";
+    ? `${path}?${new URLSearchParams(coords)}`
+    : path;
 }

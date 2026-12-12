@@ -104,6 +104,11 @@ const Mober = (() => {
     register: (name, email, password) =>
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
+    activeRide: () => request("/api/rides/me/active"),
+    startPickup: (requestId, bicycleFleetId) => request("/api/rides/pickups", {
+      method: "POST", body: JSON.stringify({ requestId, bicycleFleetId }),
+    }),
+    pickupStatus: (requestId) => request("/api/rides/pickups/" + encodeURIComponent(requestId)),
     activeReservation: () => request("/api/reservations/me/active"),
     reserve: (bicycleFleetId) => request("/api/reservations", {
       method: "POST", body: JSON.stringify({ bicycleFleetId }),

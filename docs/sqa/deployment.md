@@ -196,6 +196,12 @@ df -h / && sudo docker system df
 | A VM deixa de responder pela VPN depois de um deploy | Uma rede Docker ficou em `172.18.x.x`. Confirma `/etc/docker/daemon.json` e vê as redes com `sudo docker network inspect $(sudo docker network ls -q) \| grep Subnet`. |
 | Disco cheio | `sudo docker system df`; apaga imagens sem uso com `sudo docker image prune -af` (nunca com `--volumes`). |
 
+### Levantamentos que exigem revisão manual
+
+A recuperação usa até três comandos de desbloqueio por tentativa, incluindo o inicial. O limite é configurável em `mober.pickup.max-unlock-attempts`. Se o resultado continuar incerto, o mapa mostra a referência da tentativa. Um operador ou administrador deve verificar que a bicicleta está no posto de levantamento e fisicamente bloqueada antes de confirmar a resolução no Swagger com `POST /api/pickup-reviews/{requestId}/confirm-secured`. A confirmação liberta a bicicleta e a caução.
+
+No arranque, o backend migra chaves estrangeiras antigas de `usage_period.usage_id` que apontavam para `fleet_usage`. A migração conserva os IDs e os dados históricos. Se as duas tabelas contiverem IDs sobrepostos ou dados incompatíveis, o arranque falha para que a equipa possa reconciliar os registos sem perder o histórico.
+
 ### Reinstalar o runner
 
 Se for preciso registar o runner de novo (por exemplo, se for removido no GitHub):

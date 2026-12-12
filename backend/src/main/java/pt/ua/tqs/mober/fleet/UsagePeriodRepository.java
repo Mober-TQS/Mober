@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -7,6 +8,24 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 interface UsagePeriodRepository extends JpaRepository<UsagePeriod, Long> {
+
+	Optional<UsagePeriod> findByActiveUsageId(Long usageId);
+	Optional<UsagePeriod> findByActiveBicycleId(Long bicycleId);
+
+	interface RideDetails {
+		Long getUsageId();
+		String getFleetId();
+		String getHubIdentifier();
+		String getHubName();
+		Instant getStartedAt();
+	}
+
+	@Query("""
+			select p.usage.id as usageId, p.bicycle.fleetId as fleetId,
+			       p.pickupHub.identifier as hubIdentifier, p.pickupHub.name as hubName, p.startedAt as startedAt
+			from UsagePeriod p where p.reservation.id = :reservationId
+			""")
+	Optional<RideDetails> findRideDetailsByReservationId(Long reservationId);
 
 	/** O período aberto do estafeta: a bicicleta que tem consigo, se tiver alguma. */
 	@Query("select p from UsagePeriod p where p.usage.activeUserId = :userId and p.activeUsageId is not null")

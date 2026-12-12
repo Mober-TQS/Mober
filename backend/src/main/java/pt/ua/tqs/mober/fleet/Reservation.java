@@ -9,7 +9,7 @@ import pt.ua.tqs.mober.user.User;
 @Entity
 @Table(name = "reservation")
 class Reservation {
-    enum Status { ATIVA, LEVANTADA, EXPIRADA }
+    enum Status { ATIVA, EXPIRADA, LEVANTADA }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -49,8 +49,8 @@ class Reservation {
         }
     }
 
-    /** Cumprida: o estafeta levantou a bicicleta (BR-EST08-02). */
     void pickUp() {
+        if (status != Status.ATIVA) throw new IllegalStateException("A reserva não está ativa.");
         status = Status.LEVANTADA;
         activeUserId = null;
         activeBicycleId = null;

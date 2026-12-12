@@ -35,9 +35,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * O que fica gravado em cada passo, da reserva ao ticket atribuído (US-EST-08). Os pedidos passam pela API real e as
  * verificações leem as tabelas do PostgreSQL.
  */
-@SpringBootTest
+@SpringBootTest(properties = {"mober.pricing.price-per-km=0.11", "mober.pricing.late-fee-per-hour=3.25"})
 @AutoConfigureMockMvc
-@Import(TestDatabaseConfig.class)
+@Import({TestDatabaseConfig.class, pt.ua.tqs.mober.fleet.PickupMqttTestConfig.class})
 class RideFlowIT {
 
 	@Autowired
@@ -76,7 +76,7 @@ class RideFlowIT {
 	/** A base é partilhada com outros testes; a ordem respeita as referências entre as tabelas. */
 	@AfterEach
 	void clean() {
-		JdbcTestUtils.deleteFromTables(jdbc, "maintenance_ticket", "fault_report", "usage_period", "usage",
+		JdbcTestUtils.deleteFromTables(jdbc, "pickup_command", "pickup_attempt", "deposit_authorization", "maintenance_ticket", "fault_report", "usage_period", "usage",
 				"reservation", "bicycle", "hub", "users");
 	}
 
@@ -112,7 +112,10 @@ class RideFlowIT {
 				.containsEntry("user_id", courier.getId())
 				.containsEntry("status", "ATIVA")
 				.containsEntry("ended_at", null)
-				.containsEntry("active_user_id", courier.getId());
+				.containsEntry("active_user_id", courier.getId())
+				.containsEntry("price_per_km", new java.math.BigDecimal("0.11"))
+				.containsEntry("late_fee_per_hour", new java.math.BigDecimal("3.25"));
+		assertThat(row("select * from deposit_authorization")).containsEntry("status", "AUTHORIZED");
 		assertThat(holds("select return_due_at - started_at = interval '10 hours' from usage")).isTrue();
 		assertThat(row("select * from usage_period"))
 				.containsEntry("usage_id", usage.get("id"))

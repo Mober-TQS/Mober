@@ -125,6 +125,7 @@ class FleetService {
 		}
 		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
 				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		requireNoPendingPickup(bicycle);
 		BicycleStatus current = bicycle.getStatus();
 		if (!current.canTransitionTo(target)) {
 			throw new FleetException.InvalidTransition("Transição não permitida: %s -> %s".formatted(current, target));
@@ -155,6 +156,7 @@ class FleetService {
 		}
 		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
 				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		requireNoPendingPickup(bicycle);
 		if (bicycle.getStatus() != BicycleStatus.DISPONIVEL) {
 			throw new FleetException.NotAvailable(
 					"Só se movem bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
@@ -178,6 +180,7 @@ class FleetService {
 	BicycleView recordBattery(String fleetId, int percent) {
 		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
 				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		requireNoPendingPickup(bicycle);
 		if (bicycle.getStatus() != BicycleStatus.DISPONIVEL) {
 			throw new FleetException.NotAvailable(
 					"Só se regista a bateria de bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
@@ -195,6 +198,12 @@ class FleetService {
 			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
 		}
 		placeInHub(bicycle, hubIdentifier);
+	}
+
+	private void requireNoPendingPickup(Bicycle bicycle) {
+		if (bicycle.hasPendingPickup()) {
+			throw new FleetException.NotAvailable("A bicicleta tem um levantamento pendente.");
+		}
 	}
 
 	/**

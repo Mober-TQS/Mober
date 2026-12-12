@@ -32,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Contrato HTTP do levantamento e permissões (BR-EST08-08), com a segurança real e o serviço simulado. */
-@WebMvcTest(RideController.class)
+@WebMvcTest({RideController.class, ActiveRideController.class})
 @Import(SecurityConfig.class)
 class RideControllerTest {
 
@@ -51,9 +51,18 @@ class RideControllerTest {
 	@MockitoBean
 	UserRepository users;
 
+	@MockitoBean
+	java.time.Clock clock;
+
+	@MockitoBean
+	UsageRepository usages;
+
+	@MockitoBean
+	UsagePeriodRepository periods;
+
 	@Test
 	void picksUpTheBicycleOfTheCourierInTheToken() throws Exception {
-		when(service.pickUp(5L)).thenReturn(RIDE);
+		when(service.pickUp(5L)).thenReturn(new RideService.ReservedPickup(RIDE, null));
 
 		send(Role.COURIER, post("/api/rides"))
 				.andExpect(status().isCreated())
@@ -75,7 +84,15 @@ class RideControllerTest {
 
 	@Test
 	void showsTheOpenRide() throws Exception {
-		when(service.active(5L)).thenReturn(Optional.of(RIDE));
+		Usage usage = org.mockito.Mockito.mock(Usage.class);
+		UsagePeriod period = org.mockito.Mockito.mock(UsagePeriod.class);
+		Bicycle bicycle = org.mockito.Mockito.mock(Bicycle.class);
+		when(usage.getId()).thenReturn(3L);
+		when(period.getBicycle()).thenReturn(bicycle);
+		when(period.getPickupHub()).thenReturn(new Hub("hub-forum", "Fórum", java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, 3));
+		when(bicycle.getFleetId()).thenReturn("bike-1");
+		when(usages.findByActiveUserId(5L)).thenReturn(Optional.of(usage));
+		when(periods.findByActiveUsageId(3L)).thenReturn(Optional.of(period));
 
 		send(Role.COURIER, get("/api/rides/me/active"))
 				.andExpect(status().isOk())
@@ -84,7 +101,7 @@ class RideControllerTest {
 
 	@Test
 	void withoutAnOpenRideThereIsNoContent() throws Exception {
-		when(service.active(5L)).thenReturn(Optional.empty());
+		when(usages.findByActiveUserId(5L)).thenReturn(Optional.empty());
 
 		send(Role.COURIER, get("/api/rides/me/active")).andExpect(status().isNoContent());
 	}

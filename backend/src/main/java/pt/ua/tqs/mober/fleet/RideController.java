@@ -6,11 +6,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import pt.ua.tqs.mober.OpenApiConfig;
@@ -30,15 +30,14 @@ class RideController {
 
 	/** Não leva corpo: levanta a bicicleta da reserva ativa de quem faz o pedido. */
 	@PostMapping
-	ResponseEntity<RideService.RideView> pickUp(@AuthenticationPrincipal Jwt jwt) {
-		return ResponseEntity.status(HttpStatus.CREATED).body(rides.pickUp(Long.valueOf(jwt.getSubject())));
+	@Operation(summary = "Levantar a bicicleta da reserva ativa",
+			description = "Usa o mesmo fluxo com caução e MQTT. Se devolver 202, consulta a tentativa pelo requestId.")
+	ResponseEntity<?> pickUp(@AuthenticationPrincipal Jwt jwt) {
+		var result = rides.pickUp(Long.valueOf(jwt.getSubject()));
+		if (result.ride() != null) return ResponseEntity.status(HttpStatus.CREATED).body(result.ride());
+		return ResponseEntity.accepted().body(result.attempt());
 	}
 
-	@GetMapping("/me/active")
-	ResponseEntity<RideService.RideView> active(@AuthenticationPrincipal Jwt jwt) {
-		return rides.active(Long.valueOf(jwt.getSubject())).map(ResponseEntity::ok)
-				.orElseGet(() -> ResponseEntity.noContent().build());
-	}
 
 	@ExceptionHandler(RideConflict.class)
 	ResponseEntity<ProblemDetail> conflict(RideConflict exception) {

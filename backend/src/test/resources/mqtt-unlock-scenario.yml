@@ -1,0 +1,13 @@
+fleetId: mober-fleet-01
+simulation:
+  emissionIntervalSeconds: 10
+  seed: 42
+  faultProbability: 0
+  tripProbability: 0
+hubs:
+  - id: hub-test
+    name: Posto de teste
+    position: { lat: 40.63, lon: -8.65 }
+vehicles:
+  - { id: test-bike-1, type: E_BIKE, hub: hub-test, battery: 95 }
+faults: []

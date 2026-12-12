@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** BR-EST08-07 em PostgreSQL: o estafeta carrega duas vezes em "reportar". */
 @SpringBootTest
-@Import(TestDatabaseConfig.class)
+@Import({TestDatabaseConfig.class, pt.ua.tqs.mober.fleet.PickupMqttTestConfig.class})
 class FaultReportConcurrencyIT {
 
 	@Autowired
@@ -60,6 +60,9 @@ class FaultReportConcurrencyIT {
 	void clean() {
 		tickets.deleteAll();
 		jdbc.update("delete from fault_report");
+		jdbc.update("delete from pickup_command");
+		jdbc.update("delete from pickup_attempt");
+		jdbc.update("delete from deposit_authorization");
 		jdbc.update("delete from usage_period");
 		jdbc.update("delete from usage");
 		jdbc.update("delete from reservation");
