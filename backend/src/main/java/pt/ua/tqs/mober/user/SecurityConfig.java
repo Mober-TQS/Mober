@@ -65,10 +65,12 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/api/hubs/**", "/api/bicycles/**")
 						.hasAnyRole(Role.ADMIN.name(), Role.OPERATOR.name())
 						.requestMatchers("/api/hubs/**", "/api/bicycles/**").hasRole(Role.ADMIN.name())
-						// Tickets: consulta para ADMIN e OPERATOR (US-ADM-02, US-OP-01), assunção para OPERATOR, gestão para ADMIN
+						// Tickets: consulta para ADMIN e OPERATOR (US-ADM-02, US-OP-01), assunção e fecho para OPERATOR
+						// (US-OP-01, US-OP-02), gestão para ADMIN
 						.requestMatchers(HttpMethod.GET, "/api/tickets/**")
 						.hasAnyRole(Role.ADMIN.name(), Role.OPERATOR.name())
-						.requestMatchers(HttpMethod.PATCH, "/api/tickets/*/claim").hasRole(Role.OPERATOR.name())
+						.requestMatchers(HttpMethod.PATCH, "/api/tickets/*/claim", "/api/tickets/*/close")
+						.hasRole(Role.OPERATOR.name())
 						.requestMatchers("/api/tickets/**").hasRole(Role.ADMIN.name())
 						.anyRequest().authenticated())
 				.oauth2ResourceServer(server -> server

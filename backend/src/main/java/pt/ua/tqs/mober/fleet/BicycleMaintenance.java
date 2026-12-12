@@ -20,11 +20,14 @@ public class BicycleMaintenance {
 	private final BicycleRepository bicycles;
 	private final UsagePeriodRepository periods;
 	private final UserRepository users;
+	private final FleetService fleet;
 
-	BicycleMaintenance(BicycleRepository bicycles, UsagePeriodRepository periods, UserRepository users) {
+	BicycleMaintenance(BicycleRepository bicycles, UsagePeriodRepository periods, UserRepository users,
+			FleetService fleet) {
 		this.bicycles = bicycles;
 		this.periods = periods;
 		this.users = users;
+		this.fleet = fleet;
 	}
 
 	/** Bloqueia a bicicleta até ao fim da transação de quem chama, que por isso tem de existir. */
@@ -61,5 +64,32 @@ public class BicycleMaintenance {
 	 */
 	public void blockForFault(Bicycle bicycle) {
 		bicycle.setFaultBlocked(true);
+	}
+
+	/**
+	 * Devolve ao serviço uma bicicleta reparada (BR-MAN-14): retira o impedimento por avaria e, se estiver fora de um
+	 * hub, coloca-a {@code DISPONIVEL} no hub indicado (BR-MAN-16). Uma bicicleta {@code SUSPEITA_AVARIA} passa por
+	 * {@code MANUTENCAO}: a recolha e a reparação acontecem no mesmo fecho. Noutros estados, a bicicleta não muda.
+	 * Quem chama já deve ter a bicicleta bloqueada; o hub é bloqueado aqui (ordem: bicicleta, depois hub).
+	 */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void returnToService(Bicycle bicycle, String hubIdentifier) {
+		switch (bicycle.getStatus()) {
+			case DISPONIVEL -> bicycle.setFaultBlocked(false);
+			case MANUTENCAO, SUSPEITA_AVARIA -> {
+				if (hubIdentifier == null || hubIdentifier.isBlank()) {
+					throw new FleetException.InvalidRequest("É obrigatório indicar o hub onde a bicicleta fica");
+				}
+				fleet.placeInHub(bicycle, hubIdentifier);
+				bicycle.setFaultBlocked(false);
+				if (bicycle.getStatus() == BicycleStatus.SUSPEITA_AVARIA) {
+					bicycle.setStatus(BicycleStatus.MANUTENCAO);
+				}
+				bicycle.setStatus(BicycleStatus.DISPONIVEL);
+			}
+			default -> {
+				// RESERVADA, EM_USO ou RETIRADA: o fecho não mexe na bicicleta
+			}
+		}
 	}
 }

@@ -26,6 +26,8 @@ public class Ticket {
 
 	static final int MAX_DESCRIPTION = 1000;
 
+	static final int MAX_RESOLUTION_NOTES = 1000;
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
@@ -62,6 +64,10 @@ public class Ticket {
 
 	@Column
 	private Instant closedAt;
+
+	/** O que o operador fez para reparar a bicicleta; vazio enquanto o ticket não está concluído. */
+	@Column(length = MAX_RESOLUTION_NOTES)
+	private String resolutionNotes;
 
 	/** Reporte que deu origem ao ticket; vazio nos tickets criados à mão. */
 	@OneToOne(fetch = FetchType.LAZY)
@@ -106,7 +112,16 @@ public class Ticket {
 		this.status = TicketStatus.EM_CURSO;
 	}
 
-	/** Só regista a conclusão; o resto do fluxo (notas, bicicleta) é da US-OP-02. */
+	/** Regista a reparação e conclui o ticket, que tem de estar em curso (BR-MAN-12, BR-MAN-13). */
+	void resolve(String notes, Instant when) {
+		if (status != TicketStatus.EM_CURSO) {
+			throw new IllegalStateException("Só um ticket em curso pode ser fechado");
+		}
+		this.resolutionNotes = notes;
+		close(when);
+	}
+
+	/** Só regista a conclusão: o estado e a data. */
 	void close(Instant when) {
 		this.status = TicketStatus.CONCLUIDO;
 		this.closedAt = when;
@@ -165,6 +180,10 @@ public class Ticket {
 
 	public Instant getClosedAt() {
 		return closedAt;
+	}
+
+	public String getResolutionNotes() {
+		return resolutionNotes;
 	}
 
 	FaultReport getFaultReport() {

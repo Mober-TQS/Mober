@@ -44,7 +44,10 @@ public class Bicycle {
 	@Column(precision = 5, scale = 2)
 	private BigDecimal batteryPercent;
 
-	/** Quando o operador registou a bateria; vazio se nunca o fez. Permite decidir entre este valor e a telemetria. */
+	/**
+	 * Hora do valor atual da bateria, registado pelo operador ou recebido por telemetria; vazio se não houver nenhum.
+	 * Vale sempre o mais recente.
+	 */
 	@Column
 	private Instant batteryUpdatedAt;
 

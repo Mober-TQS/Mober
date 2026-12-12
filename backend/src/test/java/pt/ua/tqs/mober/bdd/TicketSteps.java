@@ -17,6 +17,7 @@ import pt.ua.tqs.mober.maintenance.Ticket;
 import pt.ua.tqs.mober.maintenance.TicketRepository;
 import pt.ua.tqs.mober.maintenance.TicketStatus;
 import pt.ua.tqs.mober.maintenance.TicketTestData;
+import pt.ua.tqs.mober.maintenance.TicketType;
 import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,7 +25,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-/** Passos dos tickets de manutenção (US-ADM-02); as sessões e a última resposta são as de {@link FleetSteps}. */
+/**
+ * Passos dos tickets de manutenção (US-ADM-02, US-OP-01, US-OP-02); as sessões e a última resposta são as de
+ * {@link FleetSteps}.
+ */
 public class TicketSteps {
 
 	@Autowired
@@ -152,6 +156,77 @@ public class TicketSteps {
 	@Then("a lista de tickets mostra por ordem os SLA {string}")
 	public void listShowsSlas(String slas) {
 		assertThat(context.<List<String>>read("$[*].sla")).containsExactly(slas.split(", "));
+	}
+
+	// ---- fecho (US-OP-02) ----
+
+	@When("o utilizador {string} assume o ticket {string} da bicicleta {string}")
+	public void userClaims(String email, String type, String fleetId) throws Exception {
+		send(email, patch("/api/tickets/" + ticket(type, fleetId).getId() + "/claim"));
+	}
+
+	@When("o utilizador {string} fecha o ticket {string} da bicicleta {string} com as notas {string}")
+	public void userCloses(String email, String type, String fleetId, String notes) throws Exception {
+		close(email, ticket(type, fleetId).getId(), notes, null);
+	}
+
+	@When("o utilizador {string} fecha o ticket {string} da bicicleta {string} com as notas {string} e o hub {string}")
+	public void userClosesIntoHub(String email, String type, String fleetId, String notes, String hub)
+			throws Exception {
+		close(email, ticket(type, fleetId).getId(), notes, hub);
+	}
+
+	@When("o utilizador {string} fecha o ticket {string} da bicicleta {string} com notas de {int} caracteres")
+	public void userClosesWithNotesOfLength(String email, String type, String fleetId, int length) throws Exception {
+		close(email, ticket(type, fleetId).getId(), "a".repeat(length), null);
+	}
+
+	@When("o utilizador {string} fecha o ticket {long} com as notas {string}")
+	public void userClosesById(String email, long id, String notes) throws Exception {
+		close(email, id, notes, null);
+	}
+
+	@Then("o ticket {string} da bicicleta {string} está {string}")
+	public void ticketHasStatus(String type, String fleetId, String status) {
+		assertThat(ticket(type, fleetId).getStatus()).isEqualTo(TicketStatus.valueOf(status));
+	}
+
+	@Then("o ticket {string} da bicicleta {string} está {string} com as notas {string}")
+	public void ticketHasNotes(String type, String fleetId, String status, String notes) {
+		Ticket persisted = ticket(type, fleetId);
+		assertThat(persisted.getStatus()).isEqualTo(TicketStatus.valueOf(status));
+		assertThat(persisted.getResolutionNotes()).isEqualTo(notes);
+	}
+
+	@Then("o ticket {string} da bicicleta {string} está {string} atribuído a {string}")
+	public void ticketIsAssignedTo(String type, String fleetId, String status, String email) {
+		Ticket persisted = ticket(type, fleetId);
+		assertThat(persisted.getStatus()).isEqualTo(TicketStatus.valueOf(status));
+		assertThat(persisted.getAssignee().getId()).isEqualTo(users.findByEmail(email).orElseThrow().getId());
+	}
+
+	/** O SLA é calculado em cada leitura e não é guardado: vê-se na resposta do fecho. */
+	@Then("o ticket {string} da bicicleta {string} está {string} com o SLA {string}")
+	public void closedTicketHasSla(String type, String fleetId, String status, String sla) {
+		assertThat(context.<String>read("$.type")).isEqualTo(type);
+		assertThat(context.<String>read("$.fleetId")).isEqualTo(fleetId);
+		assertThat(context.<String>read("$.status")).isEqualTo(status);
+		assertThat(context.<String>read("$.sla")).isEqualTo(sla);
+	}
+
+	/** O ticket de um tipo de uma bicicleta: nos cenários, cada bicicleta tem no máximo um de cada tipo. */
+	private Ticket ticket(String type, String fleetId) {
+		return tickets.findAllWithDetails().stream()
+				.filter(candidate -> candidate.getBicycle().getFleetId().equals(fleetId)
+						&& candidate.getType() == TicketType.valueOf(type))
+				.findFirst().orElseThrow();
+	}
+
+	/** O hub só vai no pedido quando o cenário o indica. */
+	private void close(String email, long id, String notes, String hub) throws Exception {
+		String body = hub == null ? "{\"notes\":\"%s\"}".formatted(notes)
+				: "{\"notes\":\"%s\",\"hubIdentifier\":\"%s\"}".formatted(notes, hub);
+		send(email, patch("/api/tickets/" + id + "/close").contentType(MediaType.APPLICATION_JSON).content(body));
 	}
 
 	private void send(String email, MockHttpServletRequestBuilder request) throws Exception {

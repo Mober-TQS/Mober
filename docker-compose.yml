@@ -30,11 +30,18 @@ services:
       MOBER_JWT_SECRET: ${MOBER_JWT_SECRET:-}
       MOBER_ADMIN_EMAIL: ${MOBER_ADMIN_EMAIL:-}
       MOBER_ADMIN_PASSWORD: ${MOBER_ADMIN_PASSWORD:-}
+      # Telemetria do simulador e os mesmos hubs/bicicletas do cenário que ele publica
+      MOBER_TELEMETRY_MQTT_HOST: broker
+      MOBER_SEED_SCENARIO: file:/config/mober.yml
+    volumes:
+      - ./simulator/src/main/resources/scenarios/mober.yml:/config/mober.yml:ro
     ports:
       - "${MOBER_PORT:-8080}:8080"
     depends_on:
       database:
         condition: service_healthy
+      broker:
+        condition: service_started
     mem_limit: 768m
     restart: unless-stopped
 
@@ -42,10 +49,15 @@ services:
     image: eclipse-mosquitto:2.0.22
     container_name: mober-mqtt-broker
     command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    # Sem autenticação: só acessível na própria máquina. O backend e o simulador usam a rede interna do compose
     ports:
-      - "1883:1883"
+      - "127.0.0.1:1883:1883"
+    mem_limit: 64m
+    restart: unless-stopped
 
   simulator:
+    # Como o backend: em CI/CD a imagem vem do GHCR; localmente é construída a partir de ./simulator
+    image: ghcr.io/mober-tqs/mober-simulator:${IMAGE_TAG:-latest}
     build:
       context: ./simulator
     container_name: mober-telemetry-simulator
@@ -55,6 +67,7 @@ services:
       SIMULATOR_SCENARIO_FILE: classpath:scenarios/mober.yml
     depends_on:
       - broker
+    mem_limit: 256m
     restart: unless-stopped
 
   prometheus:

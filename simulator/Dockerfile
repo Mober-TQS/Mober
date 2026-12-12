@@ -15,4 +15,5 @@ RUN addgroup -S app && adduser -S app -G app
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 USER app
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+# Size the heap from the container memory limit (mem_limit in docker-compose.yml), not the host RAM.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]

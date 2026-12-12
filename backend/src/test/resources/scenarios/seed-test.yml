@@ -1,0 +1,13 @@
+# Cenário pequeno para o ScenarioFleetSeedIT: 2 hubs, 3 bicicletas.
+hubs:
+  - id: hub-forum
+    name: Forum Aveiro
+    position: { lat: 40.6412, lon: -8.6501 }
+  - id: hub-cais
+    name: Cais da Fonte Nova
+    position: { lat: 40.6392, lon: -8.6442 }
+
+vehicles:
+  - { id: bike-forum-1, hub: hub-forum }
+  - { id: bike-forum-2, hub: hub-forum }
+  - { id: bike-cais-1, hub: hub-cais }
