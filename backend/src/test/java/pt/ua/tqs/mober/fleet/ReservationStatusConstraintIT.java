@@ -58,7 +58,16 @@ class ReservationStatusConstraintIT {
 
 	@AfterEach
 	void clean() {
+		jdbc.update("delete from maintenance_ticket");
+		jdbc.update("delete from fault_report");
+		jdbc.update("delete from pickup_command");
+		jdbc.update("delete from pickup_attempt");
+		jdbc.update("delete from payment");
+		jdbc.update("delete from telemetry_receipt");
+		jdbc.update("delete from usage_period");
+		jdbc.update("delete from usage");
 		reservations.deleteAll();
+		jdbc.update("delete from deposit_authorization");
 		bicycles.deleteAll();
 		hubs.deleteAll();
 		users.deleteAll();
