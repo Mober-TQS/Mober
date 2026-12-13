@@ -59,7 +59,8 @@ class PickupCompensationService {
         if (attempt.getStatus() != PickupAttempt.Status.RECUSA_CONFIRMADA || !bicycle.heldForPickup(key.toString())) {
             throw new IllegalStateException("A tentativa não pode ser compensada automaticamente.");
         }
-        deposits.release(key.toString());
+        String depositKey = attempt.getDepositOperationKey() != null ? attempt.getDepositOperationKey() : key.toString();
+        deposits.release(depositKey);
         bicycle.releasePickup(key.toString());
         attempt.refuseAfterCompensation();
     }

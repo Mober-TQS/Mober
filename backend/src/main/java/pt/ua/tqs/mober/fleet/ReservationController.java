@@ -24,9 +24,11 @@ class ReservationController {
 
     @PostMapping
     ResponseEntity<ReservationService.ReservationView> create(@AuthenticationPrincipal Jwt jwt,
+                                                               @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                                                @Valid @RequestBody CreateRequest request) {
         expiration.expireDue();
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(Long.valueOf(jwt.getSubject()), request.bicycleFleetId()));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(service.create(Long.valueOf(jwt.getSubject()), request.bicycleFleetId(), idempotencyKey));
     }
 
     @GetMapping("/me/active")
