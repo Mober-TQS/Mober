@@ -1,5 +1,6 @@
 package pt.ua.deti.tqs.p11.simulator.contract;
 
+import java.time.Instant;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
@@ -16,16 +17,23 @@ public final class RandomUuids implements Supplier<UUID> {
   private static final long VARIANT_IETF = 0x8000_0000_0000_0000L;
 
   private final RandomGenerator random;
+  private final long runStartMillis;
 
   public RandomUuids(RandomGenerator random) {
+    this(random, Instant.EPOCH);
+  }
+
+  /** Distinguish live runs without consuming extra draws from the simulation generator. */
+  public RandomUuids(RandomGenerator random, Instant runStart) {
     this.random = random;
+    this.runStartMillis = runStart.toEpochMilli();
   }
 
   @Override
   public UUID get() {
     // RFC 9562: 4 version bits and 2 variant bits are fixed, the other 122 bits are random.
     long most = (random.nextLong() & ~VERSION_BITS) | VERSION_4;
-    long least = (random.nextLong() & ~VARIANT_BITS) | VARIANT_IETF;
+    long least = ((random.nextLong() ^ runStartMillis) & ~VARIANT_BITS) | VARIANT_IETF;
     return new UUID(most, least);
   }
 }

@@ -12,6 +12,7 @@ import org.springframework.security.oauth2.jwt.*;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import pt.ua.tqs.mober.user.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -20,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 class RideApiTest {
     @Autowired MockMvc mvc;
+    @Autowired jakarta.persistence.EntityManager entityManager;
     @Autowired UserRepository users;
     @Autowired HubRepository hubs;
     @Autowired BicycleRepository bicycles;
@@ -86,16 +88,19 @@ class RideApiTest {
         Usage ride = rides.saveAndFlush(new Usage(courier, now.minusSeconds(120), java.time.Duration.ofHours(10)));
         periods.saveAndFlush(new UsagePeriod(ride, bike, null, hub, now.minusSeconds(120)));
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryStatus").value("FRESH"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.batteryStatus").value("FRESH"))
+                .andExpect(jsonPath("$.batteryAlert").value("NORMAL"));
         bike.setBatteryUpdatedAt(now.minusSeconds(60));
         bicycles.saveAndFlush(bike);
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.batteryStatus").value("STALE"))
+                .andExpect(jsonPath("$.batteryAlert").doesNotExist())
                 .andExpect(jsonPath("$.batteryPercent").value(45));
         bike.setBatteryUpdatedAt(now.minusSeconds(121));
         bicycles.saveAndFlush(bike);
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.batteryStatus").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.batteryAlert").doesNotExist())
                 .andExpect(jsonPath("$.batteryPercent").doesNotExist());
     }
 
@@ -112,7 +117,36 @@ class RideApiTest {
         telemetry.record(new TelemetryReading("telemetry-bike", new BigDecimal("90"), now.minusSeconds(1)));
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.batteryPercent").value(15.5))
-                .andExpect(jsonPath("$.batteryStatus").value("FRESH"));
+                .andExpect(jsonPath("$.batteryStatus").value("FRESH"))
+                .andExpect(jsonPath("$.batteryAlert").value("NORMAL"));
     }
 
+
+    @Test
+    void replayAfterAnotherReadingCannotOverrideBatteryEvenWithANewerTimestamp() {
+        Hub hub = hubs.saveAndFlush(new Hub("hub-114", "Forum", BigDecimal.ZERO, BigDecimal.ZERO, 3));
+        Bicycle bike = bicycles.saveAndFlush(new Bicycle("bike-114", hub));
+        Instant now = Instant.now();
+        var first = new TelemetryReading("bike-114", BigDecimal.TEN, now.minusSeconds(2));
+        var second = new TelemetryReading("bike-114", new BigDecimal("5"), now.minusSeconds(1));
+        var replay = new TelemetryReading("bike-114", BigDecimal.TEN, now, first.messageId());
+        assertThat(telemetry.record(first)).isTrue();
+        assertThat(telemetry.record(second)).isTrue();
+        assertThat(telemetry.record(replay)).isFalse();
+        assertThat(bike.batteryAlert()).isEqualTo(BatteryAlert.CRITICAL);
+        assertThat(bike.getBatteryUpdatedAt()).isEqualTo(second.timestamp());
+        bike.setBatteryPercent(BigDecimal.valueOf(90));
+        assertThat(bike.batteryAlert()).isEqualTo(BatteryAlert.NORMAL);
+    }
+
+    @Test
+    void legacyBatteryWithoutStoredAlertUsesItsPersistedCharge() {
+        Hub hub = hubs.saveAndFlush(new Hub("legacy-hub", "Forum", BigDecimal.ZERO, BigDecimal.ZERO, 3));
+        Bicycle bike = bicycles.saveAndFlush(new Bicycle("legacy-bike", hub));
+        entityManager.createNativeQuery("update bicycle set battery_percent = 5 where id = ?1")
+                .setParameter(1, bike.getId()).executeUpdate();
+        entityManager.clear();
+        assertThat(bicycles.findByFleetId("legacy-bike").orElseThrow().batteryAlert())
+                .isEqualTo(BatteryAlert.CRITICAL);
+    }
 }

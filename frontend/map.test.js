@@ -668,3 +668,64 @@ test("modo de devolução apresenta mensagem quando todos os postos estão cheio
   assert.equal($("count").textContent, "0");
   assert.match($("stations").textContent, /Não há postos com vagas/);
 });
+
+test("o nível da API prevalece sobre a percentagem truncada nos dois limiares", async () => {
+  let ride = { id: 114, bicycleFleetId: "bike-1", batteryStatus: "FRESH", batteryPercent: 15, batteryAlert: "NORMAL" };
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async () => response(200, ride),
+  });
+  assert.equal($("low-battery-alert").textContent, "");
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  ride = { ...ride, batteryPercent: 5, batteryAlert: "LOW" };
+  $("refresh").click();
+  await flush(); await flush();
+  assert.match($("low-battery-alert").textContent, /Bateria baixa/);
+  assert.equal($("replacement-mode").getAttribute("aria-pressed"), "true");
+  dom.window.close();
+});
+
+test("passar de aviso preventivo a crítico respeita a escolha manual do estafeta", async () => {
+  let ride = { id: 114, bicycleFleetId: "bike-1", batteryStatus: "FRESH", batteryPercent: 15, batteryAlert: "LOW" };
+  let searches = 0;
+  const { $, dom } = await setup(async (url) => {
+    if (String(url).includes("/replacements")) searches++;
+    return response(200, bikeHub());
+  }, { rides: async () => response(200, ride) });
+  assert.equal(searches, 1);
+  $("replacement-mode").click();
+  await flush(); await flush();
+  ride = { ...ride, batteryPercent: 5, batteryAlert: "CRITICAL" };
+  for (let i = 0; i < 2; i++) {
+    $("refresh").click();
+    await flush(); await flush();
+    assert.match($("low-battery-alert").textContent, /Bateria crítica.*assistência elétrica/);
+    assert.ok($("low-battery-alert").classList.contains("error"));
+    assert.equal($("replacement-mode").getAttribute("aria-pressed"), "false");
+  }
+  assert.equal(searches, 1);
+  ride = { ...ride, batteryStatus: "STALE" };
+  $("refresh").click();
+  await flush(); await flush();
+  assert.equal($("low-battery-alert").textContent, "");
+  assert.ok(!$("low-battery-alert").classList.contains("error"));
+  dom.window.close();
+});
+
+test("um salto de 20% para 4% sem classificação da API apresenta só o aviso crítico", async () => {
+  let percent = 20;
+  let searches = 0;
+  const { $, dom } = await setup(async (url) => {
+    if (String(url).includes("/replacements")) searches++;
+    return response(200, bikeHub());
+  }, { rides: async () => response(200, {
+    id: 114, bicycleFleetId: "bike-1", batteryStatus: "FRESH", batteryPercent: percent,
+  }) });
+  percent = 4;
+  $("refresh").click();
+  await flush(); await flush();
+  assert.match($("low-battery-alert").textContent, /Bateria crítica/);
+  assert.doesNotMatch($("low-battery-alert").textContent, /Bateria baixa/);
+  assert.equal(searches, 1);
+  assert.match($("ride-status").textContent, /bike-1/);
+  dom.window.close();
+});

@@ -1,6 +1,8 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -13,6 +15,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -49,6 +53,38 @@ class FleetConcurrencyIT {
 
 	@Autowired
 	BicycleRepository bicycles;
+
+	@Autowired
+	FleetTelemetry telemetry;
+
+	@Autowired
+	TransactionTemplate transactions;
+
+	@RepeatedTest(REPETITIONS)
+	void simultaneousDeliveriesApplyOnce() throws Exception {
+		service.createHub("hub-forum", "Forum", LAT, LON, 1);
+		service.registerBicycle("bike-114", "hub-forum");
+		var reading = new TelemetryReading("bike-114", BigDecimal.TEN, Instant.now());
+		var accepted = new AtomicInteger();
+		Callable<Integer> deliver = () -> telemetry.record(reading) ? accepted.incrementAndGet() : 0;
+		assertThat(runAtTheSameTime(deliver, deliver)).allMatch(Outcome::succeeded);
+		assertThat(accepted.get()).isEqualTo(1);
+		assertThat(bicycles.findByFleetId("bike-114").orElseThrow().batteryAlert()).isEqualTo(BatteryAlert.LOW);
+	}
+
+	@Test
+	void rollingBackAReadingAllowsRedelivery() {
+		service.createHub("hub-forum", "Forum", LAT, LON, 1);
+		service.registerBicycle("bike-114", "hub-forum");
+		var reading = new TelemetryReading("bike-114", BigDecimal.TEN, Instant.now());
+		transactions.executeWithoutResult(status -> {
+			assertThat(telemetry.record(reading)).isTrue();
+			bicycles.flush();
+			status.setRollbackOnly();
+		});
+		assertThat(bicycles.findByFleetId("bike-114").orElseThrow().getBatteryPercent()).isNull();
+		assertThat(telemetry.record(reading)).isTrue();
+	}
 
 	@BeforeEach
 	@AfterEach

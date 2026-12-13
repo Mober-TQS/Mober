@@ -1,6 +1,5 @@
 package pt.ua.tqs.mober.fleet;
 
-import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Duration;
 
@@ -16,8 +15,10 @@ public class FleetTelemetry {
 
 	private final BicycleRepository bicycles;
 	private final Clock clock;
+	private final TelemetryReceiptRepository receipts;
 
-	FleetTelemetry(BicycleRepository bicycles, Clock clock) {
+	FleetTelemetry(BicycleRepository bicycles, Clock clock, TelemetryReceiptRepository receipts) {
+		this.receipts = receipts;
 		this.bicycles = bicycles;
 		this.clock = clock;
 	}
@@ -32,8 +33,13 @@ public class FleetTelemetry {
 		if (bicycle.getBatteryUpdatedAt() != null && !reading.timestamp().isAfter(bicycle.getBatteryUpdatedAt())) {
 			return false;
 		}
-		// Arredonda para baixo: 74,999% não pode passar a 75% e tornar a bicicleta elegível
-		bicycle.setBatteryPercent(reading.batteryPercent().setScale(2, RoundingMode.DOWN));
+		// O bloqueio da bicicleta serializa a verificação e o registo da entrega.
+		var key = new TelemetryReceipt.Key(bicycle.getId(), reading.messageId());
+		if (receipts.existsById(key)) {
+			return false;
+		}
+		receipts.save(new TelemetryReceipt(key));
+		bicycle.setBatteryPercent(reading.batteryPercent());
 		bicycle.setBatteryUpdatedAt(reading.timestamp());
 		return true;
 	}

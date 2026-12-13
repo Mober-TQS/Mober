@@ -142,6 +142,13 @@ class TelemetryMessageParserTest {
 		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", null)).isEmpty();
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"", "invalid", "1-2-3-4-5"})
+	void rejectsMalformedMessageId(String id) {
+		String payload = message("fleet-01", "bike-0042").replace("7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", id);
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload)).isEmpty();
+	}
+
 	static String message(String fleetId, String vehicleId) {
 		return """
 				{"schemaVersion": "1.0.0", "messageId": "7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", "type": "telemetry",
@@ -152,9 +159,9 @@ class TelemetryMessageParserTest {
 
 	static String message(String schemaVersion, String type, String vehicleId, String battery, String timestamp) {
 		return """
-				{"schemaVersion": "%s", "messageId": "7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", "type": "%s",
+				{"schemaVersion": "%s", "messageId": "%s", "type": "%s",
 				 "timestamp": "%s", "fleetId": "mober-fleet-01", "vehicleId": "%s",
 				 "data": {"batteryPercent": %s, "lockState": "locked", "position": null, "hubId": "hub-forum", "faultCode": null}}"""
-				.formatted(schemaVersion, type, timestamp, vehicleId, battery);
+				.formatted(schemaVersion, java.util.UUID.randomUUID(), type, timestamp, vehicleId, battery);
 	}
 }

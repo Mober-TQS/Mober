@@ -126,4 +126,27 @@ class BatteryModelTest {
     assertThatThrownBy(() -> model.next(50, Activity.RIDING, seconds))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @ParameterizedTest
+  @CsvSource({
+    "6, 60, 5.5",
+    "5.5, 60, 5",
+    "5.25, 60, 4.975",
+    "5.009, 60, 4.9509",
+    "5, 60, 4.95",
+    "4.99, 60, 4.94",
+    "0.01, 60, 0",
+    "0, 60, 0",
+    "5, 0, 5"
+  })
+  void bikeDrainsOnlyEssentialPowerAfterCutoff(double initial, double seconds, double expected) {
+    assertThat(model.next(initial, Activity.E_BIKE_RIDING, seconds))
+        .isCloseTo(expected, within(EPSILON));
+  }
+
+  @Test
+  void bikeResumesAssistedDrainOnNextRideAfterChargingAboveCutoff() {
+    double charged = model.next(4.5, Activity.PARKED_AT_HUB, 60);
+    assertThat(model.next(charged, Activity.E_BIKE_RIDING, 60)).isEqualTo(5.0);
+  }
 }
