@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** A telemetria reflete-se na bateria e, por ela, na elegibilidade para reserva. */
@@ -33,13 +39,16 @@ class FleetTelemetryTest {
 	BicycleRepository bicycles;
 
 	@Mock
+	UsagePeriodRepository usagePeriods;
+
+	@Mock
 	TelemetryReceiptRepository receipts;
 
 	private FleetTelemetry telemetry;
 
 	@BeforeEach
 	void setUp() {
-		telemetry = new FleetTelemetry(bicycles, Clock.fixed(NOW, ZoneOffset.UTC), receipts);
+		telemetry = new FleetTelemetry(bicycles, usagePeriods, Clock.fixed(NOW, ZoneOffset.UTC), receipts);
 	}
 
 	private final Bicycle bicycle = new Bicycle(BIKE, new Hub("hub-forum", "Forum Aveiro", BigDecimal.ONE,
@@ -137,5 +146,95 @@ class FleetTelemetryTest {
 		when(bicycles.findByFleetIdForUpdate("desconhecida")).thenReturn(Optional.empty());
 
 		assertThat(telemetry.record(new TelemetryReading("desconhecida", BigDecimal.TEN, LAST))).isFalse();
+	}
+
+	@Test
+	void duplicateMessageIdIsIgnoredIdempotently() {
+		UUID dupId = UUID.randomUUID();
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+		when(receipts.existsById(new TelemetryReceipt.Key(bicycle.getId(), dupId))).thenReturn(true);
+
+		boolean applied = telemetry.record(
+				new TelemetryReading(BIKE, BigDecimal.valueOf(50), NOW, dupId, 40.6405, -8.6538));
+
+		assertThat(applied).isFalse();
+		verifyNoInteractions(usagePeriods);
+		verify(receipts, never()).save(any());
+	}
+
+	@Test
+	void gpsTelemetryDuringActivePeriodAccumulatesHaversineDistanceAndRecordsPosition() {
+		Hub hub = new Hub("hub-forum", "Forum Aveiro", BigDecimal.ONE, BigDecimal.ONE, 8);
+		Usage usage = mock(Usage.class);
+		Instant rideStart = LAST.minusSeconds(60);
+		UsagePeriod period = new UsagePeriod(usage, bicycle, null, hub, rideStart);
+
+		when(receipts.existsById(any())).thenReturn(false);
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+		when(usagePeriods.findByActiveBicycleIdForUpdate(bicycle.getId())).thenReturn(Optional.of(period));
+
+		// First position sets anchor without adding distance
+		boolean firstApplied = telemetry.record(
+				new TelemetryReading(BIKE, BigDecimal.valueOf(85), LAST, UUID.randomUUID(), 40.6405, -8.6538));
+		assertThat(firstApplied).isTrue();
+		assertThat(bicycle.getLastLat()).isEqualTo(40.6405);
+		assertThat(bicycle.getLastLon()).isEqualTo(-8.6538);
+		assertThat(bicycle.getLastPositionAt()).isEqualTo(LAST);
+		assertThat(period.getDistanceKm()).isEqualByComparingTo("0.0000");
+
+		// Second position (~1 km north) adds Haversine distance
+		boolean secondApplied = telemetry.record(
+				new TelemetryReading(BIKE, BigDecimal.valueOf(84), LAST.plusSeconds(30), UUID.randomUUID(), 40.6495, -8.6538));
+		assertThat(secondApplied).isTrue();
+		BigDecimal expectedDelta = FleetTelemetry.haversineKm(40.6405, -8.6538, 40.6495, -8.6538);
+		assertThat(expectedDelta).isGreaterThan(BigDecimal.valueOf(0.9));
+		assertThat(expectedDelta.scale()).isEqualTo(4);
+		assertThat(period.getDistanceKm()).isEqualByComparingTo(expectedDelta);
+		assertThat(bicycle.getLastLat()).isEqualTo(40.6495);
+		assertThat(bicycle.getLastPositionAt()).isEqualTo(LAST.plusSeconds(30));
+
+		// Out-of-order position does not overwrite position or add distance
+		boolean staleApplied = telemetry.record(
+				new TelemetryReading(BIKE, BigDecimal.valueOf(84), LAST.plusSeconds(15), UUID.randomUUID(), 40.6600, -8.6538));
+		assertThat(staleApplied).isFalse();
+		assertThat(period.getDistanceKm()).isEqualByComparingTo(expectedDelta);
+		assertThat(bicycle.getLastLat()).isEqualTo(40.6495);
+
+		// clearLastPosition resets coordinates
+		bicycle.clearLastPosition();
+		assertThat(bicycle.getLastLat()).isNull();
+		assertThat(bicycle.getLastLon()).isNull();
+		assertThat(bicycle.getLastPositionAt()).isNull();
+
+		// end(when, returnHub) sets returnHub
+		Hub returnHub = new Hub("hub-ua", "Universidade", BigDecimal.ONE, BigDecimal.ONE, 10);
+		period.end(NOW, returnHub);
+		assertThat(period.getEndedAt()).isEqualTo(NOW);
+		assertThat(period.getReturnHub()).isSameAs(returnHub);
+	}
+
+	@Test
+	void gpsTelemetryBeforePeriodStartOrWithoutActivePeriodDoesNotAccumulateDistance() {
+		Hub hub = new Hub("hub-forum", "Forum Aveiro", BigDecimal.ONE, BigDecimal.ONE, 8);
+		Usage usage = mock(Usage.class);
+		UsagePeriod period = new UsagePeriod(usage, bicycle, null, hub, LAST.plusSeconds(10));
+
+		when(receipts.existsById(any())).thenReturn(false);
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+		when(usagePeriods.findByActiveBicycleIdForUpdate(bicycle.getId())).thenReturn(Optional.of(period));
+
+		// Timestamp before period started: battery updates, but position is ignored
+		boolean appliedBeforeStart = telemetry.record(
+				new TelemetryReading(BIKE, BigDecimal.valueOf(88), LAST, UUID.randomUUID(), 40.6405, -8.6538));
+		assertThat(appliedBeforeStart).isTrue();
+		assertThat(bicycle.getLastLat()).isNull();
+		assertThat(period.getDistanceKm()).isEqualByComparingTo("0");
+
+		// No active period
+		when(usagePeriods.findByActiveBicycleIdForUpdate(bicycle.getId())).thenReturn(Optional.empty());
+		boolean appliedNoPeriod = telemetry.record(
+				new TelemetryReading(BIKE, BigDecimal.valueOf(87), NOW, UUID.randomUUID(), 40.6410, -8.6530));
+		assertThat(appliedNoPeriod).isTrue();
+		assertThat(bicycle.getLastLat()).isNull();
 	}
 }
