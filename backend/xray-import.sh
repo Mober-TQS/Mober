@@ -2,12 +2,24 @@
 set -euo pipefail
 
 # Importa os ficheiros .feature para o Xray e mostra a tag @TEST_SCRUM-XX de cada cenário.
-# Uso: ./backend/xray-import.sh [PROJECT_KEY]
+# Uso: ./backend/xray-import.sh [PROJECT_KEY] [nome.feature]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FEATURES_DIR="$SCRIPT_DIR/src/test/resources/features"
 PROJECT_KEY="${1:-SCRUM}"
 XRAY_URL="https://xray.cloud.getxray.app/api/v2"
+
+if (( $# > 2 )); then
+	echo "Uso: $0 [PROJECT_KEY] [nome.feature]" >&2
+	exit 1
+fi
+
+if (( $# == 2 )); then
+	if [[ ! "$2" =~ ^[[:alnum:]_-]+[.]feature$ || ! -f "$FEATURES_DIR/$2" || -L "$FEATURES_DIR/$2" ]]; then
+		echo "Indica um ficheiro .feature válido da pasta de testes." >&2
+		exit 1
+	fi
+fi
 
 for cmd in curl zip python3; do
 	if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -22,7 +34,8 @@ if [[ ! -d "$FEATURES_DIR" ]]; then
 fi
 
 if [[ -z "${XRAY_CLIENT_ID:-}" ]]; then
-	read -r -p "Xray Client ID: " XRAY_CLIENT_ID
+	read -rs -p "Xray Client ID: " XRAY_CLIENT_ID
+	echo
 fi
 if [[ -z "${XRAY_CLIENT_SECRET:-}" ]]; then
 	read -rs -p "Xray Client Secret: " XRAY_CLIENT_SECRET
@@ -43,7 +56,11 @@ TOKEN="$(printf '%s' "$AUTH_PAYLOAD" \
 	| tr -d '"')"
 
 # Empacotar apenas os .feature e importar no Xray
-(cd "$FEATURES_DIR" && zip -qr "$TMP_DIR/features.zip" .)
+if (( $# == 2 )); then
+	(cd "$FEATURES_DIR" && zip -q "$TMP_DIR/features.zip" "$2")
+else
+	(cd "$FEATURES_DIR" && zip -qr "$TMP_DIR/features.zip" . -i '*.feature')
+fi
 
 IMPORT_RESPONSE="$(curl -sS --fail-with-body \
 	-H "Authorization: Bearer $TOKEN" \
@@ -65,6 +82,8 @@ if [[ -z "$KEYS" ]]; then
 	echo "Nenhum Test criado ou atualizado."
 	exit 0
 fi
+
+echo "Chaves devolvidas pelo Xray: $KEYS"
 
 # Exportar os cenários para mapear cada @TEST_SCRUM-XX ao respetivo título
 EXPORT_FILE="$TMP_DIR/export.out"
