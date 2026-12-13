@@ -34,8 +34,8 @@ public class MqttConfiguration {
 
   /**
    * The mapper takes the run's clock and seeded generator (SimulationConfiguration), so timestamps
-   * and message ids are reproducible too. Every reading is counted on its way to the broker, for
-   * the effective emission rate.
+   * and message ids are reproducible with a fixed clock. Every reading is counted on its way to the
+   * broker, for the effective emission rate.
    */
   @Bean
   TelemetryPublisher telemetryPublisher(
@@ -47,7 +47,8 @@ public class MqttConfiguration {
     return new MeteredTelemetryPublisher(
         new MqttTelemetryPublisher(
             mqttClient,
-            new TelemetryMessageMapper(jsonMapper, clock, new RandomUuids(simulationRandom))),
+            new TelemetryMessageMapper(
+                jsonMapper, clock, new RandomUuids(simulationRandom, clock.instant()))),
         emissionRateMeter);
   }
 

@@ -6,7 +6,10 @@ import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient;
 import com.hivemq.client.mqtt.mqtt5.message.publish.Mqtt5Publish;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -78,5 +81,31 @@ class MqttTelemetryPublisherIT {
     assertThat(message.isRetain()).isTrue();
     String payload = new String(message.getPayloadAsBytes(), StandardCharsets.UTF_8);
     assertThat(ContractSchemas.validateTelemetry(payload)).isEmpty();
+  }
+
+  @Test
+  void platformReceivesMovingBikePositionsAfterTractionCutoff() throws Exception {
+    String topic = ContractTopics.telemetry(CutoffTelemetryTest.FLEET, CutoffTelemetryTest.BIKE);
+    var received = new LinkedBlockingQueue<Mqtt5Publish>();
+    platformClient
+        .subscribeWith()
+        .topicFilter(topic)
+        .callback(received::add)
+        .send()
+        .get(10, TimeUnit.SECONDS);
+    try {
+      var mapper = new TelemetryMessageMapper(CutoffTelemetryTest.JSON, Clock.systemUTC());
+      CutoffTelemetryTest.rideThroughCutoff(new MqttTelemetryPublisher(simulatorClient, mapper));
+      List<String> payloads = new ArrayList<>();
+      for (int i = 0; i < CutoffTelemetryTest.EXPECTED.size(); i++) {
+        var message = received.poll(10, TimeUnit.SECONDS);
+        assertThat(message).as("telemetry reading %s", i + 1).isNotNull();
+        assertThat(message.getTopic()).hasToString(topic);
+        payloads.add(new String(message.getPayloadAsBytes(), StandardCharsets.UTF_8));
+      }
+      CutoffTelemetryTest.assertContinuousTelemetry(payloads);
+    } finally {
+      platformClient.unsubscribeWith().topicFilter(topic).send().get(10, TimeUnit.SECONDS);
+    }
   }
 }

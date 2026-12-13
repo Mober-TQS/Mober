@@ -45,7 +45,7 @@ The broker connection is set with environment variables:
 | `SIMULATOR_MQTT_USERNAME` | empty | Username; empty connects without authentication |
 | `SIMULATOR_MQTT_PASSWORD` | empty | Password, used with the username |
 | `SIMULATOR_MQTT_CLIENT_ID` | generated | MQTT client id; must be unique per broker |
-| `SIMULATOR_SCENARIO_FILE` | `classpath:scenarios/ria-ride.yml` | Scenario file (hubs, vehicles, simulation parameters). Use `file:/config/scenario.yml` for a file mounted into the container. See [Example scenarios](#example-scenarios) for the ones shipped with the simulator |
+| `SIMULATOR_SCENARIO_FILE` | `classpath:scenarios/mober.yml` | Scenario file (hubs, vehicles, simulation parameters). Use `file:/config/scenario.yml` for a file mounted into the container. See [Example scenarios](#example-scenarios) for the ones shipped with the simulator |
 
 If the broker is unreachable or the connection drops, the simulator keeps retrying (from 1 s up to 2 min between attempts) and resends what it could not deliver.
 
@@ -121,7 +121,9 @@ Fault codes this simulator raises (the contract lets each simulator define its o
 
 **Reproducible runs.** All randomness (faults, trips and message ids) comes from one generator
 seeded with `simulation.seed`, and all time from one injected clock. Two runs with the same seed and
-scenario publish the same sequence of messages; only the timestamps follow the real clock. Commands
+scenario reproduce the same trips and faults. Timestamps follow the injected clock. Telemetry
+UUIDs also incorporate the publisher start time in milliseconds so a restart does not replay
+IDs already accepted by the platform. A fixed clock reproduces the IDs as well. Commands
 take part in the same sequence, so a run with commands repeats only if the same commands arrive
 between the same ticks. A scenario without trips (`tripProbability` 0) draws no random number for
 trips. The engine is tested without a broker and without real time.
@@ -228,7 +230,8 @@ Select one with `SIMULATOR_SCENARIO_FILE=classpath:scenarios/<file>`.
 
 | File | What it shows |
 | --- | --- |
-| `ria-ride.yml` (default) | 6 hubs in Aveiro and 20 parked vehicles, with batteries of 19, 20 and 21 % around the minimum battery to book (rule BR1) and rare faults. Vehicles move only when the platform unlocks them |
+| `mober.yml` (default) | 6 hubs in Aveiro and 20 electric courier bikes. |
+| `ria-ride.yml` | 6 hubs in Aveiro and 20 parked vehicles, with batteries of 19, 20 and 21 % around the minimum battery to book (rule BR1) and rare faults. Vehicles move only when the platform unlocks them |
 | `ria-ride-charging.yml` | The same fleet with a fast charge rate, to watch the batteries rise to 100 % |
 | `ria-ride-trips.yml` | The same fleet riding between hubs on its own, to watch vehicles move on a map: the first one leaves within seconds and reaches another hub in about 2 minutes |
 | `ria-ride-faults.yml` | The same fleet with no random faults and three scripted ones (brake wear, a battery overheat that stays, a flat tyre), to test maintenance flows: each appears in the telemetry and as a `FAULT_RAISED` event, and two are cleared with a `FAULT_CLEARED` event |

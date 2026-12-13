@@ -11,6 +11,7 @@ import pt.ua.deti.tqs.p11.simulator.config.HubConfig;
 import pt.ua.deti.tqs.p11.simulator.config.ScenarioConfig;
 import pt.ua.deti.tqs.p11.simulator.config.ScriptedFault;
 import pt.ua.deti.tqs.p11.simulator.config.SimulationParams;
+import pt.ua.deti.tqs.p11.simulator.config.VehicleType;
 import pt.ua.deti.tqs.p11.simulator.engine.BatteryModel.Activity;
 import pt.ua.deti.tqs.p11.simulator.event.EventPublisher;
 import pt.ua.deti.tqs.p11.simulator.event.FaultCatalog;
@@ -112,7 +113,8 @@ public class SimulationEngine {
     this.vehicles =
         scenario.vehicles().stream()
             .map(v ->
-                new SimulatedVehicle(v.id(), v.hubId(), hubPositions.get(v.hubId()), v.battery()))
+                new SimulatedVehicle(
+                    v.id(), v.type(), v.hubId(), hubPositions.get(v.hubId()), v.battery()))
             .toList();
     // Vehicle ids are unique (ScenarioParser checks it).
     this.vehiclesById = new LinkedHashMap<>();
@@ -267,7 +269,7 @@ public class SimulationEngine {
     switch (vehicle.state) {
       case RIDING -> {
         vehicle.batteryPercent =
-            batteryModel.next(vehicle.batteryPercent, Activity.RIDING, intervalSeconds);
+            batteryModel.next(vehicle.batteryPercent, vehicle.ridingActivity, intervalSeconds);
         vehicle.tripElapsedSeconds += intervalSeconds;
         if (vehicle.trip.isFinished(vehicle.tripElapsedSeconds)) {
           vehicle.arrive();
@@ -372,6 +374,7 @@ public class SimulationEngine {
   /** State of one vehicle during a run. Only the thread that calls tick() touches it. */
   private static final class SimulatedVehicle {
     private final String id;
+    private final Activity ridingActivity;
 
     /** Hub where the vehicle is, or where its current trip started. */
     private String hubId;
@@ -397,8 +400,10 @@ public class SimulationEngine {
     /** Whether the platform unlocked the vehicle: then it waits for a lock on arrival. */
     private boolean platformTrip;
 
-    private SimulatedVehicle(String id, String hubId, Position hubPosition, double batteryPercent) {
+    private SimulatedVehicle(
+        String id, VehicleType type, String hubId, Position hubPosition, double batteryPercent) {
       this.id = id;
+      this.ridingActivity = type == VehicleType.E_BIKE ? Activity.E_BIKE_RIDING : Activity.RIDING;
       this.hubId = hubId;
       this.hubPosition = hubPosition;
       this.batteryPercent = batteryPercent;
