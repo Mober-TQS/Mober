@@ -49,6 +49,12 @@ class RideControllerTest {
 	RideService service;
 
 	@MockitoBean
+	RideReturnService returnService;
+
+	@MockitoBean
+	DepositAuthorizationRepository deposits;
+
+	@MockitoBean
 	UserRepository users;
 
 	@MockitoBean

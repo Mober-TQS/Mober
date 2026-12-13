@@ -49,6 +49,11 @@ class Usage {
 
 	@Column(precision = 10, scale = 2) private BigDecimal pricePerKm;
 	@Column(precision = 10, scale = 2) private BigDecimal lateFeePerHour;
+	@Column(precision = 10, scale = 2) private BigDecimal reservationFeePaid;
+	@Column(precision = 10, scale = 2) private BigDecimal lateFeeAmount;
+	@Column(precision = 10, scale = 2) private BigDecimal totalCost;
+	@Column(length = 64) private String depositOperationKey;
+	@Column(unique = true, length = 128) private String returnIdempotencyKey;
 
 	/** Vazio enquanto a utilização está ativa. */
 	@Column
@@ -67,8 +72,15 @@ class Usage {
 	}
 
 	Usage(User user, Instant startedAt, Duration maxDuration, BigDecimal pricePerKm, BigDecimal lateFeePerHour) {
+		this(user, startedAt, maxDuration, pricePerKm, lateFeePerHour, BigDecimal.ZERO, null);
+	}
+
+	Usage(User user, Instant startedAt, Duration maxDuration, BigDecimal pricePerKm, BigDecimal lateFeePerHour,
+			BigDecimal reservationFeePaid, String depositOperationKey) {
 		this.pricePerKm = pricePerKm;
 		this.lateFeePerHour = lateFeePerHour;
+		this.reservationFeePaid = reservationFeePaid != null ? reservationFeePaid : BigDecimal.ZERO;
+		this.depositOperationKey = depositOperationKey;
 		this.user = user;
 		this.status = Status.ATIVA;
 		this.startedAt = startedAt;
@@ -78,9 +90,16 @@ class Usage {
 
 	/** Encerra o serviço: o estado e a hora de fim mudam sempre juntos. */
 	void end(Instant when) {
+		end(when, null, null, null);
+	}
+
+	void end(Instant when, BigDecimal lateFeeAmount, BigDecimal totalCost, String returnIdempotencyKey) {
 		this.status = Status.CONCLUIDA;
 		this.endedAt = when;
 		this.activeUserId = null;
+		this.lateFeeAmount = lateFeeAmount;
+		this.totalCost = totalCost;
+		this.returnIdempotencyKey = returnIdempotencyKey;
 	}
 
 	Long getId() {
@@ -105,5 +124,33 @@ class Usage {
 
 	Instant getEndedAt() {
 		return endedAt;
+	}
+
+	BigDecimal getPricePerKm() {
+		return pricePerKm;
+	}
+
+	BigDecimal getLateFeePerHour() {
+		return lateFeePerHour;
+	}
+
+	BigDecimal getReservationFeePaid() {
+		return reservationFeePaid;
+	}
+
+	BigDecimal getLateFeeAmount() {
+		return lateFeeAmount;
+	}
+
+	BigDecimal getTotalCost() {
+		return totalCost;
+	}
+
+	String getDepositOperationKey() {
+		return depositOperationKey;
+	}
+
+	String getReturnIdempotencyKey() {
+		return returnIdempotencyKey;
 	}
 }

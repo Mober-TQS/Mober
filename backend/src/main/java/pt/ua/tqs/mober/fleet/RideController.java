@@ -7,25 +7,33 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import pt.ua.tqs.mober.OpenApiConfig;
 
-/** Levantamento da bicicleta reservada (US-EST-08). */
-@Tag(name = "Viagens", description = "Levantamento da bicicleta reservada e viagem em curso (COURIER)")
+/** Levantamento da bicicleta reservada (US-EST-08) e devolução/fecho (US-EST-03). */
+@Tag(name = "Viagens", description = "Levantamento da bicicleta reservada, viagem em curso e devolução (COURIER)")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 @RestController
 @RequestMapping("/api/rides")
 class RideController {
 
-	private final RideService rides;
+	record ReturnRequest(@NotBlank String hubId) { }
 
-	RideController(RideService rides) {
+	private final RideService rides;
+	private final RideReturnService returnService;
+
+	RideController(RideService rides, RideReturnService returnService) {
 		this.rides = rides;
+		this.returnService = returnService;
 	}
 
 	/** Não leva corpo: levanta a bicicleta da reserva ativa de quem faz o pedido. */
@@ -36,6 +44,22 @@ class RideController {
 		var result = rides.pickUp(Long.valueOf(jwt.getSubject()));
 		if (result.ride() != null) return ResponseEntity.status(HttpStatus.CREATED).body(result.ride());
 		return ResponseEntity.accepted().body(result.attempt());
+	}
+
+	@PostMapping("/me/return")
+	@Operation(summary = "Devolver a bicicleta num hub e fechar a utilização",
+			description = "Calcula distância, custo final e liberta a caução se o pagamento for bem-sucedido.")
+	RideReturnSummaryView returnRide(@AuthenticationPrincipal Jwt jwt,
+									 @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+									 @Valid @RequestBody ReturnRequest request) {
+		return returnService.returnRide(Long.valueOf(jwt.getSubject()), request.hubId(), idempotencyKey);
+	}
+
+	@PostMapping("/me/payment/retry")
+	@Operation(summary = "Repetir o pagamento pendente da última viagem")
+	RideReturnSummaryView retryPayment(@AuthenticationPrincipal Jwt jwt,
+									   @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+		return returnService.retryPayment(Long.valueOf(jwt.getSubject()), idempotencyKey);
 	}
 
 
