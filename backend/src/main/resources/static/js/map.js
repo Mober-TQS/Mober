@@ -15,6 +15,11 @@ let requestId = 0;
 let courier = false;
 let replacements = false;
 const LOW_BATTERY_PERCENT = 15;
+const CRITICAL_BATTERY_PERCENT = 5;
+const batteryMessages = {
+  LOW: "Bateria baixa. Encontra uma bicicleta carregada para trocar.",
+  CRITICAL: "Bateria crítica. A assistência elétrica pode estar indisponível. Procura uma bicicleta para trocar.",
+};
 let lowBatteryRideKey = null;
 let lowBatteryHandled = false;
 let activeReservation = null;
@@ -241,6 +246,18 @@ function renderReservation() {
   if (selectedId != null) showDetails();
 }
 
+function batteryLevel(ride) {
+  const percent = ride?.batteryPercent;
+  if (!ride?.bicycleFleetId || ride.batteryStatus !== "FRESH"
+      || !Number.isFinite(percent) || percent < 0 || percent > 100) return null;
+  // A API classifica antes de truncar a carga. Só calcular para versões anteriores.
+  if (ride.batteryAlert !== undefined) {
+    return ["NORMAL", "LOW", "CRITICAL"].includes(ride.batteryAlert) ? ride.batteryAlert : null;
+  }
+  if (percent <= CRITICAL_BATTERY_PERCENT) return "CRITICAL";
+  return percent <= LOW_BATTERY_PERCENT ? "LOW" : "NORMAL";
+}
+
 function renderRide() {
   if (!courier) return;
   const status = $("ride-status");
@@ -261,10 +278,12 @@ function renderRide() {
     }
   } else status.append(make("p", "", "Não tens uma utilização ativa."));
   const alert = $("low-battery-alert");
-  alert.textContent = rideKnown && activeRide?.bicycleFleetId && activeRide.batteryStatus === "FRESH"
-    && Number.isFinite(activeRide.batteryPercent) && activeRide.batteryPercent >= 0
-    && activeRide.batteryPercent <= LOW_BATTERY_PERCENT
-    ? "Bateria baixa. Encontra uma bicicleta carregada para trocar." : "";
+  const level = rideKnown ? batteryLevel(activeRide) : null;
+  const text = batteryMessages[level] ?? "";
+  alert.classList.toggle("error", level === "CRITICAL");
+  alert.classList.toggle("warn", level === "LOW");
+  // Evitar que a região aria-live repita o mesmo aviso em cada atualização.
+  if (alert.textContent !== text) alert.textContent = text;
   const message = $("pickup-status");
   message.replaceChildren();
   if (pickupMessage) message.append(make("p", pickupError ? "msg error" : "msg", pickupMessage));
@@ -515,9 +534,9 @@ async function activateReplacementForLowBattery(ride) {
     lowBatteryRideKey = key;
     lowBatteryHandled = false;
   }
-  if (!key || ride.batteryStatus !== "FRESH" || !Number.isFinite(ride.batteryPercent)
-      || ride.batteryPercent < 0 || ride.batteryPercent > 100) return;
-  if (ride.batteryPercent > LOW_BATTERY_PERCENT) {
+  const level = batteryLevel(ride);
+  if (!level) return;
+  if (level === "NORMAL") {
     lowBatteryHandled = false;
     return;
   }

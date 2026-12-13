@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
 import com.microsoft.playwright.*;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
@@ -112,11 +113,12 @@ class PickupBatteryWebIT {
                     .serverHost(broker.getHost()).serverPort(broker.getMappedPort(1883)).buildBlocking();
             var scheduler = Executors.newSingleThreadScheduledExecutor();
             try {
+                var battery = new AtomicInteger(13);
                 publisher.connect();
                 scheduler.scheduleAtFixedRate(() -> {
                     String body = "{\"schemaVersion\":\"1.0.0\",\"messageId\":\"" + UUID.randomUUID()
                             + "\",\"type\":\"telemetry\",\"timestamp\":\"" + Instant.now()
-                            + "\",\"fleetId\":\"mober-fleet-01\",\"vehicleId\":\"test-bike-1\",\"data\":{\"batteryPercent\":13}}";
+                            + "\",\"fleetId\":\"mober-fleet-01\",\"vehicleId\":\"test-bike-1\",\"data\":{\"batteryPercent\":" + battery.get() + "}}";
                     publisher.publishWith().topic("fleet/mober-fleet-01/vehicles/test-bike-1/telemetry")
                             .payload(body.getBytes(StandardCharsets.UTF_8)).send();
                 }, 0, 500, TimeUnit.MILLISECONDS);
@@ -126,6 +128,13 @@ class PickupBatteryWebIT {
                 PlaywrightAssertions.assertThat(page.locator("#stations")).containsText("Posto E2E");
                 page.locator("#stations button").filter(new Locator.FilterOptions().setHasText("Posto E2E")).click();
                 PlaywrightAssertions.assertThat(page.locator("#details")).containsText("replacement-bike · 75%");
+                page.locator("#replacement-mode").click();
+                PlaywrightAssertions.assertThat(page.locator("#replacement-mode")).hasAttribute("aria-pressed", "false");
+                battery.set(5);
+                PlaywrightAssertions.assertThat(page.locator("#low-battery-alert")).containsText("Bateria crítica",
+                        new com.microsoft.playwright.assertions.LocatorAssertions.ContainsTextOptions().setTimeout(30000));
+                PlaywrightAssertions.assertThat(page.locator("#ride-status")).containsText("test-bike-1");
+                PlaywrightAssertions.assertThat(page.locator("#replacement-mode")).hasAttribute("aria-pressed", "false");
             } finally {
                 scheduler.shutdownNow();
                 scheduler.awaitTermination(5, TimeUnit.SECONDS);
