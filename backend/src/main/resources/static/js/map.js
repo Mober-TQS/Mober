@@ -39,6 +39,16 @@ let pickupMessage = "";
 let pickupError = false;
 let pickupStorageKey;
 let pickupStorageAvailable = true;
+let returnBusy = false;
+let returnMessage = "";
+let returnError = false;
+let returnSummary = null;
+let retryBusy = false;
+let retryMessage = "";
+let retryError = false;
+
+const formatEur = (value) => `${Number(value ?? 0).toFixed(2).replace(".", ",")} €`;
+const formatKm = (value) => `${Number(value ?? 0).toFixed(2)} km`;
 
 
 const notice = (message, error = false) => {
@@ -170,6 +180,7 @@ function render() {
     });
 
   if (visibleHubs.some((hub) => hub.identifier === selectedId)) showDetails();
+  renderReturnControls();
 }
 
 function selectHub(id) {
@@ -186,6 +197,13 @@ function showDetails() {
   if (returnMode) {
     box.append(make("p", "", `${hub.freeSlots} ${hub.freeSlots === 1 ? "vaga disponível" : "vagas disponíveis"}`));
     box.append(make("p", "muted", "A disponibilidade pode mudar. Atualiza antes de te deslocares."));
+    if (courier && activeRide && hub.freeSlots > 0) {
+      const returnButton = make("button", "", "Devolver neste hub");
+      returnButton.type = "button";
+      returnButton.disabled = returnBusy;
+      returnButton.addEventListener("click", () => returnBike(hub.identifier));
+      box.append(returnButton);
+    }
     return;
   }
   box.append(
@@ -224,6 +242,9 @@ function showDetails() {
     list.append(item);
   });
   box.append(list);
+  if (courier) {
+    box.append(make("p", "muted", "Reserva: taxa de 5,00 € (descontada na viagem) e caução temporária de 10,00 €."));
+  }
 }
 
 function renderReservation() {
@@ -232,8 +253,11 @@ function renderReservation() {
   status.replaceChildren();
   if (activeReservation) {
     const date = new Date(activeReservation.expiresAt);
+    const fee = activeReservation.reservationFeeAmount ?? 5;
+    const depositStatus = activeReservation.depositStatus || "AUTHORIZED";
     status.append(make("p", "", `Bicicleta ${activeReservation.bicycleFleetId} · ${activeReservation.hub.name}`));
     status.append(make("p", "", `Levanta até ${date.toLocaleString("pt-PT")}.`));
+    status.append(make("p", "", `Taxa de reserva: ${formatEur(fee)} · Caução: 10,00 € (${depositStatus}).`));
     const button = make("button", "", "Levantar bicicleta reservada");
     button.type = "button";
     button.disabled = !rideKnown || !pickupStorageAvailable || !!activeRide || !!pickup || pickupBusy || reservationPending;
@@ -244,6 +268,70 @@ function renderReservation() {
   }
   if (reservationMessage) status.append(make("p", reservationError ? "msg error" : "msg", reservationMessage));
   if (selectedId != null) showDetails();
+}
+
+function renderReturnControls() {
+  const returnControls = $("ride-return-controls");
+  const returnSelect = $("return-hub-select");
+  const returnBtn = $("return-ride-btn");
+  if (!courier || !rideKnown || !activeRide) {
+    returnControls.hidden = true;
+    return;
+  }
+  returnControls.hidden = false;
+  const previousSelection = returnSelect.value;
+  const eligibleHubs = hubs.filter((hub) => hub.freeSlots > 0);
+  returnSelect.replaceChildren();
+  if (eligibleHubs.length) {
+    eligibleHubs.forEach((hub) => {
+      const option = make("option", "", `${hub.name} (${hub.freeSlots} ${hub.freeSlots === 1 ? "vaga" : "vagas"})`);
+      option.value = hub.identifier;
+      returnSelect.append(option);
+    });
+    if (eligibleHubs.some((hub) => hub.identifier === previousSelection)) {
+      returnSelect.value = previousSelection;
+    }
+    returnSelect.disabled = returnBusy;
+    returnBtn.disabled = returnBusy;
+  } else {
+    const option = make("option", "", "Sem hubs com vagas");
+    option.value = "";
+    returnSelect.append(option);
+    returnSelect.disabled = true;
+    returnBtn.disabled = true;
+  }
+}
+
+function renderReturnSummary() {
+  const panel = $("return-summary-panel");
+  const details = $("return-summary-details");
+  const actions = $("return-summary-actions");
+  if (!returnSummary) {
+    panel.hidden = true;
+    details.replaceChildren();
+    actions.replaceChildren();
+    return;
+  }
+  panel.hidden = false;
+  details.replaceChildren(
+    make("p", "", `Distância percorrida: ${formatKm(returnSummary.distanceKm)} · Tarifa: ${formatEur(returnSummary.pricePerKm)}/km`),
+    make("p", "", `Taxa de atraso: ${formatEur(returnSummary.lateFeeAmount)} · Taxa de reserva aplicada: ${formatEur(returnSummary.reservationFeeApplied)}`),
+    make("p", "", `Custo total: ${formatEur(returnSummary.totalCost)}`),
+    make("p", "", `Valor cobrado: ${formatEur(returnSummary.chargedAmount)} · Valor reembolsado: ${formatEur(returnSummary.refundedAmount)}`),
+    make("p", "", `Caução: ${returnSummary.depositStatus || "NONE"} · Pagamento: ${returnSummary.paymentStatus || "SUCCEEDED"}`),
+  );
+  if (retryMessage) {
+    details.append(make("p", retryError ? "msg error" : "msg ok", retryMessage));
+  }
+  actions.replaceChildren();
+  if (returnSummary.paymentStatus === "FAILED") {
+    const retryBtn = make("button", "", "Tentar pagamento novamente");
+    retryBtn.type = "button";
+    retryBtn.id = "retry-payment-btn";
+    retryBtn.disabled = retryBusy;
+    retryBtn.addEventListener("click", retryPayment);
+    actions.append(retryBtn);
+  }
 }
 
 function batteryLevel(ride) {
@@ -276,7 +364,13 @@ function renderRide() {
         status.append(make("p", "", "Bateria: leitura indisponível."));
       }
     }
+    status.append(make("p", "", `Distância percorrida: ${formatKm(activeRide.distanceKm)} · Custo estimado: ${formatEur(activeRide.estimatedCost)}`));
+    status.append(make("p", "", `Caução: ${activeRide.depositStatus || "NONE"}`));
   } else status.append(make("p", "", "Não tens uma utilização ativa."));
+  renderReturnControls();
+  const returnStatusEl = $("ride-return-status");
+  returnStatusEl.replaceChildren();
+  if (returnMessage) returnStatusEl.append(make("p", returnError ? "msg error" : "msg", returnMessage));
   const alert = $("low-battery-alert");
   const level = rideKnown ? batteryLevel(activeRide) : null;
   const text = batteryMessages[level] ?? "";
@@ -544,6 +638,60 @@ async function activateReplacementForLowBattery(ride) {
   lowBatteryHandled = true;
   if (!replacements) await setReplacementMode(true);
 }
+
+async function returnBike(hubId) {
+  if (!courier || !activeRide || !hubId || returnBusy) return;
+  returnBusy = true;
+  returnError = false;
+  returnMessage = "A registar a devolução…";
+  renderRide();
+  if (selectedId != null) showDetails();
+  try {
+    const idempotencyKey = newPickupRequestId();
+    const summary = await Mober.api.returnRide(hubId, idempotencyKey);
+    returnSummary = summary;
+    returnMessage = "";
+    retryMessage = "";
+    retryError = false;
+    returnMode = false;
+    renderReturnSummary();
+    await Promise.all([loadRide(), loadReservation(), load()]);
+  } catch (error) {
+    returnError = true;
+    returnMessage = error.message || "Não foi possível concluir a devolução.";
+  } finally {
+    returnBusy = false;
+    renderRide();
+    if (selectedId != null) showDetails();
+  }
+}
+
+async function retryPayment() {
+  if (!courier || !returnSummary || returnSummary.paymentStatus !== "FAILED" || retryBusy) return;
+  retryBusy = true;
+  retryError = false;
+  retryMessage = "A repetir o pagamento…";
+  renderReturnSummary();
+  try {
+    const idempotencyKey = newPickupRequestId();
+    const summary = await Mober.api.retryRidePayment(idempotencyKey);
+    returnSummary = summary;
+    retryError = summary.paymentStatus === "FAILED";
+    retryMessage = summary.paymentStatus === "FAILED"
+      ? "O pagamento voltou a falhar. Tenta novamente."
+      : "Pagamento concluído com sucesso.";
+  } catch (error) {
+    retryError = true;
+    retryMessage = error.message || "Não foi possível repetir o pagamento.";
+  } finally {
+    retryBusy = false;
+    renderReturnSummary();
+  }
+}
+
+$("return-ride-btn").addEventListener("click", () => {
+  returnBike($("return-hub-select").value);
+});
 
 $("replacement-mode").addEventListener("click", async () => {
   await setReplacementMode(!replacements);

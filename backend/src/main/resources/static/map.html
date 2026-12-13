@@ -28,8 +28,20 @@
   <section id="ride-panel" class="card reservation-panel" aria-labelledby="ride-title" hidden>
     <h2 id="ride-title">A tua utilização</h2>
     <div id="ride-status" role="status" aria-live="polite"></div>
+    <div id="ride-return-controls" class="ride-return-controls" hidden>
+      <label for="return-hub-select">Devolver bicicleta no posto:</label>
+      <select id="return-hub-select"></select>
+      <button id="return-ride-btn" type="button">Devolver neste hub</button>
+    </div>
+    <div id="ride-return-status" role="status" aria-live="polite"></div>
     <div id="low-battery-alert" class="msg warn" role="status" aria-live="polite"></div>
     <div id="pickup-status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section id="return-summary-panel" class="card reservation-panel" aria-labelledby="return-summary-title" hidden>
+    <h2 id="return-summary-title">Resumo da devolução</h2>
+    <div id="return-summary-details" role="status" aria-live="polite"></div>
+    <div id="return-summary-actions"></div>
   </section>
 
   <section id="reservation-panel" class="card reservation-panel" aria-labelledby="reservation-title" hidden>

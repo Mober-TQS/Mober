@@ -669,6 +669,173 @@ test("modo de devolução apresenta mensagem quando todos os postos estão cheio
   assert.match($("stations").textContent, /Não há postos com vagas/);
 });
 
+test("mostra taxa de reserva e caução nos detalhes e na reserva ativa", async () => {
+  const { $ } = await setup(async () => response(200, bikeHub()), {
+    reservations: async () => response(200, {
+      ...booking(),
+      reservationFeeAmount: 5.00,
+      depositStatus: "AUTHORIZED",
+    }),
+  });
+  assert.match($("reservation-status").textContent, /Taxa de reserva: 5,00 €/);
+  assert.match($("reservation-status").textContent, /Caução: 10,00 € \(AUTHORIZED\)/);
+  $("stations").querySelector("button").click();
+  assert.match($("details").textContent, /5,00 €.*10,00 €/);
+});
+
+test("mostra distância, custo estimado e estado da caução na utilização ativa", async () => {
+  const { $, dom } = await setup(async () => response(200, [
+    { identifier: "hub-free", name: "Estação Livre", freeSlots: 2, availableCount: 1, bikes: [{ fleetId: "bike-7", battery: 80 }] },
+  ]), {
+    rides: async () => response(200, {
+      id: 10,
+      bicycleFleetId: "bike-7",
+      batteryPercent: 80,
+      batteryStatus: "FRESH",
+      distanceKm: 12.50,
+      estimatedCost: 0.88,
+      depositStatus: "AUTHORIZED",
+    }),
+  });
+  assert.match($("ride-status").textContent, /12\.50 km/);
+  assert.match($("ride-status").textContent, /0,88 €/);
+  assert.match($("ride-status").textContent, /Caução: AUTHORIZED/);
+  assert.equal($("ride-return-controls").hidden, false);
+  assert.equal($("return-hub-select").value, "hub-free");
+  dom.window.close();
+});
+
+test("devolve a bicicleta, envia Idempotency-Key e apresenta o resumo completo", async () => {
+  const calls = [];
+  let active = true;
+  const { $, dom } = await setup(async () => response(200, [
+    { identifier: "hub-dest", name: "Destino", freeSlots: 3, availableCount: 0, bikes: [] },
+  ]), {
+    rides: async (url, options) => {
+      calls.push({ url: String(url), options });
+      if (String(url) === "/api/rides/me/return" && options.method === "POST") {
+        active = false;
+        return response(200, {
+          usageId: 10,
+          distanceKm: 10.00,
+          pricePerKm: 0.07,
+          lateFeeAmount: 0.00,
+          reservationFeeApplied: 5.00,
+          totalCost: 0.70,
+          chargedAmount: 0.00,
+          refundedAmount: 4.30,
+          depositStatus: "RELEASED",
+          paymentStatus: "SUCCEEDED",
+        });
+      }
+      return active
+        ? response(200, {
+          id: 10,
+          bicycleFleetId: "bike-7",
+          batteryPercent: 80,
+          batteryStatus: "FRESH",
+          distanceKm: 10.00,
+          estimatedCost: 0.70,
+          depositStatus: "AUTHORIZED",
+        })
+        : response(204);
+    },
+  });
+  $("return-ride-btn").click();
+  await flush(); await flush();
+  const returnCall = calls.find((call) => call.url === "/api/rides/me/return");
+  assert.ok(returnCall);
+  assert.equal(returnCall.options.method, "POST");
+  assert.match(returnCall.options.headers["Idempotency-Key"], /^[0-9a-f-]{36}$/);
+  assert.deepEqual(JSON.parse(returnCall.options.body), { hubId: "hub-dest" });
+  assert.equal($("return-summary-panel").hidden, false);
+  assert.match($("return-summary-details").textContent, /10\.00 km/);
+  assert.match($("return-summary-details").textContent, /0,07 €\/km/);
+  assert.match($("return-summary-details").textContent, /Taxa de atraso: 0,00 €/);
+  assert.match($("return-summary-details").textContent, /Taxa de reserva aplicada: 5,00 €/);
+  assert.match($("return-summary-details").textContent, /Custo total: 0,70 €/);
+  assert.match($("return-summary-details").textContent, /Valor cobrado: 0,00 €/);
+  assert.match($("return-summary-details").textContent, /Valor reembolsado: 4,30 €/);
+  assert.match($("return-summary-details").textContent, /Caução: RELEASED/);
+  assert.match($("return-summary-details").textContent, /Pagamento: SUCCEEDED/);
+  assert.equal($("retry-payment-btn"), null);
+  dom.window.close();
+});
+
+test("apresenta botão de repetição quando pagamento falha e atualiza após sucesso", async () => {
+  const calls = [];
+  let active = true;
+  const { $, dom } = await setup(async () => response(200, [
+    { identifier: "hub-dest", name: "Destino", freeSlots: 1, availableCount: 0, bikes: [] },
+  ]), {
+    rides: async (url, options) => {
+      calls.push({ url: String(url), options });
+      if (String(url) === "/api/rides/me/return") {
+        active = false;
+        return response(200, {
+          usageId: 11,
+          distanceKm: 100.00,
+          pricePerKm: 0.07,
+          lateFeeAmount: 2.00,
+          reservationFeeApplied: 5.00,
+          totalCost: 9.00,
+          chargedAmount: 0.00,
+          refundedAmount: 0.00,
+          depositStatus: "AUTHORIZED",
+          paymentStatus: "FAILED",
+        });
+      }
+      if (String(url) === "/api/rides/me/payment/retry") {
+        return response(200, {
+          usageId: 11,
+          distanceKm: 100.00,
+          pricePerKm: 0.07,
+          lateFeeAmount: 2.00,
+          reservationFeeApplied: 5.00,
+          totalCost: 9.00,
+          chargedAmount: 4.00,
+          refundedAmount: 0.00,
+          depositStatus: "RELEASED",
+          paymentStatus: "SUCCEEDED",
+        });
+      }
+      return active
+        ? response(200, { id: 11, bicycleFleetId: "bike-7", distanceKm: 100.00, estimatedCost: 7.00, depositStatus: "AUTHORIZED" })
+        : response(204);
+    },
+  });
+  $("return-mode").click();
+  $("stations").querySelector("button").click();
+  $("details").querySelector("button").click();
+  await flush(); await flush();
+  const retryBtn = $("retry-payment-btn");
+  assert.ok(retryBtn);
+  assert.equal(retryBtn.textContent, "Tentar pagamento novamente");
+  retryBtn.click();
+  await flush(); await flush();
+  const retryCall = calls.find((call) => call.url === "/api/rides/me/payment/retry");
+  assert.ok(retryCall);
+  assert.equal(retryCall.options.method, "POST");
+  assert.match(retryCall.options.headers["Idempotency-Key"], /^[0-9a-f-]{36}$/);
+  assert.match($("return-summary-details").textContent, /Valor cobrado: 4,00 €/);
+  assert.match($("return-summary-details").textContent, /Caução: RELEASED/);
+  assert.match($("return-summary-details").textContent, /Pagamento: SUCCEEDED/);
+  assert.equal($("retry-payment-btn"), null);
+  dom.window.close();
+});
+
+test("Mober.api.payments consulta /api/payments/me", async () => {
+  const calls = [];
+  await setup(async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (String(url) === "/api/payments/me") return response(200, []);
+    return response(200, []);
+  });
+  const result = await globalThis.Mober.api.payments();
+  assert.deepEqual(result, []);
+  assert.ok(calls.some((call) => call.url === "/api/payments/me"));
+});
+
 test("o nível da API prevalece sobre a percentagem truncada nos dois limiares", async () => {
   let ride = { id: 114, bicycleFleetId: "bike-1", batteryStatus: "FRESH", batteryPercent: 15, batteryAlert: "NORMAL" };
   const { $, dom } = await setup(async () => response(200, bikeHub()), {
