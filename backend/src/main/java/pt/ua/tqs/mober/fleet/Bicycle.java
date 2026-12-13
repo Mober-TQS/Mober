@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -43,6 +44,9 @@ public class Bicycle {
 	 */
 	@Column(precision = 5, scale = 2)
 	private BigDecimal batteryPercent;
+
+	@Enumerated(EnumType.STRING)
+	private BatteryAlert batteryAlert;
 
 	/**
 	 * Hora do valor atual da bateria, registado pelo operador ou recebido por telemetria; vazio se não houver nenhum.
@@ -112,7 +116,14 @@ public class Bicycle {
 	}
 
 	void setBatteryPercent(BigDecimal batteryPercent) {
-		this.batteryPercent = batteryPercent;
+		// 5,009% ainda está acima do corte, embora a coluna guarde 5,00%.
+		this.batteryAlert = BatteryAlert.classify(batteryPercent);
+		this.batteryPercent = batteryPercent == null ? null : batteryPercent.setScale(2, RoundingMode.DOWN);
+	}
+
+	BatteryAlert batteryAlert() {
+		// Compatibilidade com bicicletas registadas antes da coluna de alerta.
+		return batteryAlert == null ? BatteryAlert.classify(batteryPercent) : batteryAlert;
 	}
 
 	public Instant getBatteryUpdatedAt() {

@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -68,8 +69,13 @@ class TelemetryMessageParser {
 				return Optional.empty();
 			}
 			Instant timestamp = Instant.parse(message.path("timestamp").asString(""));
-			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp));
-		} catch (JacksonException | DateTimeParseException e) {
+			String id = message.path("messageId").asString("");
+			UUID messageId = UUID.fromString(id);
+			if (!messageId.toString().equalsIgnoreCase(id)) {
+				return Optional.empty();
+			}
+			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp, messageId));
+		} catch (JacksonException | DateTimeParseException | IllegalArgumentException e) {
 			return Optional.empty();
 		}
 	}

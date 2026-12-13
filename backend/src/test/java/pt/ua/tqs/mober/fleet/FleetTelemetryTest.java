@@ -32,11 +32,14 @@ class FleetTelemetryTest {
 	@Mock
 	BicycleRepository bicycles;
 
+	@Mock
+	TelemetryReceiptRepository receipts;
+
 	private FleetTelemetry telemetry;
 
 	@BeforeEach
 	void setUp() {
-		telemetry = new FleetTelemetry(bicycles, Clock.fixed(NOW, ZoneOffset.UTC));
+		telemetry = new FleetTelemetry(bicycles, Clock.fixed(NOW, ZoneOffset.UTC), receipts);
 	}
 
 	private final Bicycle bicycle = new Bicycle(BIKE, new Hub("hub-forum", "Forum Aveiro", BigDecimal.ONE,
