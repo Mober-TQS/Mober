@@ -57,7 +57,10 @@ public class PaymentAndReturnSteps {
 	@Autowired
 	Clock clock;
 
-	private int telemetrySequence;
+	/** Cerca de 1 km a cada 2 minutos (~30 km/h), abaixo do limite de velocidade do GPS. */
+	private static final Duration TELEMETRY_INTERVAL = Duration.ofMinutes(2);
+	private static final Duration TELEMETRY_BACKDATE = Duration.ofHours(1);
+
 	private Instant lastTelemetryTimestamp;
 	private int firstReturnStatus;
 	private String firstReturnBody;
@@ -138,7 +141,7 @@ public class PaymentAndReturnSteps {
 		telemetry.record(new TelemetryReading(
 				fleetId,
 				new BigDecimal("90"),
-				nextTelemetryTimestamp(),
+				nextTelemetryTimestamp(fleetId),
 				parsedId,
 				lat,
 				lon));
@@ -302,13 +305,23 @@ public class PaymentAndReturnSteps {
 		return context.read("$");
 	}
 
-	private Instant nextTelemetryTimestamp() {
-		Instant candidate = clock.instant().plusMillis(++telemetrySequence * 10L);
-		if (lastTelemetryTimestamp != null && !candidate.isAfter(lastTelemetryTimestamp)) {
-			candidate = lastTelemetryTimestamp.plusMillis(10L);
+	/**
+	 * Leituras espaçadas de forma realista para passarem a validação de velocidade do GPS. Na primeira leitura
+	 * do cenário recua-se o início do período em uso, para que as leituras caiam dentro dele e não no futuro.
+	 */
+	private Instant nextTelemetryTimestamp(String fleetId) {
+		if (lastTelemetryTimestamp == null) {
+			Instant periodStart = clock.instant().minus(TELEMETRY_BACKDATE);
+			int updated = jdbc.update("""
+					update usage_period
+					   set started_at = ?
+					 where active_bicycle_id = (select id from bicycle where fleet_id = ?)
+					""", Timestamp.from(periodStart), fleetId);
+			assertThat(updated).isEqualTo(1);
+			lastTelemetryTimestamp = periodStart;
 		}
-		lastTelemetryTimestamp = candidate;
-		return candidate;
+		lastTelemetryTimestamp = lastTelemetryTimestamp.plus(TELEMETRY_INTERVAL);
+		return lastTelemetryTimestamp;
 	}
 
 	private BigDecimal readDecimal(String jsonPath) {
