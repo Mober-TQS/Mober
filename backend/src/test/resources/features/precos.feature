@@ -13,6 +13,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
     E as tarifas mostram a caução de "10.00" € e o preço de "0.07" € por quilómetro
 
   @BR-ADM04-02
+  @TEST_SCRUM-311
   Cenário: O administrador altera os valores
     Quando o administrador define a caução em "15.50" € e o preço por quilómetro em "0.095" €
     Então a alteração das tarifas responde com o código 200
@@ -20,6 +21,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
     Então as tarifas mostram a caução de "15.50" € e o preço de "0.095" € por quilómetro
 
   @BR-ADM04-01
+  @TEST_SCRUM-313
   Esquema do Cenário: Uma alteração inválida não muda nada
     Quando o administrador define a caução em "<caucao>" € e o preço por quilómetro em "<preco>" €
     Então a alteração das tarifas responde com o código 400
@@ -34,6 +36,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
       | 20.00  | 0.0001 |
 
   @BR-ADM04-04
+  @TEST_SCRUM-316
   Esquema do Cenário: O estafeta e o operador não podem alterar os valores
     Quando "<email>" tenta definir a caução em "20.00" € e o preço por quilómetro em "0.10" €
     Então a alteração das tarifas responde com o código 403
@@ -47,6 +50,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
       | carlos@mober.test |
 
   @BR-ADM04-06
+  @TEST_SCRUM-314
   Cenário: A reserva é recusada se os valores mudaram
     Dado que existe o hub "hub-forum" com a capacidade 3
     E que existe a bicicleta "bike-1" no hub "hub-forum"
@@ -64,6 +68,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
     E "andre@mober.test" fica com um só pagamento e uma só caução
 
   @BR-ADM04-03
+  @TEST_SCRUM-317
   Cenário: As novas viagens usam os valores configurados
     Dado que existe o hub "hub-forum" com a capacidade 3
     E que existe a bicicleta "bike-1" no hub "hub-forum"
@@ -80,6 +85,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
     E o resumo da devolução indica custo total de 5,70 €, taxa de reserva deduzida de 0,00 € e valor cobrado de 5,70 €
 
   @BR-ADM04-03
+  @TEST_SCRUM-315
   Cenário: Uma viagem em curso mantém os seus valores
     Dado que existe o hub "hub-forum" com a capacidade 3
     E que existe a bicicleta "bike-1" no hub "hub-forum"
@@ -97,6 +103,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
     E o resumo da devolução indica custo total de 5,70 €, taxa de reserva deduzida de 0,00 € e valor cobrado de 5,70 €
 
   @BR-ADM04-03
+  @TEST_SCRUM-310
   Cenário: Os valores da reserva mantêm-se no levantamento
     Dado que existe o hub "hub-forum" com a capacidade 3
     E que existe a bicicleta "bike-1" no hub "hub-forum"
@@ -116,6 +123,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
     E o resumo da devolução indica custo total de 5,70 €, taxa de reserva deduzida de 5,00 € e valor cobrado de 0,70 €
 
   @BR-ADM04-06
+  @TEST_SCRUM-312
   Cenário: O levantamento é recusado se os valores mudaram
     Dado que existe o hub "hub-forum" com a capacidade 3
     E que existe a bicicleta "bike-1" no hub "hub-forum"
