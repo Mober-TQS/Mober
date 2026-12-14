@@ -14,4 +14,13 @@ public interface EventPublisher {
    * @return completes when the broker accepted the message, or exceptionally if it failed
    */
   CompletableFuture<Void> publish(FaultEvent event);
+
+  /**
+   * Publishes a lock state change event for a vehicle.
+   *
+   * @return completes when the broker accepted the message, or exceptionally if it failed
+   */
+  default CompletableFuture<Void> publish(LockChangedEvent event) {
+    return CompletableFuture.completedFuture(null);
+  }
 }

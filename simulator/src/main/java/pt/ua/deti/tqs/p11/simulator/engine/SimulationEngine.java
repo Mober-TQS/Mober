@@ -17,6 +17,7 @@ import pt.ua.deti.tqs.p11.simulator.event.EventPublisher;
 import pt.ua.deti.tqs.p11.simulator.event.FaultCatalog;
 import pt.ua.deti.tqs.p11.simulator.event.FaultEvent;
 import pt.ua.deti.tqs.p11.simulator.event.FaultEventType;
+import pt.ua.deti.tqs.p11.simulator.event.LockChangedEvent;
 import pt.ua.deti.tqs.p11.simulator.telemetry.LockState;
 import pt.ua.deti.tqs.p11.simulator.telemetry.Position;
 import pt.ua.deti.tqs.p11.simulator.telemetry.TelemetryPublisher;
@@ -160,6 +161,13 @@ public class SimulationEngine {
       }
       // Already unlocked: nothing changes, except that an automatic trip is handed over.
       case RIDING -> vehicle.platformTrip = true;
+      case PAUSED -> {
+        if (vehicle.faultCode != null) {
+          return CommandOutcome.rejected(CommandOutcome.VEHICLE_FAULT);
+        }
+        vehicle.resume();
+        eventPublisher.publish(new LockChangedEvent(fleetId, vehicle.id, LockState.UNLOCKED));
+      }
       case WAITING_AT_HUB -> {
         // Already unlocked and at a hub: nothing to do.
       }
@@ -168,9 +176,10 @@ public class SimulationEngine {
   }
 
   /**
-   * Locks a vehicle at the hub where it is. A vehicle between hubs cannot be locked.
+   * Locks a vehicle. At a hub (or before moving away from one), it parks; mid-trip between hubs, it
+   * pauses in place while preserving the active trip.
    *
-   * @return completed, or rejected with {@code UNKNOWN_VEHICLE} or {@code NOT_AT_HUB}
+   * @return completed, or rejected with {@code UNKNOWN_VEHICLE}
    */
   public CommandOutcome lock(String vehicleId) {
     SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
@@ -178,16 +187,18 @@ public class SimulationEngine {
       return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
     }
     switch (vehicle.state) {
-      case PARKED -> {
+      case PARKED, PAUSED -> {
         // Already locked: nothing to do.
       }
       case WAITING_AT_HUB -> vehicle.park();
       case RIDING -> {
         // At 0 s the vehicle is still at the hub it is leaving; after that it is between hubs.
         if (vehicle.tripElapsedSeconds > 0) {
-          return CommandOutcome.rejected(CommandOutcome.NOT_AT_HUB);
+          vehicle.pause();
+          eventPublisher.publish(new LockChangedEvent(fleetId, vehicle.id, LockState.LOCKED));
+        } else {
+          vehicle.park();
         }
-        vehicle.park();
       }
     }
     return CommandOutcome.completed();
@@ -283,6 +294,9 @@ public class SimulationEngine {
       case WAITING_AT_HUB ->
           vehicle.batteryPercent =
               batteryModel.next(vehicle.batteryPercent, Activity.OTHER, intervalSeconds);
+      case PAUSED -> {
+        // Paused mid-trip: position and battery stay unchanged.
+      }
     }
   }
 
@@ -355,6 +369,16 @@ public class SimulationEngine {
               null,
               vehicle.faultCode,
               rideSpeedKmh);
+      case PAUSED ->
+          new VehicleTelemetry(
+              fleetId,
+              vehicle.id,
+              vehicle.batteryPercent,
+              LockState.LOCKED,
+              vehicle.trip.positionAt(vehicle.tripElapsedSeconds),
+              null,
+              vehicle.faultCode,
+              STOPPED_SPEED_KMH);
     };
   }
 
@@ -364,6 +388,8 @@ public class SimulationEngine {
     PARKED,
     /** On a trip between two hubs, unlocked. */
     RIDING,
+    /** Temporarily locked mid-trip between hubs, preserving trip progress. */
+    PAUSED,
     /** Unlocked at a hub after a platform trip, until the platform locks it. */
     WAITING_AT_HUB
   }
@@ -423,6 +449,16 @@ public class SimulationEngine {
       hubPosition = trip.destination();
       state = platformTrip ? VehicleState.WAITING_AT_HUB : VehicleState.PARKED;
       clearTrip();
+    }
+
+    /** Temporarily locks the vehicle mid-trip while keeping trip state intact. */
+    private void pause() {
+      state = VehicleState.PAUSED;
+    }
+
+    /** Resumes a paused mid-trip ride. */
+    private void resume() {
+      state = VehicleState.RIDING;
     }
 
     /** Locks the vehicle at {@link #hubId}. */
