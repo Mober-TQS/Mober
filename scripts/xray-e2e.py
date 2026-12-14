@@ -69,7 +69,7 @@ def consolidate(reports):
 
 
 if __name__ == "__main__":
-    target = Path(__file__).parent / "target"
+    target = Path(__file__).resolve().parents[1] / "backend" / "target"
     root = consolidate(target / "failsafe-reports")
     ET.indent(root)
     ET.ElementTree(root).write(target / "xray-e2e.xml", encoding="utf-8", xml_declaration=True)

@@ -44,7 +44,7 @@ jobs:
       - name: Consolidar resultados com os requisitos do Jira
         id: report
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
-        run: python3 xray-e2e.py
+        run: python3 ../scripts/xray-e2e.py
 
       - name: Importar a execução E2E no Xray
         if: ${{ !cancelled() && steps.report.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') }}
