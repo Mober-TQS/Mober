@@ -1,16 +1,25 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import jakarta.persistence.LockModeType;
 
 interface UsagePeriodRepository extends JpaRepository<UsagePeriod, Long> {
 
 	Optional<UsagePeriod> findByActiveUsageId(Long usageId);
 	Optional<UsagePeriod> findByActiveBicycleId(Long bicycleId);
+	List<UsagePeriod> findByUsageId(Long usageId);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select p from UsagePeriod p where p.activeBicycleId = :bicycleId")
+	Optional<UsagePeriod> findByActiveBicycleIdForUpdate(@Param("bicycleId") Long bicycleId);
 
 	interface RideDetails {
 		Long getUsageId();

@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -56,6 +58,14 @@ public class UsagePeriod {
 	@Column(unique = true)
 	private Long activeUsageId;
 
+	@ManyToOne(fetch = FetchType.LAZY)
+	@JoinColumn(name = "return_hub_id")
+	private Hub returnHub;
+
+	/** Em bases já existentes, a coluna é acrescentada por {@code db/pickup-schema-upgrade.sql} (com 0 por omissão). */
+	@Column(nullable = false, precision = 10, scale = 4)
+	private BigDecimal distanceKm = BigDecimal.ZERO;
+
 	protected UsagePeriod() {
 		// exigido pelo JPA
 	}
@@ -70,9 +80,21 @@ public class UsagePeriod {
 		this.activeUsageId = usage.getId();
 	}
 
+	void addDistanceKm(BigDecimal delta) {
+		if (delta == null || delta.signum() <= 0) {
+			return;
+		}
+		this.distanceKm = this.distanceKm.add(delta).setScale(4, RoundingMode.HALF_UP);
+	}
+
 	/** Fecha o período: a bicicleta fica livre para outro. */
 	void end(Instant when) {
+		end(when, null);
+	}
+
+	void end(Instant when, Hub returnHub) {
 		this.endedAt = when;
+		this.returnHub = returnHub;
 		this.activeBicycleId = null;
 		this.activeUsageId = null;
 	}
@@ -103,5 +125,13 @@ public class UsagePeriod {
 
 	Instant getEndedAt() {
 		return endedAt;
+	}
+
+	Hub getReturnHub() {
+		return returnHub;
+	}
+
+	BigDecimal getDistanceKm() {
+		return distanceKm;
 	}
 }

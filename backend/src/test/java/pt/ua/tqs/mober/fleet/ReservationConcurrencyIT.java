@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import pt.ua.tqs.mober.TestDatabaseConfig;
 import pt.ua.tqs.mober.user.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -21,12 +22,22 @@ class ReservationConcurrencyIT {
     @Autowired BicycleRepository bicycles;
     @Autowired HubRepository hubs;
     @Autowired UserRepository users;
+    @Autowired JdbcTemplate jdbc;
     User first;
     User second;
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("delete from maintenance_ticket");
+        jdbc.update("delete from fault_report");
+        jdbc.update("delete from pickup_command");
+        jdbc.update("delete from pickup_attempt");
+        jdbc.update("delete from payment");
+        jdbc.update("delete from telemetry_receipt");
+        jdbc.update("delete from usage_period");
+        jdbc.update("delete from usage");
         reservations.deleteAll();
+        jdbc.update("delete from deposit_authorization");
         bicycles.deleteAll();
         hubs.deleteAll();
         users.deleteAll();
@@ -34,10 +45,7 @@ class ReservationConcurrencyIT {
 
     @BeforeEach
     void setup() {
-        reservations.deleteAll();
-        bicycles.deleteAll();
-        hubs.deleteAll();
-        users.deleteAll();
+        cleanUp();
         first = users.saveAndFlush(new User("First", "reservation-first@example.org", "hash", Role.COURIER));
         second = users.saveAndFlush(new User("Second", "reservation-second@example.org", "hash", Role.COURIER));
         Hub hub = hubs.saveAndFlush(new Hub("race", "Race", new BigDecimal("40"), new BigDecimal("-8"), 4));

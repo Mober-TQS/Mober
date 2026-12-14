@@ -16,6 +16,16 @@ BEGIN
             'RECONCILIACAO_PENDENTE', 'REVISAO_MANUAL', 'RECUSA_CONFIRMADA',
             'DESBLOQUEIO_CONFIRMADO', 'CONCLUIDA', 'RECUSADA'));
 
+    -- Aceita CAPTURED (caução capturada, SCRUM-112) em esquemas criados antes deste estado.
+    ALTER TABLE deposit_authorization
+        DROP CONSTRAINT IF EXISTS deposit_authorization_status_check,
+        ADD CONSTRAINT deposit_authorization_status_check CHECK (status IN (
+            'AUTHORIZED', 'RELEASED', 'CAPTURED'));
+
+    -- O ddl-auto=update tenta ADD COLUMN ... NOT NULL sem valor por omissão, o que falha com períodos já
+    -- existentes. Os períodos anteriores ficam com distância 0: não há posições GPS guardadas para a calcular.
+    ALTER TABLE usage_period ADD COLUMN IF NOT EXISTS distance_km numeric(10,4) NOT NULL DEFAULT 0;
+
     IF legacy_usage IS NULL THEN
         RETURN;
     END IF;

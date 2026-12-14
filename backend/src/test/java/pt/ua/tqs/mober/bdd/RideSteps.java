@@ -1,6 +1,9 @@
 package pt.ua.tqs.mober.bdd;
 
+import java.lang.reflect.Method;
+
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -11,6 +14,7 @@ import io.cucumber.java.Before;
 import io.cucumber.java.pt.Dado;
 import io.cucumber.java.pt.Então;
 import io.cucumber.java.pt.Quando;
+import pt.ua.tqs.mober.fleet.SimulatedPaymentGateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,19 +31,40 @@ public class RideSteps {
 	@Autowired
 	FleetScenarioContext context;
 
+	@Autowired
+	SimulatedPaymentGateway paymentGateway;
+
+	@Autowired
+	ApplicationContext applicationContext;
+
 	/**
-	 * Depois dos tickets (que os referem) e antes das outras limpezas: reportes, utilizações e reservas referem
-	 * bicicletas, hubs e contas.
+	 * Depois dos tickets (que os referem) e antes das outras limpezas: reportes, pagamentos, utilizações e reservas
+	 * referem bicicletas, hubs e contas.
 	 */
 	@Before(order = 1)
 	public void removeRidesAndReservationsFromPreviousScenarios() {
 		jdbc.update("delete from fault_report");
 		jdbc.update("delete from pickup_command");
 		jdbc.update("delete from pickup_attempt");
-		jdbc.update("delete from deposit_authorization");
+		jdbc.update("delete from payment");
+		jdbc.update("delete from telemetry_receipt");
 		jdbc.update("delete from usage_period");
 		jdbc.update("delete from usage");
 		jdbc.update("delete from reservation");
+		jdbc.update("delete from deposit_authorization");
+		paymentGateway.reset();
+		resetDepositService();
+	}
+
+	private void resetDepositService() {
+		try {
+			Object depositService = applicationContext.getBean("simulatedDepositService");
+			Method reset = depositService.getClass().getMethod("reset");
+			reset.setAccessible(true);
+			reset.invoke(depositService);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("Não foi possível reiniciar o SimulatedDepositService.", e);
+		}
 	}
 
 	@Dado("que {string} reservou a bicicleta {string}")
