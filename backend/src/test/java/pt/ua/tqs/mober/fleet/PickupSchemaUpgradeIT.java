@@ -157,6 +157,75 @@ class PickupSchemaUpgradeIT {
                 """, Integer.class)).isEqualTo(1);
     }
 
+    @Test
+    void copiesTheReservationTermsToAttemptsStillWaitingForAuthorization() throws Exception {
+        // Tentativa criada pelo código anterior: sem a chave, a atualização autorizaria uma segunda caução
+        jdbc.execute("create schema legacy_pending_pickup_test");
+        jdbc.execute("set local search_path to legacy_pending_pickup_test");
+        jdbc.execute("""
+                create table pickup_attempt (
+                    status text, user_id bigint, bicycle_id bigint, deposit_operation_key varchar(64))
+                """);
+        jdbc.execute("""
+                create table reservation (
+                    status text, user_id bigint, bicycle_id bigint, deposit_operation_key varchar(64),
+                    price_per_km numeric(11,3))
+                """);
+        jdbc.execute("""
+                create table deposit_authorization (
+                    operation_key varchar(64), status varchar(255), amount numeric(10,2))
+                """);
+        jdbc.execute("create table usage_period (id bigint primary key)");
+        // 1: a abranger; 2: sem reserva; 3: já autorizada; 4: reserva expirada; 5: reserva de outra bicicleta;
+        // 6: já tem chave
+        jdbc.execute("""
+                insert into pickup_attempt values
+                    ('PREPARADA', 1, 10, null), ('PREPARADA', 2, 20, null), ('CAUCAO_AUTORIZADA', 3, 30, null),
+                    ('PREPARADA', 4, 40, null), ('PREPARADA', 5, 50, null), ('PREPARADA', 6, 60, 'own')
+                """);
+        jdbc.execute("""
+                insert into reservation values
+                    ('ATIVA', 1, 10, 'res-1', 0.095), ('ATIVA', 3, 30, 'res-3', 0.095),
+                    ('EXPIRADA', 4, 40, 'res-4', 0.095), ('ATIVA', 5, 51, 'res-5', 0.095),
+                    ('ATIVA', 6, 60, 'res-6', 0.095)
+                """);
+        jdbc.execute("""
+                insert into deposit_authorization values
+                    ('res-1', 'AUTHORIZED', 12.50), ('res-3', 'AUTHORIZED', 12.50), ('res-4', 'RELEASED', 12.50),
+                    ('res-5', 'AUTHORIZED', 12.50), ('res-6', 'AUTHORIZED', 12.50)
+                """);
+
+        upgrade.afterPropertiesSet();
+        upgrade.afterPropertiesSet();
+
+        assertThat(jdbc.queryForList("""
+                select concat_ws(' ', user_id, coalesce(deposit_operation_key, '-'), deposit_amount, price_per_km)
+                from pickup_attempt order by user_id
+                """, String.class)).containsExactly(
+                        "1 res-1 12.50 0.095", "2 - 10.00 0.070", "3 - 10.00 0.070",
+                        "4 - 10.00 0.070", "5 - 10.00 0.070", "6 own 10.00 0.070");
+    }
+
+    @Test
+    void acceptsASchemaWithoutDepositAuthorizations() throws Exception {
+        jdbc.execute("create schema legacy_no_deposit_test");
+        jdbc.execute("set local search_path to legacy_no_deposit_test");
+        jdbc.execute("""
+                create table pickup_attempt (
+                    status text, user_id bigint, bicycle_id bigint, deposit_operation_key varchar(64))
+                """);
+        jdbc.execute("""
+                create table reservation (
+                    status text, user_id bigint, bicycle_id bigint, deposit_operation_key varchar(64))
+                """);
+        jdbc.execute("create table usage_period (id bigint primary key)");
+
+        upgrade.afterPropertiesSet();
+        upgrade.afterPropertiesSet();
+
+        assertThat(jdbc.queryForObject("select to_regclass('deposit_authorization') is null", Boolean.class)).isTrue();
+    }
+
     private Integer columnType(String schema, String table, String column) {
         return jdbc.queryForObject("""
                 select numeric_precision * 100 + numeric_scale from information_schema.columns

@@ -49,6 +49,7 @@ let retryMessage = "";
 let retryError = false;
 let retryPaymentKey = null;
 let pricing = null;
+let pricingLoading = true;
 let pricingRequestId = 0;
 
 const formatEur = (value) => `${Number(value ?? 0).toFixed(2).replace(".", ",")} €`;
@@ -264,9 +265,12 @@ function showDetails() {
   if (courier) {
     const terms = shownTerms();
     const fee = "Reserva: taxa de 5,00 € (descontada na viagem)";
+    const unknown = pricingLoading
+      ? "A obter o preço e a caução…"
+      : "Não foi possível obter o preço e a caução. Atualiza para tentar novamente.";
     box.append(make("p", "muted", Number.isFinite(terms?.depositAmount) && Number.isFinite(terms?.pricePerKm)
       ? `${fee}, caução temporária de ${formatEur(terms.depositAmount)} e ${formatRate(terms.pricePerKm)}.`
-      : `${fee}. Não foi possível obter o preço e a caução. Atualiza para tentar novamente.`));
+      : `${fee}. ${unknown}`));
   }
 }
 
@@ -416,6 +420,7 @@ function renderRide() {
 
 async function loadPricing() {
   const current = ++pricingRequestId;
+  pricingLoading = true;
   let result = null;
   try {
     result = await Mober.api.pricing();
@@ -423,6 +428,7 @@ async function loadPricing() {
     // Sem resposta, os valores são desconhecidos: não se aceita reserva nem levantamento direto
   }
   if (current !== pricingRequestId) return;
+  pricingLoading = false;
   pricing = Number.isFinite(result?.pricePerKm) && Number.isFinite(result?.depositAmount) ? result : null;
   renderReservation();
 }

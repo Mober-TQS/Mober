@@ -1108,6 +1108,24 @@ for (const [situation, reply] of [
   });
 }
 
+test("enquanto as tarifas carregam não anuncia uma falha nem deixa aceitar", async () => {
+  let answer;
+  const { $ } = await setup(async () => response(200, bikeHub()), {
+    pricing: async () => new Promise((resolve) => { answer = resolve; }),
+  });
+  openHub($);
+  assert.match($("details").textContent, /A obter o preço e a caução…/);
+  assert.doesNotMatch($("details").textContent, /Não foi possível/);
+  assert.equal(reserveButton($).disabled, true);
+  assert.equal(pickupButton($).disabled, true);
+  answer(response(503));
+  await settle();
+  assert.match($("details").textContent, /Não foi possível obter o preço e a caução/);
+  assert.doesNotMatch($("details").textContent, /A obter/);
+  assert.equal(reserveButton($).disabled, true);
+  assert.equal(pickupButton($).disabled, true);
+});
+
 test("uma consulta falhada depois de haver valores volta a desativar os botões", async () => {
   let fail = false;
   const { $ } = await setup(async () => response(200, bikeHub()), {

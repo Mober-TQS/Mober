@@ -6,11 +6,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
+import pt.ua.tqs.mober.pricing.Pricing;
+import pt.ua.tqs.mober.pricing.PricingService;
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 
 @SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:pickup;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver", "spring.jpa.hibernate.ddl-auto=create-drop"})
 @Transactional
@@ -26,6 +31,7 @@ class PickupPreparationTest {
     @Autowired PickupCompletionService completion;
     @Autowired PickupCompensationService compensation;
     @Autowired DepositAuthorizationRepository deposits;
+    @MockitoSpyBean PricingService pricing;
     private User first;
     private User second;
 
@@ -52,6 +58,22 @@ class PickupPreparationTest {
                 .isInstanceOf(ReservationConflict.class);
         assertThatThrownBy(() -> fleet.recordBattery("pickup-bike", 80))
                 .isInstanceOf(FleetException.NotAvailable.class);
+    }
+
+    /** O que é comparado é o que fica guardado: uma segunda leitura das tarifas já podia trazer outros valores. */
+    @Test
+    void directPickupKeepsTheValuesThatWereConfirmed() {
+        doReturn(new Pricing(new BigDecimal("12.50"), new BigDecimal("0.095"))).when(pricing).confirm(any(), any());
+        doReturn(new Pricing(new BigDecimal("30.00"), new BigDecimal("0.200"))).when(pricing).current();
+        UUID key = UUID.randomUUID();
+
+        PickupAttempt attempt = preparation.prepare(key, first.getId(), "pickup-bike", null, null);
+        stages.authorizeAndPrepare(key, first.getId());
+
+        assertThat(attempt.getPricePerKm()).isEqualByComparingTo("0.095");
+        assertThat(attempt.getDepositAmount()).isEqualByComparingTo("12.50");
+        assertThat(deposits.findByOperationKey(key.toString()).orElseThrow().getAmount())
+                .isEqualByComparingTo("12.50");
     }
 
     @Test

@@ -1,10 +1,12 @@
 package pt.ua.tqs.mober.pricing;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /**
  * Caução e preço por quilómetro. Só existe com valores válidos (BR-ADM04-01): superiores a 0, com até
- * 8 dígitos inteiros e sem casas a mais, mesmo que sejam zeros. Nada é arredondado.
+ * 8 dígitos inteiros e sem casas a mais, mesmo que sejam zeros. Nada é arredondado. Depois de validados, a caução
+ * fica sempre com 2 casas e o preço com 3, como na base.
  */
 public record Pricing(BigDecimal depositAmount, BigDecimal pricePerKm) {
 
@@ -13,6 +15,9 @@ public record Pricing(BigDecimal depositAmount, BigDecimal pricePerKm) {
 	public Pricing {
 		require(depositAmount, 2, "O valor da caução");
 		require(pricePerKm, 3, "O preço por quilómetro");
+		// Só depois de validar: apenas acrescenta casas (UNNECESSARY falharia se arredondasse)
+		depositAmount = depositAmount.setScale(2, RoundingMode.UNNECESSARY);
+		pricePerKm = pricePerKm.setScale(3, RoundingMode.UNNECESSARY);
 	}
 
 	private static void require(BigDecimal value, int maxDecimals, String name) {

@@ -17,7 +17,7 @@ BEGIN
             'DESBLOQUEIO_CONFIRMADO', 'CONCLUIDA', 'RECUSADA'));
 
     -- Aceita CAPTURED (caução capturada, SCRUM-112) em esquemas criados antes deste estado.
-    ALTER TABLE deposit_authorization
+    ALTER TABLE IF EXISTS deposit_authorization
         DROP CONSTRAINT IF EXISTS deposit_authorization_status_check,
         ADD CONSTRAINT deposit_authorization_status_check CHECK (status IN (
             'AUTHORIZED', 'RELEASED', 'CAPTURED'));
@@ -33,6 +33,22 @@ BEGIN
     ALTER TABLE pickup_attempt
         ADD COLUMN IF NOT EXISTS price_per_km numeric(11,3) NOT NULL DEFAULT 0.07,
         ADD COLUMN IF NOT EXISTS deposit_amount numeric(10,2) NOT NULL DEFAULT 10.00;
+
+    -- Tentativas com reserva que o código anterior deixou por autorizar: ficam com a caução e o preço da
+    -- reserva, para não ser autorizada uma segunda caução. Só corre se existirem todas as colunas usadas.
+    IF (SELECT count(*) FROM pg_attribute WHERE NOT attisdropped AND (
+            (attrelid = to_regclass('pickup_attempt')
+                AND attname IN ('user_id', 'bicycle_id', 'deposit_operation_key'))
+            OR (attrelid = to_regclass('reservation')
+                AND attname IN ('status', 'user_id', 'bicycle_id', 'deposit_operation_key'))
+            OR (attrelid = to_regclass('deposit_authorization')
+                AND attname IN ('operation_key', 'amount')))) = 9 THEN
+        UPDATE pickup_attempt a SET deposit_operation_key = r.deposit_operation_key,
+               deposit_amount = d.amount, price_per_km = r.price_per_km
+          FROM reservation r JOIN deposit_authorization d ON d.operation_key = r.deposit_operation_key
+         WHERE a.status = 'PREPARADA' AND a.deposit_operation_key IS NULL
+           AND r.status = 'ATIVA' AND r.user_id = a.user_id AND r.bicycle_id = a.bicycle_id;
+    END IF;
 
     -- O preço passa a ter 3 casas: o Hibernate não alarga a coluna e 0,001 seria gravado como 0,00 sem erro.
     -- As viagens sem preço ficam com 0,07, o valor em vigor na altura.

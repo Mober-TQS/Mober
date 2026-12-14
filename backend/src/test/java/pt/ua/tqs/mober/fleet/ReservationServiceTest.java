@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.persistence.EntityManager;
@@ -22,6 +23,8 @@ import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:resservice;DB_CLOSE_DELAY=-1",
@@ -46,7 +49,7 @@ class ReservationServiceTest {
     @Autowired PickupCompensationService pickupCompensation;
     @Autowired UsageRepository usages;
     @Autowired Clock clock;
-    @Autowired PricingService pricing;
+    @MockitoSpyBean PricingService pricing;
     @Autowired EntityManager entityManager;
 
     User courier;
@@ -211,6 +214,20 @@ class ReservationServiceTest {
         entityManager.flush();
         entityManager.clear();
         assertThat(reservations.findById(view.id()).orElseThrow().getPricePerKm()).isEqualByComparingTo("0.095");
+    }
+
+    /** O que é comparado é o que fica guardado: uma segunda leitura das tarifas já podia trazer outros valores. */
+    @Test
+    void reservationKeepsTheValuesThatWereConfirmed() {
+        doReturn(new Pricing(new BigDecimal("12.50"), new BigDecimal("0.095"))).when(pricing).confirm(any(), any());
+        doReturn(new Pricing(new BigDecimal("30.00"), new BigDecimal("0.200"))).when(pricing).current();
+
+        var view = reservationService.create(courier.getId(), "res-bike-1");
+
+        assertThat(reservations.findById(view.id()).orElseThrow().getPricePerKm()).isEqualByComparingTo("0.095");
+        assertThat(view.depositAmount()).isEqualByComparingTo("12.50");
+        assertThat(deposits.findByUserIdOrderByAuthorizedAtDesc(courier.getId())).singleElement()
+                .satisfies(d -> assertThat(d.getAmount()).isEqualByComparingTo("12.50"));
     }
 
     @Test

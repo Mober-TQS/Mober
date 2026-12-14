@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -48,6 +49,16 @@ class PricingTest {
 		assertThatThrownBy(() -> new Pricing(DEPOSIT, price))
 				.isInstanceOf(IllegalArgumentException.class)
 				.hasMessageContaining("preço");
+	}
+
+	/** A API e o histórico mostram sempre 2 e 3 casas: {@code 1e2} não pode ser respondido como {@code 1E+2}. */
+	@ParameterizedTest
+	@CsvSource({ "1E+2, 1E+1, 100.00, 10.000", "20, 0.5, 20.00, 0.500", "12.5, 0.07, 12.50, 0.070" })
+	void writesTheValuesWithTwoAndThreeDecimals(BigDecimal deposit, BigDecimal price, String expectedDeposit,
+			String expectedPrice) {
+		var pricing = new Pricing(deposit, price);
+		assertThat(pricing.depositAmount()).isEqualTo(new BigDecimal(expectedDeposit));
+		assertThat(pricing.pricePerKm()).isEqualTo(new BigDecimal(expectedPrice));
 	}
 
 	@Test

@@ -116,12 +116,13 @@ class PricingControllerTest {
 
 	// ---- alteração ----
 
-	/** Os valores chegam ao serviço com as casas escritas: é o que permite recusar as que estão a mais. */
+	/** Os valores aceites chegam ao serviço e à resposta com 2 e 3 casas, nunca em notação científica. */
 	@ParameterizedTest
 	@CsvSource(delimiter = '|', textBlock = """
 			12.50     | 0.070    | 12.50 | 0.070
 			"12.50"   | "0.095"  | 12.50 | 0.095
-			20        | "0.001"  | 20    | 0.001
+			20        | "0.001"  | 20.00 | 0.001
+			1e2       | "1e1"    | 100.00 | 10.000
 			""")
 	void theAdministratorChangesTheValuesWithNumbersOrText(String deposit, String price, String expectedDeposit,
 			String expectedPrice) throws Exception {
@@ -130,7 +131,9 @@ class PricingControllerTest {
 		update(Role.ADMIN, body(deposit, price))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.depositAmount").value(Double.valueOf(expectedDeposit)))
-				.andExpect(jsonPath("$.pricePerKm").value(Double.valueOf(expectedPrice)));
+				.andExpect(jsonPath("$.pricePerKm").value(Double.valueOf(expectedPrice)))
+				.andExpect(content().string(containsString(
+						"\"depositAmount\":%s,\"pricePerKm\":%s".formatted(expectedDeposit, expectedPrice))));
 
 		ArgumentCaptor<Pricing> saved = ArgumentCaptor.forClass(Pricing.class);
 		verify(service).update(saved.capture(), eq(idOf(Role.ADMIN)));
