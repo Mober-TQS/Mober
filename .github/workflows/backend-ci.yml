@@ -30,6 +30,8 @@ jobs:
         uses: SonarSource/sonarqube-auth-action@v1.2
         id: auth
 
+      # As pastas são indicadas à mão: sem isso, quando o Sonar não consegue ler a configuração do Maven (por exemplo,
+      # um 429 do Maven Central), os testes contam como código sem cobertura e o Quality Gate falha
       - name: Analyze backend and check Quality Gate
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
@@ -38,7 +40,10 @@ jobs:
           args: >
             -Dsonar.organization=mober-tqs
             -Dsonar.projectKey=Mober-TQS_Mober
+            -Dsonar.sources=src/main,pom.xml
+            -Dsonar.tests=src/test
             -Dsonar.java.binaries=target/classes
+            -Dsonar.java.test.binaries=target/test-classes
             -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
             -Dsonar.coverage.exclusions=src/main/resources/static/**
             -Dsonar.qualitygate.wait=true
