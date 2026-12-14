@@ -1,0 +1,77 @@
+name: E2E Playwright
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  playwright:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: |
+            backend/pom.xml
+            simulator/pom.xml
+
+      - name: Verificar Docker para o PostgreSQL, Mosquitto e simulador
+        run: docker info
+
+      - name: Instalar Chromium com a versão de Playwright do projeto
+        run: |
+          ./mvnw -B -ntp clean dependency:build-classpath -Dmdep.outputFile=target/e2e-classpath
+          java -cp "$(cat target/e2e-classpath)" com.microsoft.playwright.CLI install --with-deps chromium
+
+      - name: Executar os testes de navegador e acessibilidade
+        id: tests
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: |
+          ./mvnw -B -ntp -Pe2e test-compile failsafe:integration-test@playwright failsafe:verify@playwright
+
+      - name: Consolidar resultados com os requisitos do Jira
+        id: report
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+        run: python3 xray-e2e.py
+
+      - name: Importar a execução E2E no Xray
+        if: ${{ !cancelled() && steps.report.outcome == 'success' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') }}
+        env:
+          XRAY_CLIENT_ID: ${{ secrets.XRAY_CLIENT_ID }}
+          XRAY_CLIENT_SECRET: ${{ secrets.XRAY_CLIENT_SECRET }}
+        run: |
+          : "${XRAY_CLIENT_ID:?Falta XRAY_CLIENT_ID}" "${XRAY_CLIENT_SECRET:?Falta XRAY_CLIENT_SECRET}"
+          api=https://xray.cloud.getxray.app/api/v2
+          token=$(jq -n '{client_id: env.XRAY_CLIENT_ID, client_secret: env.XRAY_CLIENT_SECRET}' |
+            curl -fsS -H 'Content-Type: application/json' --data-binary @- "$api/authenticate" |
+            jq -er 'select(type == "string" and length > 0)')
+          echo "::add-mask::$token"
+          execution=$(curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: text/xml' \
+            --data-binary @target/xray-e2e.xml "$api/import/execution/junit?projectKey=SCRUM" |
+            jq -er '.key | select(test("^SCRUM-[0-9]+$"))')
+          echo "Xray: [$execution](https://tqs-team.atlassian.net/browse/$execution)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar resultados e capturas de falhas
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-playwright
+          retention-days: 14
+          path: |
+            backend/target/xray-e2e.xml
+            backend/target/failsafe-reports/TEST-*WebIT.xml
+            backend/target/failsafe-reports/*WebIT.txt
+            backend/target/failsafe-reports/e2e-summary.xml
+            backend/target/e2e/*.png

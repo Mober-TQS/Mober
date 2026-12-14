@@ -50,7 +50,7 @@ Este documento lista todas as ferramentas de Garantia de Qualidade (SQA) escolhi
       <td><b>T4</b></td>
       <td>Testes End-to-End (Web UI)</td>
       <td><b>Playwright</b></td>
-      <td>Testes E2E da interface web (<code>@UsePlaywright</code>); não invocado em todos os builds.</td>
+      <td>Testes <code>*WebIT.java</code> com Chromium, isolados por sessão. Perfil Maven <code>e2e</code> e workflow manual E2E Playwright (SCRUM-108).</td>
     </tr>
     <tr style="background-color: rgba(210, 153, 34, 0.22);">
       <td><b>T5</b></td>
