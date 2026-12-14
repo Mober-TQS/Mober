@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -11,6 +12,13 @@ import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 
 public interface BicycleRepository extends JpaRepository<Bicycle, Long> {
+
+	/** Número de bicicletas num estado. Os estados sem bicicletas não aparecem no resultado da consulta. */
+	interface StatusCount {
+		BicycleStatus getStatus();
+
+		long getTotal();
+	}
 
 	Optional<Bicycle> findByFleetId(String fleetId);
 
@@ -33,4 +41,20 @@ public interface BicycleRepository extends JpaRepository<Bicycle, Long> {
 	List<Bicycle> findByCurrentHubIdentifier(String identifier);
 
 	List<Bicycle> findByStatusAndCurrentHubIdentifier(BicycleStatus status, String identifier);
+
+	/** Contagem global por estado (painel do administrador), numa só consulta em vez de uma por estado. */
+	@Query("select b.status as status, count(b) as total from Bicycle b group by b.status")
+	List<StatusCount> countGroupedByStatus();
+
+	/**
+	 * Bicicletas da frota ativa sem sinal (BR-DASH-03): nunca enviaram leituras ou a última é anterior a {@code cutoff}.
+	 * Uma leitura feita exatamente em {@code cutoff} ainda conta como com sinal.
+	 */
+	@Query("select count(b) from Bicycle b where b.status <> pt.ua.tqs.mober.fleet.BicycleStatus.RETIRADA "
+			+ "and (b.batteryUpdatedAt is null or b.batteryUpdatedAt < :cutoff)")
+	long countActiveWithoutReadingSince(@Param("cutoff") Instant cutoff);
+
+	/** Hora da leitura mais recente de qualquer bicicleta; {@code null} se nenhuma enviou leituras. */
+	@Query("select max(b.batteryUpdatedAt) from Bicycle b")
+	Instant findLatestReadingAt();
 }
