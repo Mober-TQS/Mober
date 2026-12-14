@@ -1,0 +1,5 @@
+/* Só o que é específico de admin-pricing.html; o resto vem de style.css. */
+
+/* Área de interação mínima definida no Manual de Qualidade. */
+.topbar a, button, input { min-width: 44px; min-height: 44px; }
+.topbar a { display: inline-flex; align-items: center; }

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Tarifas</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/admin-pricing.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main id="content">
+  <h1>Tarifas</h1>
+  <p class="muted">Define a caução e o preço por quilómetro. Os valores aplicam-se às próximas reservas e levantamentos; as reservas ativas e as viagens em curso mantêm os valores aceites.</p>
+
+  <div class="card">
+    <h2>Valores em vigor</h2>
+    <dl class="kv">
+      <dt>Caução</dt><dd id="current-deposit">—</dd>
+      <dt>Preço por quilómetro</dt><dd id="current-price">—</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h2>Alterar as tarifas</h2>
+    <div id="pricing-msg" class="msg" role="status" aria-live="polite"></div>
+    <form id="pricing-form">
+      <div class="form-row">
+        <div>
+          <label for="deposit-amount">Caução (€)</label>
+          <input id="deposit-amount" type="text" inputmode="decimal" autocomplete="off" aria-describedby="deposit-hint">
+          <p class="muted" id="deposit-hint">Até 2 casas decimais.</p>
+        </div>
+        <div>
+          <label for="price-per-km">Preço por quilómetro (€/km)</label>
+          <input id="price-per-km" type="text" inputmode="decimal" autocomplete="off" aria-describedby="price-hint">
+          <p class="muted" id="price-hint">Até 3 casas decimais.</p>
+        </div>
+      </div>
+      <div class="actions"><button type="submit" id="pricing-save" disabled>Guardar tarifas</button></div>
+    </form>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script type="module" src="js/admin-pricing.js"></script>
+</body>
+</html>

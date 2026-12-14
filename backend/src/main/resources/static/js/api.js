@@ -116,6 +116,8 @@ const Mober = (() => {
     }),
     payments: () => request("/api/payments/me"),
     pricing: () => request("/api/pricing"),
+    updatePricing: (depositAmount, pricePerKm) =>
+      request("/api/pricing", { method: "PUT", body: JSON.stringify({ depositAmount, pricePerKm }) }),
     // expected*: os valores que o estafeta viu; se já não forem os atuais, o servidor recusa com PRICE_CHANGED
     startPickup: (requestId, bicycleFleetId, { expectedPricePerKm, expectedDepositAmount } = {}) =>
       request("/api/rides/pickups", {
@@ -187,7 +189,8 @@ const Mober = (() => {
   const MENUS = {
     COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
     OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
-    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
+    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-pricing.html", "Tarifas"],
+      ["profile.html", "Perfil"]],
   };
 
   /**
