@@ -4,13 +4,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.TransactionException;
 
 import pt.ua.tqs.mober.fleet.FleetStatistics;
 import pt.ua.tqs.mober.fleet.FleetStatistics.StatusCounts;
@@ -26,16 +22,11 @@ import pt.ua.tqs.mober.telemetry.BrokerConnection;
 @Service
 public class AdminDashboardService {
 
-	private static final Logger LOG = LoggerFactory.getLogger(AdminDashboardService.class);
-
-	/**
-	 * Resposta do painel. Com a base de dados em baixo, {@code fleet}, {@code tickets} e {@code platform.telemetry}
-	 * ficam vazios: não há como os calcular.
-	 */
+	/** Resposta do painel. */
 	public record Dashboard(Instant generatedAt, StatusCounts fleet, Platform platform, TicketCounts tickets) {
 	}
 
-	public record Platform(ServiceStatus database, ServiceStatus mqttBroker, Telemetry telemetry) {
+	public record Platform(ServiceStatus mqttBroker, Telemetry telemetry) {
 	}
 
 	public record Telemetry(TelemetryStatus status, Instant lastReadingAt, long staleBicycles,
@@ -60,19 +51,13 @@ public class AdminDashboardService {
 	public Dashboard snapshot() {
 		Instant now = clock.instant();
 		ServiceStatus mqttBroker = brokerStatus();
-		try {
-			StatusCounts fleetCounts = fleet.countByStatus();
-			TelemetryFreshness freshness = fleet.telemetryFreshness(now.minus(staleAfter));
-			TicketCounts ticketCounts = tickets.countByStatus();
-			Telemetry telemetry = new Telemetry(
-					TelemetryStatus.of(mqttBroker, freshness.staleBicycles(), fleetCounts.activeTotal()),
-					freshness.lastReadingAt(), freshness.staleBicycles(), staleAfter.toSeconds());
-			return new Dashboard(now, fleetCounts, new Platform(ServiceStatus.UP, mqttBroker, telemetry), ticketCounts);
-		} catch (DataAccessException | TransactionException e) {
-			// O painel serve precisamente para mostrar falhas: responde na mesma, com a base de dados em baixo
-			LOG.warn("Base de dados indisponível no painel do administrador: {}", e.getMessage());
-			return new Dashboard(now, null, new Platform(ServiceStatus.DOWN, mqttBroker, null), null);
-		}
+		StatusCounts fleetCounts = fleet.countByStatus();
+		TelemetryFreshness freshness = fleet.telemetryFreshness(now.minus(staleAfter));
+		TicketCounts ticketCounts = tickets.countByStatus();
+		Telemetry telemetry = new Telemetry(
+				TelemetryStatus.of(mqttBroker, freshness.staleBicycles(), fleetCounts.activeTotal()),
+				freshness.lastReadingAt(), freshness.staleBicycles(), staleAfter.toSeconds());
+		return new Dashboard(now, fleetCounts, new Platform(mqttBroker, telemetry), ticketCounts);
 	}
 
 	private ServiceStatus brokerStatus() {

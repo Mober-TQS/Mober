@@ -22,7 +22,6 @@
   <div class="card">
     <h2>Plataforma</h2>
     <dl class="kv">
-      <dt>Base de dados</dt><dd id="p-database">—</dd>
       <dt>Broker MQTT</dt><dd id="p-broker">—</dd>
       <dt>Telemetria</dt><dd id="p-telemetry">—</dd>
       <dt>Sem sinal</dt><dd id="p-stale">—</dd>
@@ -74,12 +73,7 @@
   }
 
   function renderFleet(fleet) {
-    const grid = document.getElementById("fleet-grid");
-    if (!fleet) {
-      grid.replaceChildren(Mober.el("p", { class: "muted" }, "Sem dados da frota."));
-      return;
-    }
-    grid.replaceChildren(
+    document.getElementById("fleet-grid").replaceChildren(
       card("Disponibilidade", percent(fleet.availabilityRate)),
       card("Frota ativa", fleet.activeTotal),
       ...Object.entries(fleet.byStatus).map(([status, total]) => card(STATUS_LABELS[status] || status, total)));
@@ -87,19 +81,18 @@
 
   function renderPlatform(platform) {
     const telemetry = platform.telemetry;
-    show("p-database", badge(platform.database));
     show("p-broker", badge(platform.mqttBroker));
-    show("p-telemetry", badge(telemetry && telemetry.status));
-    show("p-stale", telemetry ? telemetry.staleBicycles + " bicicleta(s) sem leituras há mais de "
-      + telemetry.staleAfterSeconds + " s" : null);
-    show("p-last-reading", telemetry ? Mober.formatDate(telemetry.lastReadingAt) : null);
+    show("p-telemetry", badge(telemetry.status));
+    show("p-stale", telemetry.staleBicycles + " bicicleta(s) sem leituras há mais de "
+      + telemetry.staleAfterSeconds + " s");
+    show("p-last-reading", Mober.formatDate(telemetry.lastReadingAt));
   }
 
   function renderTickets(tickets) {
-    show("t-aberto", tickets && tickets.byStatus.ABERTO);
-    show("t-em-curso", tickets && tickets.byStatus.EM_CURSO);
-    show("t-concluido", tickets && tickets.byStatus.CONCLUIDO);
-    show("t-rate", tickets ? tickets.byStatus.CONCLUIDO + "/" + tickets.total + " (" + percent(tickets.resolutionRate) + ")" : null);
+    show("t-aberto", tickets.byStatus.ABERTO);
+    show("t-em-curso", tickets.byStatus.EM_CURSO);
+    show("t-concluido", tickets.byStatus.CONCLUIDO);
+    show("t-rate", tickets.byStatus.CONCLUIDO + "/" + tickets.total + " (" + percent(tickets.resolutionRate) + ")");
   }
 
   async function load() {
