@@ -76,4 +76,46 @@ class PickupSchemaUpgradeIT {
                 where table_schema = 'legacy_distance_test' and table_name = 'usage_period' and column_name = 'distance_km'
                 """, Integer.class)).isEqualTo(1004);
     }
+
+    @Test
+    void fillsThePriceOfExistingReservationsAndKeepsLaterValues() throws Exception {
+        // Sem fleet_usage, o caso normal: a coluna tem de ser criada antes do primeiro RETURN do script
+        createSchemaBeforeTariffs("legacy_price_test");
+        jdbc.execute("create table reservation (id bigint primary key)");
+        jdbc.execute("insert into reservation values (1)");
+
+        upgrade.afterPropertiesSet();
+        jdbc.execute("insert into reservation(id, price_per_km) values (2, 0.095)");
+        upgrade.afterPropertiesSet();
+
+        assertThat(jdbc.queryForList("select price_per_km from reservation order by id", BigDecimal.class))
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("0.07"), new BigDecimal("0.095"));
+        assertThat(jdbc.queryForObject("""
+                select is_nullable from information_schema.columns
+                where table_schema = 'legacy_price_test' and table_name = 'reservation' and column_name = 'price_per_km'
+                """, String.class)).isEqualTo("NO");
+        assertThat(jdbc.queryForObject("""
+                select numeric_precision * 100 + numeric_scale from information_schema.columns
+                where table_schema = 'legacy_price_test' and table_name = 'reservation' and column_name = 'price_per_km'
+                """, Integer.class)).isEqualTo(1103);
+    }
+
+    @Test
+    void acceptsASchemaWithoutReservations() throws Exception {
+        createSchemaBeforeTariffs("legacy_no_reservation_test");
+
+        upgrade.afterPropertiesSet();
+        upgrade.afterPropertiesSet();
+
+        assertThat(jdbc.queryForObject("select to_regclass('reservation') is null", Boolean.class)).isTrue();
+    }
+
+    private void createSchemaBeforeTariffs(String schema) {
+        jdbc.execute("create schema " + schema);
+        jdbc.execute("set local search_path to " + schema);
+        jdbc.execute("create table pickup_attempt (status text)");
+        jdbc.execute("create table deposit_authorization (status varchar(255))");
+        jdbc.execute("create table usage_period (id bigint primary key)");
+    }
 }

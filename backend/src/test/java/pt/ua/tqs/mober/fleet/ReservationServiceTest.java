@@ -12,6 +12,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
 
+import jakarta.persistence.EntityManager;
+import pt.ua.tqs.mober.pricing.PriceChanged;
+import pt.ua.tqs.mober.pricing.Pricing;
+import pt.ua.tqs.mober.pricing.PricingService;
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
@@ -42,6 +46,8 @@ class ReservationServiceTest {
     @Autowired PickupCompensationService pickupCompensation;
     @Autowired UsageRepository usages;
     @Autowired Clock clock;
+    @Autowired PricingService pricing;
+    @Autowired EntityManager entityManager;
 
     User courier;
     Bicycle bike;
@@ -176,5 +182,81 @@ class ReservationServiceTest {
         assertThat(dep.getStatus()).isEqualTo(DepositAuthorization.Status.RELEASED);
         assertThat(payments.findByUserIdOrderByCreatedAtDescIdDesc(courier.getId()))
                 .noneMatch(p -> p.getType() == Payment.Type.RESERVATION_REFUND);
+    }
+
+    @Test
+    void refusesStaleValuesWithoutChargingAuthorizingOrHoldingTheBicycle() {
+        changePricing("12.50", "0.095");
+
+        assertThatThrownBy(() -> reserve(null, "10.00", "0.07")).isInstanceOf(PriceChanged.class);
+
+        assertThat(payments.findByUserIdOrderByCreatedAtDescIdDesc(courier.getId())).isEmpty();
+        assertThat(deposits.findByUserIdOrderByAuthorizedAtDesc(courier.getId())).isEmpty();
+        assertThat(reservations.findByActiveUserId(courier.getId())).isEmpty();
+        assertThat(bicycles.findByFleetId("res-bike-1").orElseThrow().getStatus())
+                .isEqualTo(BicycleStatus.DISPONIVEL);
+    }
+
+    @Test
+    void authorizesAndStoresTheConfirmedValues() {
+        changePricing("12.50", "0.095");
+
+        var view = reserve(null, "12.5", "0.0950");
+
+        assertThat(view.depositAmount()).isEqualByComparingTo("12.50");
+        assertThat(view.pricePerKm()).isEqualByComparingTo("0.095");
+        assertThat(deposits.findByUserIdOrderByAuthorizedAtDesc(courier.getId())).singleElement()
+                .satisfies(d -> assertThat(d.getAmount()).isEqualByComparingTo("12.50"));
+        // Relido da base: a coluna tem de guardar as 3 casas
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(reservations.findById(view.id()).orElseThrow().getPricePerKm()).isEqualByComparingTo("0.095");
+    }
+
+    @Test
+    void keepsTheAcceptedValuesAfterTheAdministratorChangesThem() {
+        reserve(null, "10.00", "0.07");
+
+        changePricing("12.50", "0.095");
+
+        assertThat(reservationService.active(courier.getId())).hasValueSatisfying(view -> {
+            assertThat(view.depositAmount()).isEqualByComparingTo("10.00");
+            assertThat(view.pricePerKm()).isEqualByComparingTo("0.07");
+        });
+    }
+
+    @Test
+    void repeatingAnAcceptedRequestIsNeverRefusedBecauseOfThePrice() {
+        var first = reserve("res-key-1", "10.00", "0.07");
+        changePricing("12.50", "0.095");
+
+        var repeated = reserve("res-key-1", "10.00", "0.07");
+
+        assertThat(repeated.id()).isEqualTo(first.id());
+        assertThat(repeated.depositAmount()).isEqualByComparingTo("10.00");
+        assertThat(repeated.pricePerKm()).isEqualByComparingTo("0.07");
+        assertThat(payments.findByUserIdOrderByCreatedAtDescIdDesc(courier.getId())).hasSize(1);
+        assertThat(deposits.findByUserIdOrderByAuthorizedAtDesc(courier.getId())).hasSize(1);
+    }
+
+    @Test
+    void reservationWithoutDepositStillAnswers() {
+        // Como as reservas feitas antes de haver caução
+        reservations.saveAndFlush(new Reservation(courier, bike, clock.instant(), new BigDecimal("0.07")));
+
+        assertThat(reservationService.active(courier.getId())).hasValueSatisfying(view -> {
+            assertThat(view.depositAmount()).isNull();
+            assertThat(view.depositStatus()).isEqualTo("NONE");
+            assertThat(view.pricePerKm()).isEqualByComparingTo("0.07");
+        });
+    }
+
+    private void changePricing(String deposit, String price) {
+        pricing.update(new Pricing(new BigDecimal(deposit), new BigDecimal(price)), courier.getId());
+    }
+
+    private ReservationService.ReservationView reserve(String idempotencyKey, String deposit, String price) {
+        return reservationService.create(courier.getId(), "res-bike-1", idempotencyKey,
+                new BigDecimal(deposit), new BigDecimal(price));
     }
 }

@@ -14,6 +14,7 @@ import io.cucumber.java.pt.Quando;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /** Passos das tarifas (US-ADM-04); as sessões e a última resposta são as de {@link FleetSteps}. */
@@ -59,6 +60,55 @@ public class PricingSteps {
 	@Então("não fica nenhuma alteração no histórico das tarifas")
 	public void noChangeIsRecorded() {
 		assertThat(jdbc.queryForObject("select count(*) from pricing_change", Integer.class)).isZero();
+	}
+
+	@Quando("{string} reserva a bicicleta {string} aceitando a caução de {string} € e o preço de {string} € por quilómetro")
+	public void reservesAccepting(String email, String fleetId, String deposit, String price) throws Exception {
+		send(email, post("/api/reservations").contentType(MediaType.APPLICATION_JSON).content(
+				"{\"bicycleFleetId\":\"%s\",\"expectedDepositAmount\":%s,\"expectedPricePerKm\":%s}"
+						.formatted(fleetId, deposit, price)));
+	}
+
+	@Então("a reserva é recusada porque os valores mudaram")
+	public void reservationIsRefusedBecauseThePricingChanged() {
+		assertThat(context.lastStatus()).isEqualTo(409);
+		assertThat(context.<String>readEvenOnError("$.code")).isEqualTo("PRICE_CHANGED");
+	}
+
+	@Então("{string} não fica com nenhum pagamento nem caução")
+	public void nothingIsChargedNorAuthorized(String email) {
+		assertPaymentsAndDeposits(email, 0);
+	}
+
+	@Então("{string} fica com um só pagamento e uma só caução")
+	public void chargedAndAuthorizedOnce(String email) {
+		assertPaymentsAndDeposits(email, 1);
+	}
+
+	@Então("{string} não fica com nenhuma reserva ativa")
+	public void noReservationIsActive(String email) throws Exception {
+		send(email, get("/api/reservations/me/active"));
+		assertThat(context.lastStatus()).isEqualTo(204);
+	}
+
+	@Então("a bicicleta {string} continua disponível")
+	public void bicycleIsStillAvailable(String fleetId) {
+		assertThat(jdbc.queryForObject("select status from bicycle where fleet_id = ?", String.class, fleetId))
+				.isEqualTo("DISPONIVEL");
+	}
+
+	@Então("a reserva indica a caução de {string} € e o preço de {string} € por quilómetro")
+	public void reservationShows(String deposit, String price) {
+		pricingShows(deposit, price);
+	}
+
+	/** O identificador é lido à parte: falha se a conta não existir, em vez de contar sempre zero. */
+	private void assertPaymentsAndDeposits(String email, int expected) {
+		Long userId = jdbc.queryForObject("select id from users where email = ?", Long.class, email);
+		for (String table : new String[] { "payment", "deposit_authorization" }) {
+			assertThat(jdbc.queryForObject("select count(*) from " + table + " where user_id = ?", Integer.class, userId))
+					.as(table).isEqualTo(expected);
+		}
 	}
 
 	private void send(String email, MockHttpServletRequestBuilder request) throws Exception {

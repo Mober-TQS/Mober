@@ -26,6 +26,9 @@ BEGIN
     -- existentes. Os períodos anteriores ficam com distância 0: não há posições GPS guardadas para a calcular.
     ALTER TABLE usage_period ADD COLUMN IF NOT EXISTS distance_km numeric(10,4) NOT NULL DEFAULT 0;
 
+    -- Preço aceite na reserva (SCRUM-121). As reservas anteriores ficam com 0,07, o valor em vigor na altura.
+    ALTER TABLE IF EXISTS reservation ADD COLUMN IF NOT EXISTS price_per_km numeric(11,3) NOT NULL DEFAULT 0.07;
+
     IF legacy_usage IS NULL THEN
         RETURN;
     END IF;

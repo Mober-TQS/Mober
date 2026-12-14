@@ -62,7 +62,7 @@ class RideServiceTest {
 		hub = new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3);
 		bicycle = new Bicycle(BIKE, hub);
 		ReflectionTestUtils.setField(bicycle, "id", 10L);
-		reservation = new Reservation(courier, bicycle, RESERVED_AT);
+		reservation = new Reservation(courier, bicycle, RESERVED_AT, new BigDecimal("0.07"));
 		ReflectionTestUtils.setField(reservation, "id", 20L);
 		bicycle.setBatteryPercent(new BigDecimal("90"));
 		bicycle.setStatus(BicycleStatus.RESERVADA);

@@ -53,7 +53,7 @@ class ReservationStatusConstraintIT {
 		User courier = users.save(new User("Estafeta", "constraint@example.org", "hash", Role.COURIER));
 		Hub hub = hubs.save(new Hub("hub-constraint", "Restrição", new BigDecimal("40.6"), new BigDecimal("-8.6"), 2));
 		Bicycle bicycle = bicycles.save(new Bicycle("bike-constraint", hub));
-		reservationId = reservations.save(new Reservation(courier, bicycle, Instant.now())).getId();
+		reservationId = reservations.save(new Reservation(courier, bicycle, Instant.now(), new BigDecimal("0.07"))).getId();
 	}
 
 	@AfterEach

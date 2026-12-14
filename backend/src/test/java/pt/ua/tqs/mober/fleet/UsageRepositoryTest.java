@@ -55,7 +55,7 @@ class UsageRepositoryTest {
 		courier = entityManager.persist(new User("André", "andre@mober.test", "hash", Role.COURIER));
 		hub = entityManager.persist(new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3));
 		Bicycle bicycle = entityManager.persist(new Bicycle("mober-bike-0001", hub));
-		reservationId = entityManager.persist(new Reservation(courier, bicycle, NOW)).getId();
+		reservationId = entityManager.persist(new Reservation(courier, bicycle, NOW, new BigDecimal("0.07"))).getId();
 		bicycle.setStatus(BicycleStatus.RESERVADA);
 		bicycle.setBatteryPercent(new BigDecimal("90"));
 		entityManager.flush();
