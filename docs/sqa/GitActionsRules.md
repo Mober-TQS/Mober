@@ -16,7 +16,7 @@ flowchart TD
     C --> D["Geração de métricas de cobertura (JaCoCo)"]
     D --> E["Fim (Rápido, sem SonarCloud)"]
     
-    B -->|"Pull Request ou Push em 'dev' / 'main'"| F["Compilação e Testes (Maven)"]
+    B -->|"Pull Request ou Push em 'main'"| F["Compilação e Testes (Maven)"]
     F --> G["Geração de métricas de cobertura (JaCoCo)"]
     G --> H["Envio e Análise no SonarCloud"]
     H --> I{"Quality Gate Aprovado?"}
@@ -33,10 +33,10 @@ flowchart TD
 * **O que faz:** Compila o código Java e corre todos os testes unitários e de integração, gerando o relatório de cobertura do JaCoCo.
 * **Para quê:** Dá feedback imediato ao programador se algum teste quebrou, sem perder tempo a enviar análises pesadas para a cloud enquanto o trabalho ainda está em curso.
 
-### B. Em Pull Requests e nas branches principais (`dev` e `main`)
+### B. Em Pull Requests e em pushes para `main`
 * **Quando:** 
   1. Sempre que um **Pull Request** é aberto ou atualizado com novos commits.
-  2. Sempre que é feito merge definitivo para as branches **`dev`** ou **`main`**.
+  2. Sempre que é feito push para **`main`**.
 * **O que faz:**
   * Corre os testes e gera a cobertura (JaCoCo).
   * Autentica-se e envia o código e as métricas para o **SonarCloud**.
@@ -44,6 +44,12 @@ flowchart TD
 * **Para quê:** Avaliar se o novo código cumpre os padrões de qualidade (ausência de bugs, vulnerabilidades e cobertura mínima de testes) antes de ser integrado.
 
 ---
+
+### C. Testes de navegador antes de merges principais e releases
+
+O Backend CI executa `clean verify` sem o perfil E2E. Os pushes para `dev` também executam este build. A análise SonarCloud corre nos PRs e nos pushes para `main`.
+
+O workflow [E2E Playwright](../../.github/workflows/e2e.yml) corre automaticamente nos Pull Requests para `main`. Nas outras branches, a equipa executa-o manualmente. Para impedir o merge quando falha, o check `playwright` tem de ser obrigatório na proteção da `main`. Confirma os resultados do Failsafe e as verificações de acessibilidade antes de avançar. A publicação no Xray está limitada a `dev` e `main`. Consulta o [guia de validação](../../README.md).
 
 ## 3. Como Funciona o Bloqueio (*Blocking Gate*)
 

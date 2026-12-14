@@ -11,13 +11,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.hivemq.client.mqtt.mqtt5.Mqtt5Client;
-import com.microsoft.playwright.*;
+import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -28,16 +27,19 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 import pt.ua.tqs.mober.TestDatabaseConfig;
+import pt.ua.tqs.mober.support.web.BrowserSupport;
+import pt.ua.tqs.mober.support.web.LoginPage;
+import pt.ua.tqs.mober.support.web.MapPage;
 import pt.ua.tqs.mober.user.*;
 
 /** Percurso de levantamento e aviso através do browser, PostgreSQL, broker e simulador. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestDatabaseConfig.class)
-class PickupBatteryWebIT {
+class PickupBatteryWebIT extends BrowserSupport {
     private static Network network;
     private static GenericContainer<?> broker;
     private static GenericContainer<?> simulator;
-    @LocalServerPort int port;
+
     @Autowired UserRepository users;
     @Autowired HubRepository hubs;
     @Autowired BicycleRepository bicycles;
@@ -85,11 +87,43 @@ class PickupBatteryWebIT {
         if (network != null) network.close();
     }
 
-    @Test
-    void courierUnlocksBikeAndSeesReplacementAtFirstReadingBelowThreshold() throws Exception {
+    private MapPage loginCourier() {
         String email = "e2e-" + UUID.randomUUID() + "@example.org";
         String password = "password-de-teste";
         users.saveAndFlush(new User("Estafeta", email, passwords.encode(password), Role.COURIER));
+        new LoginPage(page).login(email, password);
+        return new MapPage(page);
+    }
+
+    @Test
+    void courierPicksUpReservedBikeAndKeepsActiveRideAfterReload() {
+        Hub hub = hubs.saveAndFlush(new Hub("reserved-hub", "Posto de reserva",
+                BigDecimal.valueOf(40.63), BigDecimal.valueOf(-8.65), 4));
+        Bicycle bike = new Bicycle("reserved-bike", hub);
+        bike.setBatteryPercent(new BigDecimal("95"));
+        bicycles.saveAndFlush(bike);
+
+        MapPage map = loginCourier();
+        map.selectHub(hub.getName());
+        map.reserveButton(bike.getFleetId()).click();
+        PlaywrightAssertions.assertThat(map.reservation()).containsText("Reserva confirmada.");
+        PlaywrightAssertions.assertThat(map.reservation()).containsText(bike.getFleetId());
+
+        map.reservation().getByRole(AriaRole.BUTTON, new com.microsoft.playwright.Locator.GetByRoleOptions()
+                .setName("Levantar bicicleta reservada")).click();
+
+        String ride = "Utilização ativa · Bicicleta " + bike.getFleetId();
+        PlaywrightAssertions.assertThat(page.locator("#ride-status")).containsText(ride,
+                new com.microsoft.playwright.assertions.LocatorAssertions.ContainsTextOptions().setTimeout(30000));
+        PlaywrightAssertions.assertThat(map.reservation()).hasText("Não tens uma reserva ativa.");
+
+        page.reload();
+        PlaywrightAssertions.assertThat(page.locator("#ride-status")).containsText(ride);
+        PlaywrightAssertions.assertThat(map.reservation()).hasText("Não tens uma reserva ativa.");
+    }
+
+    @Test
+    void courierUnlocksBikeAndSeesReplacementAtFirstReadingBelowThreshold() throws Exception {
         Hub hub = hubs.saveAndFlush(new Hub("e2e-hub", "Posto E2E", BigDecimal.valueOf(40.63), BigDecimal.valueOf(-8.65), 4));
         Bicycle chosen = new Bicycle("test-bike-1", hub);
         chosen.setBatteryPercent(new BigDecimal("95"));
@@ -97,49 +131,42 @@ class PickupBatteryWebIT {
         Bicycle replacement = new Bicycle("replacement-bike", hub);
         replacement.setBatteryPercent(new BigDecimal("75"));
         bicycles.saveAndFlush(replacement);
-        try (Playwright playwright = Playwright.create(); Browser browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
-             BrowserContext context = browser.newContext()) {
-            Page page = context.newPage();
-            page.navigate("http://localhost:" + port + "/index.html");
-            page.getByLabel("Email").fill(email);
-            page.getByLabel("Password").fill(password);
-            page.locator("#submit-btn").click();
-            PlaywrightAssertions.assertThat(page.locator("#stations")).containsText("Posto E2E");
-            page.locator("#stations button").filter(new Locator.FilterOptions().setHasText("Posto E2E")).click();
-            page.getByLabel("Levantar bicicleta test-bike-1").click();
-            PlaywrightAssertions.assertThat(page.locator("#ride-status")).containsText("test-bike-1",
+        MapPage map = loginCourier();
+        PlaywrightAssertions.assertThat(map.stations()).containsText("Posto E2E");
+        map.selectHub("Posto E2E");
+        map.pickUp("test-bike-1");
+        PlaywrightAssertions.assertThat(page.locator("#ride-status")).containsText("test-bike-1",
+                new com.microsoft.playwright.assertions.LocatorAssertions.ContainsTextOptions().setTimeout(30000));
+        var publisher = Mqtt5Client.builder().identifier("web-battery-" + UUID.randomUUID())
+                .serverHost(broker.getHost()).serverPort(broker.getMappedPort(1883)).buildBlocking();
+        var scheduler = Executors.newSingleThreadScheduledExecutor();
+        try {
+            var battery = new AtomicInteger(13);
+            publisher.connect();
+            scheduler.scheduleAtFixedRate(() -> {
+                String body = "{\"schemaVersion\":\"1.0.0\",\"messageId\":\"" + UUID.randomUUID()
+                        + "\",\"type\":\"telemetry\",\"timestamp\":\"" + Instant.now()
+                        + "\",\"fleetId\":\"mober-fleet-01\",\"vehicleId\":\"test-bike-1\",\"data\":{\"batteryPercent\":" + battery.get() + "}}";
+                publisher.publishWith().topic("fleet/mober-fleet-01/vehicles/test-bike-1/telemetry")
+                        .payload(body.getBytes(StandardCharsets.UTF_8)).send();
+            }, 0, 500, TimeUnit.MILLISECONDS);
+            PlaywrightAssertions.assertThat(page.locator("#low-battery-alert")).containsText("Bateria baixa",
                     new com.microsoft.playwright.assertions.LocatorAssertions.ContainsTextOptions().setTimeout(30000));
-            var publisher = Mqtt5Client.builder().identifier("web-battery-" + UUID.randomUUID())
-                    .serverHost(broker.getHost()).serverPort(broker.getMappedPort(1883)).buildBlocking();
-            var scheduler = Executors.newSingleThreadScheduledExecutor();
-            try {
-                var battery = new AtomicInteger(13);
-                publisher.connect();
-                scheduler.scheduleAtFixedRate(() -> {
-                    String body = "{\"schemaVersion\":\"1.0.0\",\"messageId\":\"" + UUID.randomUUID()
-                            + "\",\"type\":\"telemetry\",\"timestamp\":\"" + Instant.now()
-                            + "\",\"fleetId\":\"mober-fleet-01\",\"vehicleId\":\"test-bike-1\",\"data\":{\"batteryPercent\":" + battery.get() + "}}";
-                    publisher.publishWith().topic("fleet/mober-fleet-01/vehicles/test-bike-1/telemetry")
-                            .payload(body.getBytes(StandardCharsets.UTF_8)).send();
-                }, 0, 500, TimeUnit.MILLISECONDS);
-                PlaywrightAssertions.assertThat(page.locator("#low-battery-alert")).containsText("Bateria baixa",
-                        new com.microsoft.playwright.assertions.LocatorAssertions.ContainsTextOptions().setTimeout(30000));
-                PlaywrightAssertions.assertThat(page.locator("#replacement-mode")).hasAttribute("aria-pressed", "true");
-                PlaywrightAssertions.assertThat(page.locator("#stations")).containsText("Posto E2E");
-                page.locator("#stations button").filter(new Locator.FilterOptions().setHasText("Posto E2E")).click();
-                PlaywrightAssertions.assertThat(page.locator("#details")).containsText("replacement-bike · 75%");
-                page.locator("#replacement-mode").click();
-                PlaywrightAssertions.assertThat(page.locator("#replacement-mode")).hasAttribute("aria-pressed", "false");
-                battery.set(5);
-                PlaywrightAssertions.assertThat(page.locator("#low-battery-alert")).containsText("Bateria crítica",
-                        new com.microsoft.playwright.assertions.LocatorAssertions.ContainsTextOptions().setTimeout(30000));
-                PlaywrightAssertions.assertThat(page.locator("#ride-status")).containsText("test-bike-1");
-                PlaywrightAssertions.assertThat(page.locator("#replacement-mode")).hasAttribute("aria-pressed", "false");
-            } finally {
-                scheduler.shutdownNow();
-                scheduler.awaitTermination(5, TimeUnit.SECONDS);
-                publisher.disconnect();
-            }
+            PlaywrightAssertions.assertThat(page.locator("#replacement-mode")).hasAttribute("aria-pressed", "true");
+            PlaywrightAssertions.assertThat(map.stations()).containsText("Posto E2E");
+            map.selectHub("Posto E2E");
+            PlaywrightAssertions.assertThat(page.locator("#details")).containsText("replacement-bike · 75%");
+            page.locator("#replacement-mode").click();
+            PlaywrightAssertions.assertThat(page.locator("#replacement-mode")).hasAttribute("aria-pressed", "false");
+            battery.set(5);
+            PlaywrightAssertions.assertThat(page.locator("#low-battery-alert")).containsText("Bateria crítica",
+                    new com.microsoft.playwright.assertions.LocatorAssertions.ContainsTextOptions().setTimeout(30000));
+            PlaywrightAssertions.assertThat(page.locator("#ride-status")).containsText("test-bike-1");
+            PlaywrightAssertions.assertThat(page.locator("#replacement-mode")).hasAttribute("aria-pressed", "false");
+        } finally {
+            scheduler.shutdownNow();
+            scheduler.awaitTermination(5, TimeUnit.SECONDS);
+            publisher.disconnect();
         }
     }
 }
