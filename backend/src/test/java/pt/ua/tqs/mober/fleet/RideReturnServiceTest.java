@@ -9,7 +9,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
@@ -36,6 +39,8 @@ class RideReturnServiceTest {
     @Autowired DepositAuthorizationRepository deposits;
     @Autowired SimulatedDepositService depositService;
     @Autowired SimulatedPaymentGateway gateway;
+    @Autowired PaymentService paymentService;
+    @Autowired JdbcTemplate jdbc;
 
     User courier;
     Hub originHub;
@@ -152,6 +157,95 @@ class RideReturnServiceTest {
         // Retry idempotente com a mesma chave
         RideReturnSummaryView idempotentRetry = returnService.retryPayment(courier.getId(), "retry-key-3");
         assertThat(idempotentRetry).isEqualTo(retrySummary);
+    }
+
+    @Test
+    void retryWithTheKeyOfTheReservationFeeChargesTheRideInsteadOfReusingTheFee() {
+        paymentService.chargeReservationFee(courier, null, new BigDecimal("5.00"), "shared-key-1");
+        depositService.authorize("dep-ret-4", courier, new BigDecimal("10.00"));
+        Usage usage = usages.saveAndFlush(new Usage(
+                courier, Instant.now().minusSeconds(600), Duration.ofHours(10),
+                new BigDecimal("0.07"), new BigDecimal("2.00"), new BigDecimal("5.00"), "dep-ret-4"));
+        UsagePeriod period = new UsagePeriod(usage, bike, null, originHub, Instant.now().minusSeconds(600));
+        period.addDistanceKm(new BigDecimal("100.0000"));
+        periods.saveAndFlush(period);
+        gateway.failNextChargeForUser("ret-courier@example.org");
+        returnService.returnRide(courier.getId(), "ret-dest", "ret-key-4");
+
+        RideReturnSummaryView retry = returnService.retryPayment(courier.getId(), "shared-key-1");
+
+        assertThat(retry.paymentStatus()).isEqualTo("SUCCEEDED");
+        assertThat(retry.chargedAmount()).isEqualByComparingTo("2.00");
+        assertThat(retry.depositStatus()).isEqualTo("RELEASED");
+        assertThat(payments.findByUsageIdOrderByCreatedAtDescIdDesc(usage.getId()))
+                .extracting(Payment::getStatus)
+                .containsExactly(Payment.Status.SUCCEEDED, Payment.Status.FAILED);
+    }
+
+    @Test
+    void retryPaysAnOlderUnpaidRideAfterTheNewerOneIsSettled() {
+        Usage older = usages.saveAndFlush(new Usage(courier, Instant.now().minusSeconds(7200), Duration.ofHours(10)));
+        gateway.failNextChargeForUser("ret-courier@example.org");
+        paymentService.chargeRide(courier, older, new BigDecimal("1.50"), "older-charge");
+        older.end(Instant.now().minusSeconds(3600));
+        usages.saveAndFlush(older);
+        Usage newer = usages.saveAndFlush(new Usage(courier, Instant.now().minusSeconds(1800), Duration.ofHours(10)));
+        gateway.failNextChargeForUser("ret-courier@example.org");
+        paymentService.chargeRide(courier, newer, new BigDecimal("2.50"), "newer-charge");
+        newer.end(Instant.now().minusSeconds(600));
+        usages.saveAndFlush(newer);
+
+        RideReturnSummaryView first = returnService.retryPayment(courier.getId(), "retry-newer");
+        RideReturnSummaryView second = returnService.retryPayment(courier.getId(), "retry-older");
+
+        assertThat(first.usageId()).isEqualTo(newer.getId());
+        assertThat(first.chargedAmount()).isEqualByComparingTo("2.50");
+        assertThat(second.usageId()).isEqualTo(older.getId());
+        assertThat(second.paymentStatus()).isEqualTo("SUCCEEDED");
+        assertThat(second.chargedAmount()).isEqualByComparingTo("1.50");
+        assertThatThrownBy(() -> returnService.retryPayment(courier.getId(), "retry-none"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    void billsTheDistanceRecordedAfterThePeriodWasFirstLoaded() {
+        Usage usage = usages.saveAndFlush(new Usage(
+                courier, Instant.now().minusSeconds(600), Duration.ofHours(10),
+                new BigDecimal("0.07"), new BigDecimal("2.00"), BigDecimal.ZERO, null));
+        UsagePeriod period = new UsagePeriod(usage, bike, null, originHub, Instant.now().minusSeconds(600));
+        period.addDistanceKm(new BigDecimal("100.0000"));
+        periods.saveAndFlush(period);
+        // Telemetria concorrente: a distância muda na base de dados sem passar por esta instância do período.
+        jdbc.update("update usage_period set distance_km = ? where id = ?", new BigDecimal("150.0000"), period.getId());
+
+        RideReturnSummaryView summary = returnService.returnRide(courier.getId(), "ret-dest", "ret-key-5");
+
+        assertThat(summary.distanceKm()).isEqualByComparingTo("150.00");
+        assertThat(summary.totalCost()).isEqualByComparingTo("10.50");
+    }
+
+    @Test
+    void rejectsAKeyThatDoesNotFitTheReturnPrefixWithBadRequest() {
+        Usage usage = usages.saveAndFlush(new Usage(
+                courier, Instant.now().minusSeconds(600), Duration.ofHours(10)));
+        UsagePeriod period = new UsagePeriod(usage, bike, null, originHub, Instant.now().minusSeconds(600));
+        period.addDistanceKm(new BigDecimal("10.0000")); // 0,70 € cobrados com a chave "return:" + chave do cliente
+        periods.saveAndFlush(period);
+        String tooLong = "k".repeat(RideReturnService.MAX_CLIENT_KEY_LENGTH + 1);
+
+        assertThatThrownBy(() -> returnService.returnRide(courier.getId(), "ret-dest", tooLong))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        assertThatThrownBy(() -> returnService.retryPayment(courier.getId(), tooLong))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        assertThat(usages.findByActiveUserId(courier.getId())).isPresent();
+
+        String longest = "k".repeat(RideReturnService.MAX_CLIENT_KEY_LENGTH);
+        RideReturnSummaryView summary = returnService.returnRide(courier.getId(), "ret-dest", longest);
+        assertThat(summary.chargedAmount()).isEqualByComparingTo("0.70");
+        assertThat(payments.findByIdempotencyKey(RideReturnService.RETURN_KEY_PREFIX + longest)).isPresent();
     }
 
     @Test

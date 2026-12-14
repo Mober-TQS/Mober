@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import jakarta.persistence.EntityManager;
+
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 
@@ -21,6 +23,11 @@ class RideReturnService {
 
     private static final BigDecimal DEFAULT_PRICE_PER_KM = new BigDecimal("0.07");
     private static final BigDecimal DEFAULT_LATE_FEE_PER_HOUR = new BigDecimal("2.00");
+    /** Prefixos das chaves de pagamento: cada operação tem o seu espaço de chaves. */
+    static final String RETURN_KEY_PREFIX = "return:";
+    static final String RETRY_KEY_PREFIX = "retry:";
+    /** A chave do pagamento (prefixo + chave do cliente) tem de caber nas 128 posições da coluna. */
+    static final int MAX_CLIENT_KEY_LENGTH = 128 - RETURN_KEY_PREFIX.length();
 
     private final UserRepository users;
     private final UsageRepository rides;
@@ -32,11 +39,12 @@ class RideReturnService {
     private final SimulatedDepositService deposits;
     private final DepositAuthorizationRepository depositRepository;
     private final Clock clock;
+    private final EntityManager entityManager;
 
     RideReturnService(UserRepository users, UsageRepository rides, UsagePeriodRepository periods,
                       BicycleRepository bicycles, HubRepository hubs, PaymentService paymentService,
                       PaymentRepository paymentRepository, SimulatedDepositService deposits,
-                      DepositAuthorizationRepository depositRepository, Clock clock) {
+                      DepositAuthorizationRepository depositRepository, Clock clock, EntityManager entityManager) {
         this.users = users;
         this.rides = rides;
         this.periods = periods;
@@ -47,6 +55,7 @@ class RideReturnService {
         this.deposits = deposits;
         this.depositRepository = depositRepository;
         this.clock = clock;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -68,12 +77,18 @@ class RideReturnService {
 
         Usage usage = rides.findByActiveUserId(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Não tens nenhuma viagem ativa."));
-        UsagePeriod openPeriod = periods.findByActiveUsageId(usage.getId())
+        String fleetId = periods.findOpenBicycleFleetId(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Não existe período de utilização ativo."));
 
-        // Ordem de bloqueio: bicicleta antes do hub para evitar deadlocks.
-        Bicycle bicycle = bicycles.findByFleetIdForUpdate(openPeriod.getBicycle().getFleetId())
+        // Ordem de bloqueio: utilizador, bicicleta e só depois o hub, para evitar deadlocks.
+        Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Bicicleta inexistente."));
+        // O período só é lido depois do bloqueio da bicicleta (o mesmo que a telemetria usa para somar a
+        // distância) e é recarregado, para não se gravar por cima uma distância desatualizada.
+        UsagePeriod openPeriod = periods.findByActiveBicycleIdForUpdate(bicycle.getId())
+                .filter(p -> p.getUsage().getId().equals(usage.getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Não existe período de utilização ativo."));
+        entityManager.refresh(openPeriod);
         Hub returnHub = hubs.findByIdentifierForUpdate(hubId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hub de destino inexistente."));
 
@@ -105,7 +120,7 @@ class RideReturnService {
 
         usage.end(now, lateFee, totalCost, key);
 
-        String paymentKey = key != null ? "return:" + key : null;
+        String paymentKey = key != null ? RETURN_KEY_PREFIX + key : null;
         int cmp = totalCost.compareTo(feePaid);
         if (cmp > 0) {
             BigDecimal toCharge = totalCost.subtract(feePaid).setScale(2, RoundingMode.HALF_UP);
@@ -132,30 +147,28 @@ class RideReturnService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
 
         String key = normalizeKey(idempotencyKey);
-        if (key != null) {
-            Optional<Payment> existing = paymentRepository.findByIdempotencyKey(key);
+        String paymentKey = key != null ? RETRY_KEY_PREFIX + key : null;
+        if (paymentKey != null) {
+            Optional<Payment> existing = paymentRepository.findByIdempotencyKey(paymentKey);
             if (existing.isPresent()) {
                 Payment p = existing.get();
                 if (!p.getUser().getId().equals(userId)) {
                     throw new RideConflict("IDEMPOTENCY_KEY_CONFLICT", "A chave de idempotência pertence a outro utilizador.");
                 }
-                if (p.getUsage() != null) {
+                if (p.getType() == Payment.Type.RIDE_CHARGE && p.getUsage() != null) {
                     return buildSummaryView(p.getUsage());
                 }
             }
         }
 
-        Payment failed = paymentRepository.findFirstByUserIdAndTypeAndStatusOrderByCreatedAtDescIdDesc(
-                        userId, Payment.Type.RIDE_CHARGE, Payment.Status.FAILED)
+        // A viagem por pagar mais recente: uma cobrança falhada sem nenhuma cobrança bem-sucedida da mesma viagem.
+        Payment failed = paymentRepository.findUnpaidCharges(userId, Payment.Type.RIDE_CHARGE,
+                        Payment.Status.FAILED, Payment.Status.SUCCEEDED).stream()
+                .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Não existe nenhum pagamento pendente."));
 
         Usage usage = failed.getUsage();
-        if (usage == null || paymentRepository.existsByUsageIdAndTypeAndStatus(
-                usage.getId(), Payment.Type.RIDE_CHARGE, Payment.Status.SUCCEEDED)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Não existe nenhum pagamento pendente.");
-        }
-
-        Payment retry = paymentService.chargeRide(user, usage, failed.getAmount(), key);
+        Payment retry = paymentService.chargeRide(user, usage, failed.getAmount(), paymentKey);
         if (retry.getStatus() == Payment.Status.SUCCEEDED && usage.getDepositOperationKey() != null) {
             deposits.release(usage.getDepositOperationKey());
         }
@@ -228,8 +241,9 @@ class RideReturnService {
             return null;
         }
         String trimmed = key.strip();
-        if (trimmed.length() > 128) {
-            throw new IllegalArgumentException("A chave de idempotência excede 128 caracteres.");
+        if (trimmed.length() > MAX_CLIENT_KEY_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "A chave de idempotência excede " + MAX_CLIENT_KEY_LENGTH + " caracteres.");
         }
         return trimmed;
     }

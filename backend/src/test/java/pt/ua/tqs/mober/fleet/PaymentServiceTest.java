@@ -66,6 +66,45 @@ class PaymentServiceTest {
     }
 
     @Test
+    void keyAlreadyUsedByAnotherOperationIsAConflictAndChargesNothing() {
+        Usage usage = usages.saveAndFlush(new Usage(courier, Instant.now(), java.time.Duration.ofHours(10)));
+        paymentService.chargeReservationFee(courier, null, new BigDecimal("5.00"), "idem-shared-1");
+
+        assertThatThrownBy(() -> paymentService.chargeRide(courier, usage, new BigDecimal("5.00"), "idem-shared-1"))
+                .isInstanceOfSatisfying(RideConflict.class,
+                        e -> assertThat(e.code()).isEqualTo("IDEMPOTENCY_KEY_CONFLICT"));
+        assertThatThrownBy(() -> paymentService.refundReservationDifference(courier, usage, new BigDecimal("5.00"), "idem-shared-1"))
+                .isInstanceOf(RideConflict.class);
+        assertThat(payments.count()).isEqualTo(1);
+    }
+
+    @Test
+    void sameKeyForAnotherRideOrAmountIsAConflict() {
+        Usage usage = usages.saveAndFlush(new Usage(courier, Instant.now(), java.time.Duration.ofHours(10)));
+        paymentService.chargeRide(courier, usage, new BigDecimal("3.50"), "idem-ride-2");
+        usage.end(Instant.now());
+        usages.saveAndFlush(usage);
+        Usage otherUsage = usages.saveAndFlush(new Usage(courier, Instant.now(), java.time.Duration.ofHours(10)));
+
+        assertThatThrownBy(() -> paymentService.chargeRide(courier, usage, new BigDecimal("4.00"), "idem-ride-2"))
+                .isInstanceOf(RideConflict.class);
+        assertThatThrownBy(() -> paymentService.chargeRide(courier, otherUsage, new BigDecimal("3.50"), "idem-ride-2"))
+                .isInstanceOf(RideConflict.class);
+        assertThat(payments.count()).isEqualTo(1);
+    }
+
+    @Test
+    void reservationFeeWithKeyOfARideChargeIsAReservationConflict() {
+        Usage usage = usages.saveAndFlush(new Usage(courier, Instant.now(), java.time.Duration.ofHours(10)));
+        paymentService.chargeRide(courier, usage, new BigDecimal("5.00"), "idem-ride-3");
+
+        assertThatThrownBy(() -> paymentService.chargeReservationFee(courier, null, new BigDecimal("5.00"), "idem-ride-3"))
+                .isInstanceOfSatisfying(ReservationConflict.class,
+                        e -> assertThat(e.code()).isEqualTo("IDEMPOTENCY_KEY_CONFLICT"));
+        assertThat(payments.count()).isEqualTo(1);
+    }
+
+    @Test
     void failedNextChargeHookAffectsOnlyNextAttemptForThatUser() {
         Usage usage = usages.saveAndFlush(new Usage(courier, Instant.now(), java.time.Duration.ofHours(10)));
         gateway.failNextChargeForUser("PAY-COURIER@example.org");

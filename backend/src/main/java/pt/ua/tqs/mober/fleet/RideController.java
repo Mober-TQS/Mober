@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -68,5 +69,11 @@ class RideController {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
 		problem.setProperty("code", exception.code());
 		return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+	}
+
+	/** Erros de pedido ou de estado com o código HTTP já escolhido pelo serviço (400, 401, 404) em RFC 9457. */
+	@ExceptionHandler(ResponseStatusException.class)
+	ResponseEntity<ProblemDetail> status(ResponseStatusException exception) {
+		return ResponseEntity.status(exception.getStatusCode()).body(exception.getBody());
 	}
 }

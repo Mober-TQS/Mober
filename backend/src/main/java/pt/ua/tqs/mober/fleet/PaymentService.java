@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -51,16 +52,13 @@ class PaymentService {
     @Transactional
     Payment refundReservationDifference(User user, Usage usage, BigDecimal amount, String idempotencyKey) {
         String key = normalizeKey(idempotencyKey);
-        if (key != null) {
-            Optional<Payment> existing = payments.findByIdempotencyKey(key);
-            if (existing.isPresent()) {
-                validateIdempotentOwner(existing.get(), user.getId());
-                return existing.get();
-            }
+        BigDecimal scaled = amount.setScale(2, RoundingMode.HALF_UP);
+        Optional<Payment> existing = findIdempotent(key, user, usage, null, Payment.Type.RESERVATION_REFUND, scaled);
+        if (existing.isPresent()) {
+            return existing.get();
         }
         User lockedUser = users.findByIdForUpdate(user.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Utilizador inexistente."));
-        BigDecimal scaled = amount.setScale(2, RoundingMode.HALF_UP);
         SimulatedPaymentGateway.Result result = gateway.refund(lockedUser, scaled, "Reembolso de diferença da taxa de reserva");
         Payment.Status status = result.succeeded() ? Payment.Status.SUCCEEDED : Payment.Status.FAILED;
         return payments.saveAndFlush(new Payment(key, lockedUser, usage, null,
@@ -107,26 +105,55 @@ class PaymentService {
     private Payment processCharge(User user, Usage usage, Reservation reservation, Payment.Type type,
                                   BigDecimal amount, String idempotencyKey, String description) {
         String key = normalizeKey(idempotencyKey);
-        if (key != null) {
-            Optional<Payment> existing = payments.findByIdempotencyKey(key);
-            if (existing.isPresent()) {
-                validateIdempotentOwner(existing.get(), user.getId());
-                return existing.get();
-            }
+        BigDecimal scaled = amount.setScale(2, RoundingMode.HALF_UP);
+        Optional<Payment> existing = findIdempotent(key, user, usage, reservation, type, scaled);
+        if (existing.isPresent()) {
+            return existing.get();
         }
         User lockedUser = users.findByIdForUpdate(user.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Utilizador inexistente."));
-        BigDecimal scaled = amount.setScale(2, RoundingMode.HALF_UP);
         SimulatedPaymentGateway.Result result = gateway.charge(lockedUser, scaled, description);
         Payment.Status status = result.succeeded() ? Payment.Status.SUCCEEDED : Payment.Status.FAILED;
         return payments.saveAndFlush(new Payment(key, lockedUser, usage, reservation,
                 type, scaled, status, result.failureReason(), clock.instant()));
     }
 
-    private static void validateIdempotentOwner(Payment existing, Long userId) {
-        if (!existing.getUser().getId().equals(userId)) {
-            throw new RideConflict("IDEMPOTENCY_KEY_CONFLICT", "A chave de idempotência já pertence a outro utilizador.");
+    /**
+     * Repetição com a mesma chave: só devolve o pagamento já feito se for o mesmo pedido (utilizador, tipo,
+     * utilização, reserva e montante). A reserva só é comparada quando é indicada, porque a taxa de reserva é
+     * cobrada antes de a reserva existir e só depois lhe fica associada.
+     */
+    private Optional<Payment> findIdempotent(String key, User user, Usage usage, Reservation reservation,
+                                             Payment.Type type, BigDecimal scaledAmount) {
+        if (key == null) {
+            return Optional.empty();
         }
+        Optional<Payment> existing = payments.findByIdempotencyKey(key);
+        if (existing.isEmpty()) {
+            return existing;
+        }
+        Payment payment = existing.get();
+        if (!payment.getUser().getId().equals(user.getId())) {
+            throw conflict(type, "A chave de idempotência já pertence a outro utilizador.");
+        }
+        boolean samePayment = payment.getType() == type
+                && Objects.equals(payment.getUsage() != null ? payment.getUsage().getId() : null,
+                        usage != null ? usage.getId() : null)
+                && (reservation == null || (payment.getReservation() != null
+                        && payment.getReservation().getId().equals(reservation.getId())))
+                && payment.getAmount().compareTo(scaledAmount) == 0;
+        if (!samePayment) {
+            throw conflict(type, "A chave de idempotência já foi usada noutro pedido.");
+        }
+        return existing;
+    }
+
+    /** A taxa de reserva é cobrada pelo fluxo de reservas; as restantes operações pelo fluxo de viagens. */
+    private static RuntimeException conflict(Payment.Type type, String message) {
+        if (type == Payment.Type.RESERVATION_FEE) {
+            return new ReservationConflict("IDEMPOTENCY_KEY_CONFLICT", message);
+        }
+        return new RideConflict("IDEMPOTENCY_KEY_CONFLICT", message);
     }
 
     private static String normalizeKey(String key) {
