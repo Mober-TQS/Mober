@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import pt.ua.tqs.mober.user.UserRepository;
 
@@ -16,52 +16,85 @@ class RideLockService {
 
 	record RideLockView(String bicycleFleetId, String bicycleStatus, String lockState) { }
 
+	/** Resultado da primeira fase: já no estado pedido ({@code done}) ou comando a enviar para {@code fleetId}. */
+	private record Prepared(String fleetId, RideLockView done) {
+		static Prepared done(RideLockView view) {
+			return new Prepared(null, view);
+		}
+
+		static Prepared send(String fleetId) {
+			return new Prepared(fleetId, null);
+		}
+	}
+
 	private final UserRepository users;
 	private final UsageRepository rides;
 	private final UsagePeriodRepository periods;
 	private final BicycleRepository bicycles;
 	private final MqttUnlockAdapter mqtt;
+	private final TransactionOperations transactions;
 
 	RideLockService(UserRepository users, UsageRepository rides, UsagePeriodRepository periods,
-			BicycleRepository bicycles, MqttUnlockAdapter mqtt) {
+			BicycleRepository bicycles, MqttUnlockAdapter mqtt, TransactionOperations transactions) {
 		this.users = users;
 		this.rides = rides;
 		this.periods = periods;
 		this.bicycles = bicycles;
 		this.mqtt = mqtt;
+		this.transactions = transactions;
 	}
 
-	@Transactional
+	/** O comando MQTT é enviado fora de transação para não reter bloqueios da BD enquanto se espera pela resposta. */
 	RideLockView lock(Long userId) {
-		Bicycle bicycle = lockActiveRideBicycle(userId);
-		if (bicycle.getLockState() == Bicycle.LockState.LOCKED) {
-			return viewOf(bicycle);
+		Prepared prepared = transactions.execute(status -> {
+			Bicycle bicycle = lockActiveRideBicycle(userId);
+			return bicycle.getLockState() == Bicycle.LockState.LOCKED
+					? Prepared.done(viewOf(bicycle)) : Prepared.send(bicycle.getFleetId());
+		});
+		if (prepared.done() != null) {
+			return prepared.done();
 		}
-		MqttUnlockAdapter.Result result = mqtt.lock(bicycle.getFleetId(), UUID.randomUUID());
+		MqttUnlockAdapter.Result result = mqtt.lock(prepared.fleetId(), UUID.randomUUID());
 		if (result == null || result.status() != MqttUnlockAdapter.Status.COMPLETED) {
 			throw new RideConflict("LOCK_FAILED", "Não foi possível bloquear temporariamente a bicicleta.");
 		}
-		bicycle.setLockState(Bicycle.LockState.LOCKED);
-		return viewOf(bicycle);
+		return record(userId, prepared.fleetId(), Bicycle.LockState.LOCKED);
 	}
 
-	@Transactional
+	/** O comando MQTT é enviado fora de transação para não reter bloqueios da BD enquanto se espera pela resposta. */
 	RideLockView unlock(Long userId) {
-		Bicycle bicycle = lockActiveRideBicycle(userId);
-		if (bicycle.getBatteryPercent() != null
-				&& bicycle.getBatteryPercent().compareTo(CRITICAL_BATTERY_PERCENT) <= 0) {
-			throw new RideConflict("CRITICAL_BATTERY",
-					"Bateria crítica (5% ou menos): o desbloqueio foi impedido por segurança.");
+		Prepared prepared = transactions.execute(status -> {
+			Bicycle bicycle = lockActiveRideBicycle(userId);
+			if (bicycle.getLockState() == Bicycle.LockState.UNLOCKED) {
+				return Prepared.done(viewOf(bicycle));
+			}
+			if (bicycle.getBatteryPercent() != null
+					&& bicycle.getBatteryPercent().compareTo(CRITICAL_BATTERY_PERCENT) <= 0) {
+				throw new RideConflict("CRITICAL_BATTERY",
+						"Bateria crítica (5% ou menos): o desbloqueio foi impedido por segurança.");
+			}
+			return Prepared.send(bicycle.getFleetId());
+		});
+		if (prepared.done() != null) {
+			return prepared.done();
 		}
-		if (bicycle.getLockState() == Bicycle.LockState.UNLOCKED) {
-			return viewOf(bicycle);
-		}
-		MqttUnlockAdapter.Result result = mqtt.unlock(bicycle.getFleetId(), UUID.randomUUID());
+		MqttUnlockAdapter.Result result = mqtt.unlock(prepared.fleetId(), UUID.randomUUID());
 		if (result == null || result.status() != MqttUnlockAdapter.Status.COMPLETED) {
 			throw new RideConflict("UNLOCK_FAILED", "Não foi possível desbloquear a bicicleta.");
 		}
-		bicycle.setLockState(Bicycle.LockState.UNLOCKED);
-		return viewOf(bicycle);
+		return record(userId, prepared.fleetId(), Bicycle.LockState.UNLOCKED);
+	}
+
+	/** Revalida a viagem ativa depois da resposta MQTT antes de guardar o novo estado do cadeado. */
+	private RideLockView record(Long userId, String fleetId, Bicycle.LockState lockState) {
+		return transactions.execute(status -> {
+			Bicycle bicycle = lockActiveRideBicycle(userId);
+			if (!bicycle.getFleetId().equals(fleetId)) {
+				throw new RideConflict("INVALID_BICYCLE_STATE", "A bicicleta da viagem ativa mudou durante a operação.");
+			}
+			bicycle.setLockState(lockState);
+			return viewOf(bicycle);
+		});
 	}
 
 	private Bicycle lockActiveRideBicycle(Long userId) {

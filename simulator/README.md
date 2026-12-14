@@ -134,13 +134,13 @@ The simulator subscribes to `fleet/{fleetId}/vehicles/+/commands/+` (QoS 1) and 
 command once, on `fleet/{fleetId}/vehicles/{vehicleId}/responses` (QoS 1, not retained), with the
 `commandId` of the command.
 
-| Command | Parked | Riding | Waiting at a hub |
-| --- | --- | --- | --- |
-| `unlock` | Starts a trip to another hub. A faulty vehicle is rejected with `VEHICLE_FAULT` | `COMPLETED`, nothing changes (an automatic trip is handed over to the platform: it waits for a lock on arrival) | `COMPLETED`, nothing changes |
-| `lock` | `COMPLETED`, nothing changes | Rejected with `NOT_AT_HUB`, except before the vehicle has moved away from the hub it left: then it is locked there | Locks the vehicle at that hub |
-| `ping` | `COMPLETED` | `COMPLETED` | `COMPLETED` |
+| Command | Parked | Riding | Paused | Waiting at a hub |
+| --- | --- | --- | --- | --- |
+| `unlock` | Starts a trip to another hub. A faulty vehicle is rejected with `VEHICLE_FAULT` | `COMPLETED`, nothing changes (an automatic trip is handed over to the platform: it waits for a lock on arrival) | Resumes the trip where it stopped and publishes a `LOCK_CHANGED` event (`unlocked`). A faulty vehicle is rejected with `VEHICLE_FAULT` | `COMPLETED`, nothing changes |
+| `lock` | `COMPLETED`, nothing changes | Between hubs, pauses the trip in place (temporary lock for a short stop) and publishes a `LOCK_CHANGED` event (`locked`); before the vehicle has moved away from the hub it left, it is locked there | `COMPLETED`, nothing changes | Locks the vehicle at that hub |
+| `ping` | `COMPLETED` | `COMPLETED` | `COMPLETED` | `COMPLETED` |
 
-The next telemetry message of the vehicle shows the change.
+The next telemetry message of the vehicle shows the change. A paused vehicle reports `lockState: locked`, speed 0, and keeps its position and battery until it is unlocked.
 
 - **Idempotent.** As the contract requires, unlocking an unlocked vehicle or locking a locked one
   changes nothing and is answered `COMPLETED`, so a platform can safely retry after a timeout.
@@ -150,7 +150,6 @@ The next telemetry message of the vehicle shows the change.
   | --- | --- |
   | `UNKNOWN_VEHICLE` | The vehicle is not in the scenario (any command) |
   | `EXPIRED` | The command was received after its `expiresAt`; it is not applied. At exactly `expiresAt` it is still on time |
-  | `NOT_AT_HUB` | A `lock` while the vehicle is between hubs |
   | `VEHICLE_FAULT` | An `unlock` of a vehicle with an active fault |
 
 - **Invalid messages** (not JSON, missing or malformed `commandId`, `expiresAt` not in UTC, another

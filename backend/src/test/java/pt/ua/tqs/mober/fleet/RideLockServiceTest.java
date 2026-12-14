@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionOperations;
 
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
@@ -48,7 +49,7 @@ class RideLockServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new RideLockService(users, rides, periods, bicycles, mqtt);
+		service = new RideLockService(users, rides, periods, bicycles, mqtt, TransactionOperations.withoutTransaction());
 		courier = new User("Estafeta", "courier@mober.test", "hash", Role.COURIER);
 		hub = new Hub("hub-1", "Hub 1", BigDecimal.ZERO, BigDecimal.ZERO, 4);
 		bicycle = new Bicycle(BIKE_ID, hub);
