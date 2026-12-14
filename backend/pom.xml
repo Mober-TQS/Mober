@@ -177,6 +177,11 @@
 				<artifactId>maven-failsafe-plugin</artifactId>
 				<executions>
 					<execution>
+						<configuration>
+							<excludes>
+								<exclude>**/*WebIT.java</exclude>
+							</excludes>
+						</configuration>
 						<goals>
 							<goal>integration-test</goal>
 							<goal>verify</goal>
@@ -218,5 +223,35 @@
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<profile>
+			<id>e2e</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.apache.maven.plugins</groupId>
+						<artifactId>maven-failsafe-plugin</artifactId>
+						<executions>
+							<execution>
+								<id>playwright</id>
+								<goals>
+									<goal>integration-test</goal>
+									<goal>verify</goal>
+								</goals>
+								<configuration>
+									<includes>
+										<include>**/*WebIT.java</include>
+									</includes>
+									<failIfNoTests>true</failIfNoTests>
+									<summaryFile>${project.build.directory}/failsafe-reports/e2e-summary.xml</summaryFile>
+								</configuration>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>
