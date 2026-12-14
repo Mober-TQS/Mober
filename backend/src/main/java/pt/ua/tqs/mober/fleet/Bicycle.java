@@ -69,6 +69,15 @@ public class Bicycle {
 	@Column
 	private LockState lockState = LockState.UNKNOWN;
 
+	@Column
+	private Double lastLat;
+
+	@Column
+	private Double lastLon;
+
+	@Column
+	private Instant lastPositionAt;
+
 	protected Bicycle() {
 		// exigido pelo JPA
 	}
@@ -172,5 +181,29 @@ public class Bicycle {
 
 	void setLockState(LockState lockState) {
 		this.lockState = lockState == null ? LockState.UNKNOWN : lockState;
+	}
+
+	public Double getLastLat() {
+		return lastLat;
+	}
+
+	public Double getLastLon() {
+		return lastLon;
+	}
+
+	public Instant getLastPositionAt() {
+		return lastPositionAt;
+	}
+
+	void recordPosition(double lat, double lon, Instant at) {
+		this.lastLat = lat;
+		this.lastLon = lon;
+		this.lastPositionAt = at;
+	}
+
+	void clearLastPosition() {
+		this.lastLat = null;
+		this.lastLon = null;
+		this.lastPositionAt = null;
 	}
 }

@@ -107,6 +107,16 @@ const Mober = (() => {
     activeRide: () => request("/api/rides/me/active"),
     lockActiveRide: () => request("/api/rides/me/lock", { method: "POST" }),
     unlockActiveRide: () => request("/api/rides/me/unlock", { method: "POST" }),
+    returnRide: (hubId, idempotencyKey) => request("/api/rides/me/return", {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+      body: JSON.stringify({ hubId }),
+    }),
+    retryRidePayment: (idempotencyKey) => request("/api/rides/me/payment/retry", {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    }),
+    payments: () => request("/api/payments/me"),
     startPickup: (requestId, bicycleFleetId) => request("/api/rides/pickups", {
       method: "POST", body: JSON.stringify({ requestId, bicycleFleetId }),
     }),

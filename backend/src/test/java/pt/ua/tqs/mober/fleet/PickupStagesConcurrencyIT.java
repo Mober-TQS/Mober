@@ -29,6 +29,8 @@ class PickupStagesConcurrencyIT {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("delete from payment where user_id in (select id from users where email = ?)", "pickup-stage-race@example.org");
+        jdbc.update("delete from telemetry_receipt where bicycle_id in (select id from bicycle where fleet_id = ?)", "pickup-stage-race-bike");
         jdbc.update("delete from usage_period where usage_id in (select id from usage where user_id in (select id from users where email = ?))", "pickup-stage-race@example.org");
         jdbc.update("update pickup_attempt set usage_id = null where user_id in (select id from users where email = ?)", "pickup-stage-race@example.org");
         jdbc.update("delete from usage where user_id in (select id from users where email = ?)", "pickup-stage-race@example.org");

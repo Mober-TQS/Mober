@@ -7,26 +7,35 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import pt.ua.tqs.mober.OpenApiConfig;
 
-/** Levantamento da bicicleta reservada (US-EST-08). */
-@Tag(name = "Viagens", description = "Levantamento da bicicleta reservada e viagem em curso (COURIER)")
+/** Levantamento da bicicleta reservada (US-EST-08) e devolução/fecho (US-EST-03). */
+@Tag(name = "Viagens", description = "Levantamento da bicicleta reservada, viagem em curso e devolução (COURIER)")
 @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH)
 @RestController
 @RequestMapping("/api/rides")
 class RideController {
 
+	record ReturnRequest(@NotBlank String hubId) { }
+
 	private final RideService rides;
+	private final RideReturnService returnService;
 	private final RideLockService rideLocks;
 
-	RideController(RideService rides, RideLockService rideLocks) {
+	RideController(RideService rides, RideReturnService returnService, RideLockService rideLocks) {
 		this.rides = rides;
+		this.returnService = returnService;
 		this.rideLocks = rideLocks;
 	}
 
@@ -63,10 +72,33 @@ class RideController {
 		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem);
 	}
 
+	@PostMapping("/me/return")
+	@Operation(summary = "Devolver a bicicleta num hub e fechar a utilização",
+			description = "Calcula distância, custo final e liberta a caução se o pagamento for bem-sucedido.")
+	RideReturnSummaryView returnRide(@AuthenticationPrincipal Jwt jwt,
+									 @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+									 @Valid @RequestBody ReturnRequest request) {
+		return returnService.returnRide(Long.valueOf(jwt.getSubject()), request.hubId(), idempotencyKey);
+	}
+
+	@PostMapping("/me/payment/retry")
+	@Operation(summary = "Repetir o pagamento pendente da última viagem")
+	RideReturnSummaryView retryPayment(@AuthenticationPrincipal Jwt jwt,
+									   @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+		return returnService.retryPayment(Long.valueOf(jwt.getSubject()), idempotencyKey);
+	}
+
+
 	@ExceptionHandler(RideConflict.class)
 	ResponseEntity<ProblemDetail> conflict(RideConflict exception) {
 		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
 		problem.setProperty("code", exception.code());
 		return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+	}
+
+	/** Erros de pedido ou de estado com o código HTTP já escolhido pelo serviço (400, 401, 404) em RFC 9457. */
+	@ExceptionHandler(ResponseStatusException.class)
+	ResponseEntity<ProblemDetail> status(ResponseStatusException exception) {
+		return ResponseEntity.status(exception.getStatusCode()).body(exception.getBody());
 	}
 }

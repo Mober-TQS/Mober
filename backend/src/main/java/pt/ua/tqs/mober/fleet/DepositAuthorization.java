@@ -9,7 +9,7 @@ import pt.ua.tqs.mober.user.User;
 @Entity
 @Table(name = "deposit_authorization")
 class DepositAuthorization {
-    enum Status { AUTHORIZED, RELEASED }
+    enum Status { AUTHORIZED, RELEASED, CAPTURED }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -25,6 +25,7 @@ class DepositAuthorization {
     @Column(nullable = false, updatable = false)
     private Instant authorizedAt;
     private Instant releasedAt;
+    private Instant capturedAt;
 
     protected DepositAuthorization() { }
 
@@ -47,7 +48,18 @@ class DepositAuthorization {
         }
     }
 
+    void capture(Instant now) {
+        if (status == Status.AUTHORIZED) {
+            status = Status.CAPTURED;
+            capturedAt = now;
+        }
+    }
+
+    Long getId() { return id; }
     Status getStatus() { return status; }
     String getOperationKey() { return operationKey; }
+    BigDecimal getAmount() { return amount; }
+    Instant getAuthorizedAt() { return authorizedAt; }
     Instant getReleasedAt() { return releasedAt; }
+    Instant getCapturedAt() { return capturedAt; }
 }
