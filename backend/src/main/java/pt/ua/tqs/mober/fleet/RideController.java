@@ -23,9 +23,11 @@ import pt.ua.tqs.mober.OpenApiConfig;
 class RideController {
 
 	private final RideService rides;
+	private final RideLockService rideLocks;
 
-	RideController(RideService rides) {
+	RideController(RideService rides, RideLockService rideLocks) {
 		this.rides = rides;
+		this.rideLocks = rideLocks;
 	}
 
 	/** Não leva corpo: levanta a bicicleta da reserva ativa de quem faz o pedido. */
@@ -38,6 +40,28 @@ class RideController {
 		return ResponseEntity.accepted().body(result.attempt());
 	}
 
+	/** Não leva corpo: bloqueia temporariamente a bicicleta da viagem ativa durante uma paragem curta. */
+	@PostMapping("/me/lock")
+	@Operation(summary = "Bloquear temporariamente a bicicleta em viagem",
+			description = "Envia comando MQTT de bloqueio mantendo a utilização ativa (US-EST-04).")
+	ResponseEntity<RideLockService.RideLockView> lock(@AuthenticationPrincipal Jwt jwt) {
+		return ResponseEntity.ok(rideLocks.lock(Long.valueOf(jwt.getSubject())));
+	}
+
+	/** Não leva corpo: desbloqueia a bicicleta da viagem ativa após uma paragem curta. */
+	@PostMapping("/me/unlock")
+	@Operation(summary = "Desbloquear a bicicleta em viagem",
+			description = "Envia comando MQTT de desbloqueio se a bateria for superior a 5% (SLO-06).")
+	ResponseEntity<RideLockService.RideLockView> unlock(@AuthenticationPrincipal Jwt jwt) {
+		return ResponseEntity.ok(rideLocks.unlock(Long.valueOf(jwt.getSubject())));
+	}
+
+	@ExceptionHandler(RideNotFound.class)
+	ResponseEntity<ProblemDetail> notFound(RideNotFound exception) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+		problem.setProperty("code", exception.code());
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem);
+	}
 
 	@ExceptionHandler(RideConflict.class)
 	ResponseEntity<ProblemDetail> conflict(RideConflict exception) {

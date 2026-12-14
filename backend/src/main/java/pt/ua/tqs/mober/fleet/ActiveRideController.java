@@ -21,7 +21,7 @@ import pt.ua.tqs.mober.OpenApiConfig;
 class ActiveRideController {
     enum BatteryStatus { FRESH, STALE, UNAVAILABLE }
     record RideView(Long id, Instant startedAt, String bicycleFleetId, RideService.HubView hub, BigDecimal batteryPercent,
-                    Instant batteryUpdatedAt, BatteryStatus batteryStatus, BatteryAlert batteryAlert) { }
+                    Instant batteryUpdatedAt, BatteryStatus batteryStatus, BatteryAlert batteryAlert, String lockState) { }
     private final UsageRepository rides;
     private final UsagePeriodRepository periods;
     private final Clock clock;
@@ -50,9 +50,11 @@ class ActiveRideController {
                     && !measuredAt.isBefore(period.getStartedAt());
             BatteryStatus status = !available ? BatteryStatus.UNAVAILABLE
                     : measuredAt.plus(staleAfter).isBefore(clock.instant()) ? BatteryStatus.STALE : BatteryStatus.FRESH;
+            String lockState = bike == null ? null
+                    : (bike.getLockState() == null ? Bicycle.LockState.UNKNOWN.name() : bike.getLockState().name());
             return ResponseEntity.ok(new RideView(ride.getId(), ride.getStartedAt(),
                     bike == null ? null : bike.getFleetId(), period == null ? null : new RideService.HubView(period.getPickupHub().getIdentifier(), period.getPickupHub().getName()), available ? bike.getBatteryPercent() : null,
-                    available ? measuredAt : null, status, status == BatteryStatus.FRESH ? bike.batteryAlert() : null));
+                    available ? measuredAt : null, status, status == BatteryStatus.FRESH ? bike.batteryAlert() : null, lockState));
         }).orElseGet(() -> ResponseEntity.noContent().build());
     }
 }

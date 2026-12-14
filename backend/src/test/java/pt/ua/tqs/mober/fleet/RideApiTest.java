@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import pt.ua.tqs.mober.user.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:rideapi;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver", "spring.jpa.hibernate.ddl-auto=create-drop"})
@@ -148,5 +149,28 @@ class RideApiTest {
         entityManager.clear();
         assertThat(bicycles.findByFleetId("legacy-bike").orElseThrow().batteryAlert())
                 .isEqualTo(BatteryAlert.CRITICAL);
+    }
+
+    @Test
+    void lockWithoutActiveRideReturns404AndCriticalBatteryUnlockReturns409() throws Exception {
+        mvc.perform(post("/api/rides/me/lock").header("Authorization", "Bearer " + courierToken))
+                .andExpect(status().isNotFound());
+
+        Hub hub = hubs.saveAndFlush(new Hub("lock-hub", "Lock Hub", BigDecimal.ZERO, BigDecimal.ZERO, 3));
+        Bicycle bike = new Bicycle("lock-bike", hub);
+        bike.setStatus(BicycleStatus.EM_USO);
+        bike.setLockState(Bicycle.LockState.LOCKED);
+        bike.setBatteryPercent(new BigDecimal("5.00"));
+        bicycles.saveAndFlush(bike);
+        Usage ride = rides.saveAndFlush(new Usage(courier, Instant.now(), java.time.Duration.ofHours(10)));
+        periods.saveAndFlush(new UsagePeriod(ride, bike, null, hub, Instant.now()));
+
+        mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + courierToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lockState").value("LOCKED"));
+
+        mvc.perform(post("/api/rides/me/unlock").header("Authorization", "Bearer " + courierToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CRITICAL_BATTERY"));
     }
 }
