@@ -115,13 +115,17 @@ const Mober = (() => {
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
     }),
     payments: () => request("/api/payments/me"),
-    startPickup: (requestId, bicycleFleetId) => request("/api/rides/pickups", {
-      method: "POST", body: JSON.stringify({ requestId, bicycleFleetId }),
-    }),
+    pricing: () => request("/api/pricing"),
+    // expected*: os valores que o estafeta viu; se já não forem os atuais, o servidor recusa com PRICE_CHANGED
+    startPickup: (requestId, bicycleFleetId, { expectedPricePerKm, expectedDepositAmount } = {}) =>
+      request("/api/rides/pickups", {
+        method: "POST",
+        body: JSON.stringify({ requestId, bicycleFleetId, expectedPricePerKm, expectedDepositAmount }),
+      }),
     pickupStatus: (requestId) => request("/api/rides/pickups/" + encodeURIComponent(requestId)),
     activeReservation: () => request("/api/reservations/me/active"),
-    reserve: (bicycleFleetId) => request("/api/reservations", {
-      method: "POST", body: JSON.stringify({ bicycleFleetId }),
+    reserve: (bicycleFleetId, { expectedPricePerKm, expectedDepositAmount } = {}) => request("/api/reservations", {
+      method: "POST", body: JSON.stringify({ bicycleFleetId, expectedPricePerKm, expectedDepositAmount }),
     }),
     listBicycles: () => request("/api/bicycles"),
     listHubs: () => request("/api/hubs"),
