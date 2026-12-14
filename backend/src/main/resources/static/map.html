@@ -28,6 +28,12 @@
   <section id="ride-panel" class="card reservation-panel" aria-labelledby="ride-title" hidden>
     <h2 id="ride-title">A tua utilização</h2>
     <div id="ride-status" role="status" aria-live="polite"></div>
+    <div id="ride-lock-controls" class="ride-lock-controls" hidden>
+      <span id="ride-lock-badge" class="badge"></span>
+      <button id="lock-ride-btn" type="button">Bloquear temporariamente</button>
+      <button id="unlock-ride-btn" type="button" hidden>Desbloquear</button>
+    </div>
+    <div id="ride-lock-status" class="msg" role="status" aria-live="polite"></div>
     <div id="low-battery-alert" class="msg warn" role="status" aria-live="polite"></div>
     <div id="pickup-status" role="status" aria-live="polite"></div>
   </section>
