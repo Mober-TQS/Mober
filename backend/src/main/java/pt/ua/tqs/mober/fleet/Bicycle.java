@@ -21,6 +21,9 @@ import jakarta.persistence.Table;
 @Table(name = "bicycle")
 public class Bicycle {
 
+	/** Estado físico do cadeado reportado por resposta MQTT ou telemetria. */
+	public enum LockState { UNKNOWN, LOCKED, UNLOCKED }
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
@@ -61,6 +64,10 @@ public class Bicycle {
 	/** Referência de levantamento pendente; null quando não há operação em curso. */
 	@Column(length = 36, unique = true)
 	private String pendingPickupKey;
+
+	@Enumerated(EnumType.STRING)
+	@Column
+	private LockState lockState = LockState.UNKNOWN;
 
 	protected Bicycle() {
 		// exigido pelo JPA
@@ -157,5 +164,13 @@ public class Bicycle {
 
 	void setFaultBlocked(boolean faultBlocked) {
 		this.faultBlocked = faultBlocked;
+	}
+
+	public LockState getLockState() {
+		return lockState == null ? LockState.UNKNOWN : lockState;
+	}
+
+	void setLockState(LockState lockState) {
+		this.lockState = lockState == null ? LockState.UNKNOWN : lockState;
 	}
 }

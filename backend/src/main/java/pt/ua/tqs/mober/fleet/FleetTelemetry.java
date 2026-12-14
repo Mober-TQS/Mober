@@ -41,6 +41,9 @@ public class FleetTelemetry {
 		receipts.save(new TelemetryReceipt(key));
 		bicycle.setBatteryPercent(reading.batteryPercent());
 		bicycle.setBatteryUpdatedAt(reading.timestamp());
+		if (reading.lockState() != null) {
+			bicycle.setLockState(reading.lockState());
+		}
 		return true;
 	}
 }

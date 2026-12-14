@@ -12,6 +12,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.TelemetryReading;
 
 /**
@@ -74,9 +75,22 @@ class TelemetryMessageParser {
 			if (!messageId.toString().equalsIgnoreCase(id)) {
 				return Optional.empty();
 			}
-			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp, messageId));
+			Bicycle.LockState lockState = parseLockState(message.path("data"));
+			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp, messageId, lockState));
 		} catch (JacksonException | DateTimeParseException | IllegalArgumentException e) {
 			return Optional.empty();
 		}
+	}
+
+	private static Bicycle.LockState parseLockState(JsonNode data) {
+		JsonNode node = data.path("lockState");
+		if (!node.isString()) {
+			return null;
+		}
+		return switch (node.asString("")) {
+			case "locked" -> Bicycle.LockState.LOCKED;
+			case "unlocked" -> Bicycle.LockState.UNLOCKED;
+			default -> null;
+		};
 	}
 }

@@ -138,4 +138,17 @@ class FleetTelemetryTest {
 
 		assertThat(telemetry.record(new TelemetryReading("desconhecida", BigDecimal.TEN, LAST))).isFalse();
 	}
+
+	@Test
+	void aReadingWithLockStateUpdatesTheBicycleAndNullPreservesIt() {
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+
+		telemetry.record(new TelemetryReading(BIKE, BigDecimal.valueOf(80), LAST,
+				java.util.UUID.randomUUID(), Bicycle.LockState.LOCKED));
+		assertThat(bicycle.getLockState()).isEqualTo(Bicycle.LockState.LOCKED);
+
+		telemetry.record(new TelemetryReading(BIKE, BigDecimal.valueOf(79), NOW,
+				java.util.UUID.randomUUID(), null));
+		assertThat(bicycle.getLockState()).isEqualTo(Bicycle.LockState.LOCKED);
+	}
 }

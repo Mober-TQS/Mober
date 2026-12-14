@@ -74,6 +74,7 @@ class PickupCompletionService {
         bicycle.releasePickup(key.toString());
         bicycle.setCurrentHub(null);
         bicycle.setStatus(BicycleStatus.EM_USO);
+        bicycle.setLockState(Bicycle.LockState.UNLOCKED);
         attempt.complete(ride);
         return ride.getId();
     }
