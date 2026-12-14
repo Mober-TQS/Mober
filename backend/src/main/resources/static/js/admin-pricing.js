@@ -55,5 +55,5 @@ async function save(event) {
 Mober.renderNav("admin-pricing.html");
 if (Mober.requireRole("ADMIN")) {
   $("pricing-form").addEventListener("submit", save);
-  load();
+  void load();
 }
