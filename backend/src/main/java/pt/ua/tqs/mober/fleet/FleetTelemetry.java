@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Duration;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,16 +21,23 @@ public class FleetTelemetry {
 	private final UsagePeriodRepository usagePeriods;
 	private final Clock clock;
 	private final TelemetryReceiptRepository receipts;
+	/** Velocidade acima da qual um salto entre posições GPS é tratado como leitura inválida (épico 6: "coordenadas GPS validadas"). */
+	private final double maxSpeedKmh;
 
 	FleetTelemetry(
 			BicycleRepository bicycles,
 			UsagePeriodRepository usagePeriods,
 			Clock clock,
-			TelemetryReceiptRepository receipts) {
+			TelemetryReceiptRepository receipts,
+			@Value("${mober.telemetry.max-speed-kmh:100}") double maxSpeedKmh) {
+		if (!(maxSpeedKmh > 0 && Double.isFinite(maxSpeedKmh))) {
+			throw new IllegalArgumentException("Velocidade máxima de telemetria inválida.");
+		}
 		this.bicycles = bicycles;
 		this.usagePeriods = usagePeriods;
 		this.clock = clock;
 		this.receipts = receipts;
+		this.maxSpeedKmh = maxSpeedKmh;
 	}
 
 
@@ -74,14 +82,27 @@ public class FleetTelemetry {
 		if (bicycle.getLastPositionAt() != null && !reading.timestamp().isAfter(bicycle.getLastPositionAt())) {
 			return false;
 		}
-		if (bicycle.getLastLat() != null && bicycle.getLastLon() != null) {
+		if (bicycle.getLastLat() != null && bicycle.getLastLon() != null && bicycle.getLastPositionAt() != null) {
 			BigDecimal deltaKm = haversineKm(
 					bicycle.getLastLat(), bicycle.getLastLon(),
 					reading.lat(), reading.lon());
+			// Uma posição implausível não é faturada nem passa a ser a referência: a seguinte compara-se com a última válida.
+			if (!isPlausibleMove(deltaKm, Duration.between(bicycle.getLastPositionAt(), reading.timestamp()))) {
+				return false;
+			}
 			activePeriod.addDistanceKm(deltaKm);
 		}
 		bicycle.recordPosition(reading.lat(), reading.lon(), reading.timestamp());
 		return true;
+	}
+
+	/** Rejeita saltos que exigiriam uma velocidade acima do máximo configurado, e intervalos de tempo não positivos. */
+	private boolean isPlausibleMove(BigDecimal deltaKm, Duration elapsed) {
+		long millis = elapsed.toMillis();
+		if (millis <= 0) {
+			return false;
+		}
+		return deltaKm.doubleValue() * 3_600_000.0 / millis <= maxSpeedKmh;
 	}
 
 	static BigDecimal haversineKm(double lat1, double lon1, double lat2, double lon2) {

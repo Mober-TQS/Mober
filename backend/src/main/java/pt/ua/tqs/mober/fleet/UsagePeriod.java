@@ -62,6 +62,7 @@ public class UsagePeriod {
 	@JoinColumn(name = "return_hub_id")
 	private Hub returnHub;
 
+	/** Em bases já existentes, a coluna é acrescentada por {@code db/pickup-schema-upgrade.sql} (com 0 por omissão). */
 	@Column(nullable = false, precision = 10, scale = 4)
 	private BigDecimal distanceKm = BigDecimal.ZERO;
 
