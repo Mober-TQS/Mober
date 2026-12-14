@@ -34,6 +34,8 @@ jobs:
         uses: SonarSource/sonarqube-auth-action@v1.2
         id: auth
 
+      # As pastas são indicadas à mão: sem isso, quando o Sonar não consegue ler a configuração do Maven (por exemplo,
+      # um 429 do Maven Central), os testes contam como código sem cobertura e o Quality Gate falha
       - name: Analyze backend and check Quality Gate
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
@@ -42,7 +44,10 @@ jobs:
           args: >
             -Dsonar.organization=mober-tqs
             -Dsonar.projectKey=Mober-TQS_Mober
+            -Dsonar.sources=src/main,pom.xml
+            -Dsonar.tests=src/test
             -Dsonar.java.binaries=target/classes
+            -Dsonar.java.test.binaries=target/test-classes
             -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
             -Dsonar.coverage.exclusions=src/main/resources/static/**
             -Dsonar.qualitygate.wait=true
@@ -68,12 +73,12 @@ jobs:
               "$XRAY/import/execution/junit?projectKey=SCRUM"
           fi
 
-  # CD: só corre num push para a main (ou seja, depois de um merge) e só se o job build passar,
-  # incluindo os testes e o Quality Gate do SonarQube Cloud. Os PRs nunca chegam a estes jobs.
+  # CD: só corre num push para a dev (staging) ou para a main (produção), ou seja, depois de um merge, e só se o
+  # job build passar. O Quality Gate do SonarQube Cloud corre no PR e na main. Os PRs nunca chegam a estes jobs.
   image:
     name: Publish backend and simulator images
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -93,11 +98,13 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # As imagens são construídas aqui e não na VM, para a VM só ter de fazer pull (recursos limitados)
+      # A tag latest é só da main; as imagens da dev ficam só com o SHA do commit
       - name: Build and push backend image
         run: |
           docker build \
             --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
-            -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:latest" backend
+            -t "$IMAGE:${{ github.sha }}" backend
+          if [ "$GITHUB_REF" = refs/heads/main ]; then docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:latest"; fi
           docker push --all-tags "$IMAGE"
 
       # Não há bicicletas reais: o simulador corre na VM e é ele que publica a telemetria
@@ -105,8 +112,77 @@ jobs:
         run: |
           docker build \
             --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
-            -t "$SIMULATOR_IMAGE:${{ github.sha }}" -t "$SIMULATOR_IMAGE:latest" simulator
+            -t "$SIMULATOR_IMAGE:${{ github.sha }}" simulator
+          if [ "$GITHUB_REF" = refs/heads/main ]; then docker tag "$SIMULATOR_IMAGE:${{ github.sha }}" "$SIMULATOR_IMAGE:latest"; fi
           docker push --all-tags "$SIMULATOR_IMAGE"
+
+  deploy-staging:
+    name: Deploy to staging
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    # A mesma VM da produção, com outro projeto, outros nomes, outras portas e outra base de dados
+    runs-on: [self-hosted, mober-vm]
+    environment:
+      name: staging
+      url: http://deti-tqs-16.ua.pt:8081/api/status
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE_TAG: ${{ github.sha }}
+      MOBER_CONTAINER_PREFIX: mober-staging
+      MOBER_PORT: 8081
+      MOBER_DB_PORT: 5433
+      MOBER_MQTT_PORT: 1884
+      # Secrets do environment staging, diferentes dos da produção
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      MOBER_JWT_SECRET: ${{ secrets.MOBER_JWT_SECRET }}
+      MOBER_ADMIN_EMAIL: ${{ secrets.MOBER_ADMIN_EMAIL }}
+      MOBER_ADMIN_PASSWORD: ${{ secrets.MOBER_ADMIN_PASSWORD }}
+
+    steps:
+      # Numa subpasta: a raiz da pasta de trabalho é da produção, que lê de lá o cenário (mober.yml) quando reinicia
+      - uses: actions/checkout@v7
+        with:
+          path: staging
+
+      # Fora da pasta de trabalho, porque o checkout da produção limpa-a e apagaria o cenário usado pelo staging
+      - name: Copy the compose file and the scenario
+        run: |
+          SCENARIO=simulator/src/main/resources/scenarios/mober.yml
+          install -D -m 644 staging/docker-compose.yml "$HOME/mober-staging/docker-compose.yml"
+          install -D -m 644 "staging/$SCENARIO" "$HOME/mober-staging/$SCENARIO"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull and start the application
+        run: |
+          cd "$HOME/mober-staging"
+          docker compose -p mober-staging pull backend simulator
+          docker compose -p mober-staging up -d --no-build database broker backend simulator
+
+      - name: Smoke test /api/status
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8081/api/status; then exit 0; fi
+            sleep 5
+          done
+          echo "O staging não respondeu em /api/status"
+          docker logs --tail 200 mober-staging-backend
+          exit 1
+
+      # Só apaga imagens sem containers: as da produção e as do staging estão em uso
+      - name: Remove unused images
+        if: always()
+        run: docker image prune -af
 
   deploy:
     name: Deploy to deti-tqs-16

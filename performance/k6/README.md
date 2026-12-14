@@ -35,4 +35,17 @@ Estes scripts validam os SLOs definidos em [`docs/SLOs_mober.md`](../../docs/SLO
    docker run --rm -i -e BASE_URL=http://host.docker.internal:8080 grafana/k6 run - < performance/k6/slo-spike-stress.js
    ```
 
+## Como executar contra o staging
+
+O staging corre na VM, na porta `8081` (ver [`docs/sqa/deployment.md`](../../docs/sqa/deployment.md), secção 6). É preciso estar na rede da UA ou com a VPN ligada.
+
+> **Nunca uses a porta `8080` da VM.** É a produção: os testes criam contas que ficariam na base de dados real.
+
+```bash
+docker run --rm -i --network host -e BASE_URL=http://deti-tqs-16.ua.pt:8081 grafana/k6 run - < performance/k6/slo-load.js
+```
+
+- O `slo-spike-stress.js` corre da mesma forma, mas satura o CPU da VM, que também é o da produção. Combina antes com o grupo.
+- Os tempos incluem a rede (e a VPN) e a carga da produção. Regista essas condições junto dos resultados: não são comparáveis com os de uma execução local.
+
 > **Nota:** Se `k6` estiver instalado localmente, pode usar-se diretamente `k6 run performance/k6/slo-load.js` (usa `http://localhost:8080` por omissão).
