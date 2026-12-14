@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.microsoft.playwright.Page;
@@ -28,18 +29,17 @@ abstract class CourierMapSupport extends BrowserSupport {
 	@Autowired BicycleRepository bicycles;
 	@Autowired UserRepository users;
 	@Autowired PasswordEncoder encoder;
+	@Autowired JdbcTemplate jdbc;
 
 	private final String suffix = UUID.randomUUID().toString().substring(0, 8);
 	private final List<Hub> stations = new ArrayList<>();
 	private final List<Bicycle> bikes = new ArrayList<>();
 	private final List<User> couriers = new ArrayList<>();
-	@Autowired ReservationRepository reservations;
 
 	@AfterEach
 	void removeFixtures() {
-		for (User courier : couriers) {
-			reservations.findByActiveUserId(courier.getId()).ifPresent(reservations::delete);
-		}
+		// O CASCADE inclui as tabelas que apontam para a reserva (por exemplo, os pagamentos).
+		jdbc.execute("truncate table reservation, deposit_authorization cascade");
 		bicycles.deleteAll(bikes);
 		hubs.deleteAll(stations);
 		users.deleteAll(couriers);
