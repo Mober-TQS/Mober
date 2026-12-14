@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import pt.ua.tqs.mober.TestDatabaseConfig;
 
@@ -42,10 +43,23 @@ class ScenarioFleetSeedIT {
 	@Autowired
 	BicycleRepository bicycles;
 
+	@Autowired
+	JdbcTemplate jdbc;
+
 	/** Antes de cada teste, para apagar o que o seed criou no arranque da aplicação. */
 	@BeforeEach
 	@AfterEach
 	void clean() {
+		jdbc.update("delete from maintenance_ticket");
+		jdbc.update("delete from fault_report");
+		jdbc.update("delete from pickup_command");
+		jdbc.update("delete from pickup_attempt");
+		jdbc.update("delete from payment");
+		jdbc.update("delete from telemetry_receipt");
+		jdbc.update("delete from usage_period");
+		jdbc.update("delete from usage");
+		jdbc.update("delete from reservation");
+		jdbc.update("delete from deposit_authorization");
 		bicycles.deleteAll();
 		hubs.deleteAll();
 	}

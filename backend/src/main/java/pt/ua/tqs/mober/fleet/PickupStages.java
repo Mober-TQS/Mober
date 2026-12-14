@@ -5,6 +5,7 @@ import java.util.UUID;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ class PickupStages {
     private final PickupAttemptRepository attempts;
     private final SimulatedDepositService deposits;
     private final UserRepository users;
+    private final ReservationRepository reservations;
     private final BigDecimal depositAmount;
     private final PickupCommandRepository commands;
     private final Clock clock;
@@ -29,10 +31,20 @@ class PickupStages {
             @Value("${mober.mqtt.command-timeout:PT10S}") Duration commandTimeout,
             @Value("${mober.pickup.max-unlock-attempts:3}") int maxUnlockAttempts,
             @Value("${mober.pickup.deposit-amount:10.00}") BigDecimal depositAmount) {
+        this(attempts, deposits, users, null, commands, clock, commandTimeout, maxUnlockAttempts, depositAmount);
+    }
+
+    @Autowired
+    PickupStages(PickupAttemptRepository attempts, SimulatedDepositService deposits, UserRepository users,
+            ReservationRepository reservations, PickupCommandRepository commands, Clock clock,
+            @Value("${mober.mqtt.command-timeout:PT10S}") Duration commandTimeout,
+            @Value("${mober.pickup.max-unlock-attempts:3}") int maxUnlockAttempts,
+            @Value("${mober.pickup.deposit-amount:10.00}") BigDecimal depositAmount) {
         if (depositAmount.signum() <= 0 || depositAmount.scale() > 2) throw new IllegalArgumentException("Caução inválida.");
         this.attempts = attempts;
         this.deposits = deposits;
         this.users = users;
+        this.reservations = reservations;
         this.depositAmount = depositAmount;
         if (commandTimeout.isNegative() || commandTimeout.isZero()) throw new IllegalArgumentException("Prazo MQTT inválido.");
         this.commands = commands;
@@ -48,11 +60,19 @@ class PickupStages {
         users.findByIdForUpdate(userId).orElseThrow(() -> new IllegalArgumentException("Utilizador inexistente."));
         PickupAttempt attempt = lockOwned(key, userId);
         if (attempt.getStatus() != PickupAttempt.Status.PREPARADA) return null;
-        DepositAuthorization deposit = deposits.authorize(key.toString(), attempt.getUser(), depositAmount);
+        String depositKey = key.toString();
+        if (reservations != null) {
+            depositKey = reservations.findByActiveUserId(userId)
+                    .filter(r -> r.getBicycle().getId().equals(attempt.getBicycle().getId()))
+                    .map(Reservation::getDepositOperationKey)
+                    .filter(k -> k != null && !k.isBlank())
+                    .orElse(key.toString());
+        }
+        DepositAuthorization deposit = deposits.authorize(depositKey, attempt.getUser(), depositAmount);
         if (deposit.getStatus() != DepositAuthorization.Status.AUTHORIZED) {
             throw new IllegalStateException("A autorização da caução não está ativa.");
         }
-        attempt.depositAuthorized();
+        attempt.depositAuthorized(depositKey);
         return claim(attempt);
     }
 

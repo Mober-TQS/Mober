@@ -12,6 +12,7 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import pt.ua.tqs.mober.TestDatabaseConfig;
 import pt.ua.tqs.mober.fleet.Bicycle;
@@ -44,10 +45,22 @@ class TicketConcurrencyIT {
 	@Autowired
 	UserRepository users;
 
+	@Autowired
+	JdbcTemplate jdbc;
+
 	@BeforeEach
 	@AfterEach
 	void clean() {
 		tickets.deleteAll();
+		jdbc.update("delete from fault_report");
+		jdbc.update("delete from pickup_command");
+		jdbc.update("delete from pickup_attempt");
+		jdbc.update("delete from payment");
+		jdbc.update("delete from telemetry_receipt");
+		jdbc.update("delete from usage_period");
+		jdbc.update("delete from usage");
+		jdbc.update("delete from reservation");
+		jdbc.update("delete from deposit_authorization");
 		bicycles.deleteAll();
 		hubs.deleteAll();
 		users.deleteAll();

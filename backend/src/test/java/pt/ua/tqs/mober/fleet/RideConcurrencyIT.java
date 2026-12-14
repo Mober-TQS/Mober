@@ -78,12 +78,16 @@ class RideConcurrencyIT {
 	/** Os períodos primeiro: referem as reservas, que outros testes apagam. */
 	@AfterEach
 	void clean() {
+		jdbc.update("delete from maintenance_ticket");
+		jdbc.update("delete from fault_report");
 		jdbc.update("delete from pickup_command");
 		jdbc.update("delete from pickup_attempt");
-		jdbc.update("delete from deposit_authorization");
+		jdbc.update("delete from payment");
+		jdbc.update("delete from telemetry_receipt");
 		periods.deleteAll();
 		usages.deleteAll();
 		reservations.deleteAll();
+		jdbc.update("delete from deposit_authorization");
 		bicycles.deleteAll();
 		hubs.deleteAll();
 		users.deleteAll();

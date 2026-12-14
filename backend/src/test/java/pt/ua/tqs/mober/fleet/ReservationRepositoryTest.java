@@ -21,13 +21,19 @@ class ReservationRepositoryTest {
     @Autowired BicycleRepository bicycles;
     @Autowired HubRepository hubs;
     @Autowired UserRepository users;
+    @Autowired PaymentRepository payments;
+    @Autowired DepositAuthorizationRepository deposits;
     @Autowired EntityManager entityManager;
     User courier;
     Bicycle bike;
 
     ReservationService serviceAt(Instant time) {
+        Clock clock = Clock.fixed(time, ZoneOffset.UTC);
+        var depositService = new SimulatedDepositService(deposits, clock, users);
+        var paymentService = new PaymentService(payments, deposits, users, new SimulatedPaymentGateway(), clock);
         return new ReservationService(reservations, bicycles, users, new FleetProperties(new BigDecimal("75")),
-                Clock.fixed(time, ZoneOffset.UTC), entityManager);
+                clock, entityManager, paymentService, payments, depositService,
+                new BigDecimal("5.00"), new BigDecimal("10.00"));
     }
 
     @BeforeEach

@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.math.BigDecimal;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +37,7 @@ class PickupSchemaUpgradeIT {
         jdbc.execute("alter table fleet_usage add primary key (id)");
         jdbc.execute("create table usage_period (usage_id bigint references fleet_usage(id))");
         jdbc.execute("create table pickup_attempt (status text check (status in ('PREPARADA')))");
+        jdbc.execute("create table deposit_authorization (status varchar(255) not null check (status in ('AUTHORIZED', 'RELEASED')))");
         jdbc.execute("insert into fleet_usage(id, user_id, status) values (42, 7, 'ATIVA')");
         jdbc.execute("insert into usage_period values (42)");
 
@@ -45,7 +48,32 @@ class PickupSchemaUpgradeIT {
         assertThat(jdbc.queryForObject("select usage_id from usage_period", Long.class)).isEqualTo(42L);
         Long newId = jdbc.queryForObject("insert into usage default values returning id", Long.class);
         assertThat(newId).isGreaterThan(42L);
-        assertThat(jdbc.update("insert into usage_period values (?)", newId)).isEqualTo(1);
+        assertThat(jdbc.update("insert into usage_period(usage_id) values (?)", newId)).isEqualTo(1);
         assertThat(jdbc.update("insert into pickup_attempt values ('REVISAO_MANUAL')")).isEqualTo(1);
+        assertThat(jdbc.update("insert into deposit_authorization values ('CAPTURED')")).isEqualTo(1);
+    }
+
+    @Test
+    void addsTheMandatoryDistanceToExistingPeriodsWithZero() throws Exception {
+        jdbc.execute("create schema legacy_distance_test");
+        jdbc.execute("set local search_path to legacy_distance_test");
+        jdbc.execute("create table pickup_attempt (status text)");
+        jdbc.execute("create table deposit_authorization (status varchar(255))");
+        jdbc.execute("create table usage_period (id bigint primary key)");
+        jdbc.execute("insert into usage_period values (1)");
+
+        upgrade.afterPropertiesSet();
+        upgrade.afterPropertiesSet();
+
+        assertThat(jdbc.queryForObject("select distance_km from usage_period where id = 1", BigDecimal.class))
+                .isEqualByComparingTo("0");
+        assertThat(jdbc.queryForObject("""
+                select is_nullable from information_schema.columns
+                where table_schema = 'legacy_distance_test' and table_name = 'usage_period' and column_name = 'distance_km'
+                """, String.class)).isEqualTo("NO");
+        assertThat(jdbc.queryForObject("""
+                select numeric_precision * 100 + numeric_scale from information_schema.columns
+                where table_schema = 'legacy_distance_test' and table_name = 'usage_period' and column_name = 'distance_km'
+                """, Integer.class)).isEqualTo(1004);
     }
 }
