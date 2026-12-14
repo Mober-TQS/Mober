@@ -45,6 +45,9 @@ class PickupSchemaUpgradeIT {
         upgrade.afterPropertiesSet();
 
         assertThat(jdbc.queryForObject("select user_id from usage where id = 42", Long.class)).isEqualTo(7L);
+        // A cópia de fleet_usage sem preço recebe o valor em vigor na altura
+        assertThat(jdbc.queryForObject("select price_per_km from usage where id = 42", BigDecimal.class))
+                .isEqualByComparingTo("0.07");
         assertThat(jdbc.queryForObject("select usage_id from usage_period", Long.class)).isEqualTo(42L);
         Long newId = jdbc.queryForObject("insert into usage default values returning id", Long.class);
         assertThat(newId).isGreaterThan(42L);
@@ -109,6 +112,56 @@ class PickupSchemaUpgradeIT {
         upgrade.afterPropertiesSet();
 
         assertThat(jdbc.queryForObject("select to_regclass('reservation') is null", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void widensTheUsagePriceAndFillsTheEmptyOnes() throws Exception {
+        // Sem fleet_usage e com a coluna de 2 casas: sem alargar, 0,001 ficava 0,00 sem erro
+        createSchemaBeforeTariffs("legacy_usage_price_test");
+        jdbc.execute("create table usage (id bigint primary key, price_per_km numeric(10,2))");
+        jdbc.execute("insert into usage values (1, 0.12), (2, null)");
+        jdbc.execute("insert into pickup_attempt values ('CONCLUIDA')");
+
+        upgrade.afterPropertiesSet();
+        jdbc.execute("insert into usage values (3, 0.001)");
+        upgrade.afterPropertiesSet();
+
+        assertThat(jdbc.queryForList("select price_per_km from usage order by id", BigDecimal.class))
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("0.12"), new BigDecimal("0.07"), new BigDecimal("0.001"));
+        assertThat(columnType("legacy_usage_price_test", "usage", "price_per_km")).isEqualTo(1103);
+        assertThat(jdbc.queryForObject("select price_per_km from pickup_attempt", BigDecimal.class))
+                .isEqualByComparingTo("0.07");
+        assertThat(jdbc.queryForObject("select deposit_amount from pickup_attempt", BigDecimal.class))
+                .isEqualByComparingTo("10.00");
+        assertThat(columnType("legacy_usage_price_test", "pickup_attempt", "price_per_km")).isEqualTo(1103);
+        assertThat(columnType("legacy_usage_price_test", "pickup_attempt", "deposit_amount")).isEqualTo(1002);
+        assertThat(jdbc.queryForList("""
+                select is_nullable from information_schema.columns
+                where table_schema = 'legacy_usage_price_test' and table_name = 'pickup_attempt'
+                  and column_name in ('price_per_km', 'deposit_amount')
+                """, String.class)).containsExactly("NO", "NO");
+    }
+
+    @Test
+    void acceptsUsageWithoutAPriceColumn() throws Exception {
+        createSchemaBeforeTariffs("legacy_usage_no_price_test");
+        jdbc.execute("create table usage (id bigint primary key)");
+
+        upgrade.afterPropertiesSet();
+        upgrade.afterPropertiesSet();
+
+        assertThat(jdbc.queryForObject("""
+                select count(*) from information_schema.columns
+                where table_schema = 'legacy_usage_no_price_test' and table_name = 'usage'
+                """, Integer.class)).isEqualTo(1);
+    }
+
+    private Integer columnType(String schema, String table, String column) {
+        return jdbc.queryForObject("""
+                select numeric_precision * 100 + numeric_scale from information_schema.columns
+                where table_schema = ? and table_name = ? and column_name = ?
+                """, Integer.class, schema, table, column);
     }
 
     private void createSchemaBeforeTariffs(String schema) {

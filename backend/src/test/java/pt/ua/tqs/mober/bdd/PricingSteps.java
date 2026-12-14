@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.bdd;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -100,6 +101,38 @@ public class PricingSteps {
 	@Então("a reserva indica a caução de {string} € e o preço de {string} € por quilómetro")
 	public void reservationShows(String deposit, String price) {
 		pricingShows(deposit, price);
+	}
+
+	@Quando("{string} levanta diretamente a bicicleta {string} aceitando a caução de {string} € e o preço de {string} € por quilómetro")
+	public void picksUpAccepting(String email, String fleetId, String deposit, String price) throws Exception {
+		send(email, post("/api/rides/pickups").contentType(MediaType.APPLICATION_JSON).content(
+				"{\"requestId\":\"%s\",\"bicycleFleetId\":\"%s\",\"expectedDepositAmount\":%s,\"expectedPricePerKm\":%s}"
+						.formatted(UUID.randomUUID(), fleetId, deposit, price)));
+	}
+
+	@Então("o levantamento direto começa a viagem")
+	public void directPickupStartsTheRide() {
+		assertThat(context.lastStatus()).isEqualTo(200);
+		assertThat(context.<String>read("$.outcome")).isEqualTo("STARTED");
+	}
+
+	@Então("o levantamento é recusado porque os valores mudaram")
+	public void pickUpIsRefusedBecauseThePricingChanged() {
+		reservationIsRefusedBecauseThePricingChanged();
+	}
+
+	@Então("a viagem ativa indica a caução de {string} € e o preço de {string} € por quilómetro")
+	public void activeRideShows(String deposit, String price) {
+		assertThat(context.lastStatus()).isEqualTo(200);
+		pricingShows(deposit, price);
+	}
+
+	/** Procurada pelo utilizador: uma segunda autorização, de qualquer montante, faz falhar o passo. */
+	@Então("{string} fica com uma só caução, de {string} €")
+	public void hasASingleDepositOf(String email, String amount) {
+		Long userId = jdbc.queryForObject("select id from users where email = ?", Long.class, email);
+		assertThat(jdbc.queryForList("select amount from deposit_authorization where user_id = ?", BigDecimal.class, userId))
+				.singleElement().satisfies(found -> assertThat(found).isEqualByComparingTo(amount));
 	}
 
 	/** O identificador é lido à parte: falha se a conta não existir, em vez de contar sempre zero. */

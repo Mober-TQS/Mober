@@ -62,3 +62,73 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
     Então a reserva responde com o código 201
     E a reserva indica a caução de "15.50" € e o preço de "0.095" € por quilómetro
     E "andre@mober.test" fica com um só pagamento e uma só caução
+
+  @BR-ADM04-03
+  Cenário: As novas viagens usam os valores configurados
+    Dado que existe o hub "hub-forum" com a capacidade 3
+    E que existe a bicicleta "bike-1" no hub "hub-forum"
+    E "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-1"
+    Quando o administrador define a caução em "15.50" € e o preço por quilómetro em "0.095" €
+    E "andre@mober.test" levanta diretamente a bicicleta "bike-1"
+    Então o levantamento direto começa a viagem
+    Quando "andre@mober.test" consulta a sua viagem ativa
+    Então a viagem ativa indica a caução de "15.50" € e o preço de "0.095" € por quilómetro
+    E "andre@mober.test" fica com uma só caução, de "15.50" €
+    Dado a viagem ativa de "andre@mober.test" acumulou 60,00 km percorridos sem atraso
+    Quando "andre@mober.test" devolve a bicicleta no hub "hub-forum" com Idempotency-Key "precos-novas"
+    Então a devolução responde com o código 200
+    E o resumo da devolução indica custo total de 5,70 €, taxa de reserva deduzida de 0,00 € e valor cobrado de 5,70 €
+
+  @BR-ADM04-03
+  Cenário: Uma viagem em curso mantém os seus valores
+    Dado que existe o hub "hub-forum" com a capacidade 3
+    E que existe a bicicleta "bike-1" no hub "hub-forum"
+    E "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-1"
+    Quando o administrador define a caução em "12.00" € e o preço por quilómetro em "0.095" €
+    E "andre@mober.test" levanta diretamente a bicicleta "bike-1"
+    Então o levantamento direto começa a viagem
+    Quando o administrador define a caução em "20.00" € e o preço por quilómetro em "0.200" €
+    Então a alteração das tarifas responde com o código 200
+    Quando "andre@mober.test" consulta a sua viagem ativa
+    Então a viagem ativa indica a caução de "12.00" € e o preço de "0.095" € por quilómetro
+    Dado a viagem ativa de "andre@mober.test" acumulou 60,00 km percorridos sem atraso
+    Quando "andre@mober.test" devolve a bicicleta no hub "hub-forum" com Idempotency-Key "precos-em-curso"
+    Então a devolução responde com o código 200
+    E o resumo da devolução indica custo total de 5,70 €, taxa de reserva deduzida de 0,00 € e valor cobrado de 5,70 €
+
+  @BR-ADM04-03
+  Cenário: Os valores da reserva mantêm-se no levantamento
+    Dado que existe o hub "hub-forum" com a capacidade 3
+    E que existe a bicicleta "bike-1" no hub "hub-forum"
+    E "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-1"
+    Quando o administrador define a caução em "12.00" € e o preço por quilómetro em "0.095" €
+    E "andre@mober.test" reserva a bicicleta "bike-1"
+    Então a reserva responde com o código 201
+    Quando o administrador define a caução em "20.00" € e o preço por quilómetro em "0.200" €
+    E "andre@mober.test" levanta a bicicleta reservada
+    Então o levantamento responde com o código 201
+    Quando "andre@mober.test" consulta a sua viagem ativa
+    Então a viagem ativa indica a caução de "12.00" € e o preço de "0.095" € por quilómetro
+    E "andre@mober.test" fica com uma só caução, de "12.00" €
+    Dado a viagem ativa de "andre@mober.test" acumulou 60,00 km percorridos sem atraso
+    Quando "andre@mober.test" devolve a bicicleta no hub "hub-forum" com Idempotency-Key "precos-reserva"
+    Então a devolução responde com o código 200
+    E o resumo da devolução indica custo total de 5,70 €, taxa de reserva deduzida de 5,00 € e valor cobrado de 0,70 €
+
+  @BR-ADM04-06
+  Cenário: O levantamento é recusado se os valores mudaram
+    Dado que existe o hub "hub-forum" com a capacidade 3
+    E que existe a bicicleta "bike-1" no hub "hub-forum"
+    E "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-1"
+    Quando o administrador define a caução em "15.50" € e o preço por quilómetro em "0.095" €
+    E "andre@mober.test" levanta diretamente a bicicleta "bike-1" aceitando a caução de "10.00" € e o preço de "0.07" € por quilómetro
+    Então o levantamento é recusado porque os valores mudaram
+    E "andre@mober.test" não fica com nenhum pagamento nem caução
+    E a bicicleta "bike-1" continua disponível
+    Quando "andre@mober.test" levanta diretamente a bicicleta "bike-1" aceitando a caução de "15.50" € e o preço de "0.095" € por quilómetro
+    Então o levantamento direto começa a viagem
+    E "andre@mober.test" fica com uma só caução, de "15.50" €
+    Dado a viagem ativa de "andre@mober.test" acumulou 60,00 km percorridos sem atraso
+    Quando "andre@mober.test" devolve a bicicleta no hub "hub-forum" com Idempotency-Key "precos-recusa"
+    Então a devolução responde com o código 200
+    E o resumo da devolução indica custo total de 5,70 €, taxa de reserva deduzida de 0,00 € e valor cobrado de 5,70 €

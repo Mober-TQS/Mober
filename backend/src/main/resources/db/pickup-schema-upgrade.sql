@@ -29,6 +29,22 @@ BEGIN
     -- Preço aceite na reserva (SCRUM-121). As reservas anteriores ficam com 0,07, o valor em vigor na altura.
     ALTER TABLE IF EXISTS reservation ADD COLUMN IF NOT EXISTS price_per_km numeric(11,3) NOT NULL DEFAULT 0.07;
 
+    -- Valores aceites no pedido de levantamento. As tentativas anteriores ficam com os que estavam em vigor.
+    ALTER TABLE pickup_attempt
+        ADD COLUMN IF NOT EXISTS price_per_km numeric(11,3) NOT NULL DEFAULT 0.07,
+        ADD COLUMN IF NOT EXISTS deposit_amount numeric(10,2) NOT NULL DEFAULT 10.00;
+
+    -- O preço passa a ter 3 casas: o Hibernate não alarga a coluna e 0,001 seria gravado como 0,00 sem erro.
+    -- As viagens sem preço ficam com 0,07, o valor em vigor na altura.
+    IF EXISTS (SELECT 1 FROM pg_attribute
+               WHERE attrelid = current_usage AND attname = 'price_per_km' AND NOT attisdropped) THEN
+        IF (SELECT format_type(atttypid, atttypmod) FROM pg_attribute
+            WHERE attrelid = current_usage AND attname = 'price_per_km') <> 'numeric(11,3)' THEN
+            ALTER TABLE usage ALTER COLUMN price_per_km TYPE numeric(11,3);
+        END IF;
+        UPDATE usage SET price_per_km = 0.07 WHERE price_per_km IS NULL;
+    END IF;
+
     IF legacy_usage IS NULL THEN
         RETURN;
     END IF;
@@ -58,7 +74,7 @@ BEGIN
         INSERT INTO usage (id, user_id, status, started_at, return_due_at, ended_at, active_user_id,
                            price_per_km, late_fee_per_hour)
         SELECT id, user_id, status, started_at, return_due_at, ended_at, active_user_id,
-               (to_jsonb(legacy)->>'price_per_km')::numeric, (to_jsonb(legacy)->>'late_fee_per_hour')::numeric
+               coalesce((to_jsonb(legacy)->>'price_per_km')::numeric, 0.07), (to_jsonb(legacy)->>'late_fee_per_hour')::numeric
         FROM fleet_usage legacy;
     END IF;
 

@@ -80,7 +80,7 @@ class ReservationServiceTest {
         assertThat(deposits.count()).isEqualTo(1);
 
         UUID key = UUID.randomUUID();
-        pickupPreparation.prepare(key, courier.getId(), "res-bike-1");
+        pickupPreparation.prepare(key, courier.getId(), "res-bike-1", null, null);
         var cmd = pickupStages.authorizeAndPrepare(key, courier.getId());
         assertThat(deposits.count()).isEqualTo(1); // Sem segunda caução de 10 €
 
@@ -141,7 +141,7 @@ class ReservationServiceTest {
         String depositKey = reservations.findById(view.id()).orElseThrow().getDepositOperationKey();
 
         UUID refusedKey = UUID.randomUUID();
-        pickupPreparation.prepare(refusedKey, courier.getId(), "res-bike-1");
+        pickupPreparation.prepare(refusedKey, courier.getId(), "res-bike-1", null, null);
         var refusedCmd = pickupStages.authorizeAndPrepare(refusedKey, courier.getId());
         var refused = pickupStages.recordResult(refusedKey, courier.getId(), refusedCmd.commandId(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.REJECTED, "UNKNOWN_VEHICLE"));
@@ -154,7 +154,7 @@ class ReservationServiceTest {
                 .isEqualTo(DepositAuthorization.Status.AUTHORIZED);
 
         UUID retryKey = UUID.randomUUID();
-        pickupPreparation.prepare(retryKey, courier.getId(), "res-bike-1");
+        pickupPreparation.prepare(retryKey, courier.getId(), "res-bike-1", null, null);
         var retryCmd = pickupStages.authorizeAndPrepare(retryKey, courier.getId());
         assertThat(retryCmd).isNotNull();
         assertThat(deposits.count()).isEqualTo(1);

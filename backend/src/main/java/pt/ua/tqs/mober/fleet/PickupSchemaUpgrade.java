@@ -13,7 +13,9 @@ import org.springframework.stereotype.Component;
 /**
  * Atualiza esquemas PostgreSQL existentes após a criação das tabelas pelo Hibernate: restrições dos estados
  * ({@code pickup_attempt}, {@code deposit_authorization}) e colunas obrigatórias novas que o {@code ddl-auto=update}
- * não consegue acrescentar a tabelas com dados ({@code usage_period.distance_km}, {@code reservation.price_per_km}).
+ * não consegue acrescentar a tabelas com dados ({@code usage_period.distance_km}, {@code reservation.price_per_km},
+ * {@code pickup_attempt.price_per_km} e {@code deposit_amount}) e o alargamento de {@code usage.price_per_km}, que o
+ * Hibernate não altera.
  */
 @Component
 @DependsOn("entityManagerFactory")

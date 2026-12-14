@@ -14,6 +14,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import pt.ua.tqs.mober.pricing.Pricing;
+import pt.ua.tqs.mober.pricing.PricingService;
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
@@ -21,6 +23,7 @@ import pt.ua.tqs.mober.user.UserRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -49,6 +52,12 @@ class RideServiceTest {
 
 	@Mock
 	PickupAttemptRepository attempts;
+
+	@Mock
+	PricingService pricing;
+
+	@Mock
+	DepositAuthorizationRepository deposits;
 
 	private User courier;
 	private Hub hub;
@@ -160,10 +169,12 @@ class RideServiceTest {
 		when(reservations.findActiveBicycleFleetId(COURIER_ID)).thenReturn(Optional.of(BIKE));
 		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
 		when(reservations.findByActiveUserId(COURIER_ID)).thenReturn(Optional.of(reservation));
+		// Reserva sem caução autorizada: o levantamento usa a caução em vigor (só lida quando chega a prender)
+		lenient().when(pricing.current()).thenReturn(new Pricing(new BigDecimal("10.00"), new BigDecimal("0.07")));
 	}
 
     private PickupPreparationService serviceAt(Instant now) {
         return new PickupPreparationService(users, bicycles, usages, reservations, attempts,
-                new FleetProperties(new BigDecimal("75")), Clock.fixed(now, ZoneOffset.UTC));
+                new FleetProperties(new BigDecimal("75")), Clock.fixed(now, ZoneOffset.UTC), pricing, deposits);
     }
 }

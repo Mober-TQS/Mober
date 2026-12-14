@@ -51,7 +51,7 @@ class PickupStagesConcurrencyIT {
         Bicycle bicycle = new Bicycle("pickup-stage-race-bike", hub);
         bicycle.setBatteryPercent(new BigDecimal("80"));
         bicycles.saveAndFlush(bicycle);
-        preparation.prepare(key, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(key, user.getId(), "pickup-stage-race-bike", null, null);
         CountDownLatch start = new CountDownLatch(1);
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
             Callable<PickupStages.Command> task = () -> { start.await(); return stages.authorizeAndPrepare(key, user.getId()); };
@@ -74,7 +74,7 @@ class PickupStagesConcurrencyIT {
         Bicycle bicycle = new Bicycle("pickup-stage-race-bike", hub);
         bicycle.setBatteryPercent(new BigDecimal("80"));
         bicycles.saveAndFlush(bicycle);
-        preparation.prepare(key, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(key, user.getId(), "pickup-stage-race-bike", null, null);
         var original = stages.authorizeAndPrepare(key, user.getId());
         stages.recordResult(key, user.getId(), original.commandId(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));
@@ -97,7 +97,7 @@ class PickupStagesConcurrencyIT {
         Bicycle bicycle = new Bicycle("pickup-stage-race-bike", hub);
         bicycle.setBatteryPercent(new BigDecimal("80"));
         bicycles.saveAndFlush(bicycle);
-        preparation.prepare(key, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(key, user.getId(), "pickup-stage-race-bike", null, null);
         var original = stages.authorizeAndPrepare(key, user.getId());
         assertThat(stages.prepareReconciliation(key, user.getId())).isNull();
         jdbc.update("update pickup_attempt set command_lease_until = ? where request_key = ?",
@@ -131,7 +131,7 @@ class PickupStagesConcurrencyIT {
         Bicycle bicycle = new Bicycle("pickup-stage-race-bike", hub);
         bicycle.setBatteryPercent(new BigDecimal("80"));
         bicycles.saveAndFlush(bicycle);
-        preparation.prepare(key, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(key, user.getId(), "pickup-stage-race-bike", null, null);
         stages.authorizeAndPrepare(key, user.getId());
         var now = java.time.Instant.now();
         jdbc.update("update pickup_attempt set command_lease_until = ? where request_key = ?",
@@ -155,7 +155,7 @@ class PickupStagesConcurrencyIT {
         Bicycle bicycle = new Bicycle("pickup-stage-race-bike", hub);
         bicycle.setBatteryPercent(new BigDecimal("80"));
         bicycles.saveAndFlush(bicycle);
-        preparation.prepare(key, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(key, user.getId(), "pickup-stage-race-bike", null, null);
         var command = stages.authorizeAndPrepare(key, user.getId());
         stages.recordResult(key, user.getId(), command.commandId(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null));
@@ -173,7 +173,7 @@ class PickupStagesConcurrencyIT {
         Bicycle bicycle = new Bicycle("pickup-stage-race-bike", hub);
         bicycle.setBatteryPercent(new BigDecimal("80"));
         bicycles.saveAndFlush(bicycle);
-        preparation.prepare(key, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(key, user.getId(), "pickup-stage-race-bike", null, null);
         var command = stages.authorizeAndPrepare(key, user.getId());
         stages.recordResult(key, user.getId(), command.commandId(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.REJECTED, "FAULT"));
@@ -189,7 +189,7 @@ class PickupStagesConcurrencyIT {
         Bicycle bicycle = new Bicycle("pickup-stage-race-bike", hub);
         bicycle.setBatteryPercent(new BigDecimal("80"));
         bicycles.saveAndFlush(bicycle);
-        preparation.prepare(key, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(key, user.getId(), "pickup-stage-race-bike", null, null);
 
         recovery.recover();
 
@@ -205,7 +205,7 @@ class PickupStagesConcurrencyIT {
         Bicycle bicycle = new Bicycle("pickup-stage-race-bike", hub);
         bicycle.setBatteryPercent(new BigDecimal("80"));
         bicycles.saveAndFlush(bicycle);
-        preparation.prepare(key, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(key, user.getId(), "pickup-stage-race-bike", null, null);
         jdbc.update("update pickup_attempt set created_at = ? where request_key = ?",
                 Timestamp.from(Instant.now().minus(Duration.ofMinutes(5))), key.toString());
 
@@ -222,7 +222,7 @@ class PickupStagesConcurrencyIT {
                 Integer.class, key.toString())).isEqualTo(0);
 
         UUID nextKey = UUID.randomUUID();
-        preparation.prepare(nextKey, user.getId(), "pickup-stage-race-bike");
+        preparation.prepare(nextKey, user.getId(), "pickup-stage-race-bike", null, null);
         assertThat(stages.status(nextKey, user.getId()).status()).isEqualTo(PickupAttempt.Status.PREPARADA);
     }
 
