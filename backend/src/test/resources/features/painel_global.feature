@@ -14,6 +14,7 @@ Funcionalidade: Painel global de frota e saúde da plataforma (US-ADM-05)
     E que existe a bicicleta "bike-4" no hub "hub-forum"
     E que existe a bicicleta "bike-5" no hub "hub-forum"
 
+  @TEST_SCRUM-306
   @BR-DASH-01 @BR-DASH-02
   Cenário: As bicicletas retiradas aparecem no painel mas não contam para a disponibilidade
     Dado que a bicicleta "bike-4" está no estado "MANUTENCAO"
@@ -25,6 +26,7 @@ Funcionalidade: Painel global de frota e saúde da plataforma (US-ADM-05)
     E o painel mostra 0 bicicletas no estado "EM_USO"
     E a frota ativa tem 4 bicicletas com 75 % de disponibilidade
 
+  @TEST_SCRUM-305
   @BR-DASH-06
   Cenário: A taxa de resolução conta os tickets concluídos desde sempre
     Dado que existe um ticket "AVARIA" aberto para a bicicleta "bike-1"
