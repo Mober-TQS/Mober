@@ -28,7 +28,7 @@ import pt.ua.tqs.mober.fleet.FleetTelemetry;
  */
 @Component
 @ConditionalOnProperty(prefix = "mober.telemetry.mqtt", name = "host")
-class MqttTelemetryAdapter {
+class MqttTelemetryAdapter implements BrokerConnection {
 
 	private static final Logger LOG = LoggerFactory.getLogger(MqttTelemetryAdapter.class);
 
@@ -61,6 +61,11 @@ class MqttTelemetryAdapter {
 			LOG.warn("Broker de telemetria indisponível ({}); a tentar de novo", error.getMessage());
 			return null;
 		});
+	}
+
+	@Override
+	public boolean isConnected() {
+		return client.getState().isConnected();
 	}
 
 	@PreDestroy

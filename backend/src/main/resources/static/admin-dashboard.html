@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Painel global</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main id="content">
+  <h1>Painel global</h1>
+  <p class="muted">Disponibilidade da frota e saúde da plataforma. Atualiza sozinho a cada 15 s.
+    Última atualização: <span id="generated-at">—</span></p>
+  <div id="msg" class="msg" role="status" aria-live="polite"></div>
+
+  <h2>Frota</h2>
+  <div class="grid" id="fleet-grid"></div>
+
+  <div class="card">
+    <h2>Plataforma</h2>
+    <dl class="kv">
+      <dt>Base de dados</dt><dd id="p-database">—</dd>
+      <dt>Broker MQTT</dt><dd id="p-broker">—</dd>
+      <dt>Telemetria</dt><dd id="p-telemetry">—</dd>
+      <dt>Sem sinal</dt><dd id="p-stale">—</dd>
+      <dt>Última leitura</dt><dd id="p-last-reading">—</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h2>Tickets</h2>
+    <dl class="kv">
+      <dt>Abertos</dt><dd id="t-aberto">—</dd>
+      <dt>Em curso</dt><dd id="t-em-curso">—</dd>
+      <dt>Concluídos</dt><dd id="t-concluido">—</dd>
+      <dt>Taxa de resolução</dt><dd id="t-rate">—</dd>
+    </dl>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script>
+  Mober.renderNav("admin-dashboard.html");
+  const session = Mober.requireRole("ADMIN");
+
+  const REFRESH_MS = 15000;
+  const STATUS_LABELS = {
+    DISPONIVEL: "Disponíveis", RESERVADA: "Reservadas", EM_USO: "Em uso",
+    SUSPEITA_AVARIA: "Suspeita de avaria", MANUTENCAO: "Em manutenção", RETIRADA: "Retiradas",
+  };
+  // Verde, amarelo ou vermelho consoante o estado
+  const BADGE_CLASS = { UP: "ok", OK: "ok", DEGRADADO: "warn", DOWN: "bad", FALHA: "bad", DESATIVADO: "bad" };
+
+  /** Taxa entre 0 e 1 em percentagem; sem taxa (null) mostra "—" em vez de 0 %. */
+  function percent(rate) {
+    return rate === null || rate === undefined ? "—" : Math.round(rate * 100) + " %";
+  }
+
+  function badge(value) {
+    return value ? Mober.el("span", { class: "badge " + (BADGE_CLASS[value] || "") }, value) : "—";
+  }
+
+  function show(id, content) {
+    document.getElementById(id).replaceChildren(content === null || content === undefined ? "—" : content);
+  }
+
+  function card(label, value) {
+    return Mober.el("div", { class: "card" },
+      Mober.el("div", { class: "stat-label" }, label),
+      Mober.el("div", { class: "stat" }, value));
+  }
+
+  function renderFleet(fleet) {
+    const grid = document.getElementById("fleet-grid");
+    if (!fleet) {
+      grid.replaceChildren(Mober.el("p", { class: "muted" }, "Sem dados da frota."));
+      return;
+    }
+    grid.replaceChildren(
+      card("Disponibilidade", percent(fleet.availabilityRate)),
+      card("Frota ativa", fleet.activeTotal),
+      ...Object.entries(fleet.byStatus).map(([status, total]) => card(STATUS_LABELS[status] || status, total)));
+  }
+
+  function renderPlatform(platform) {
+    const telemetry = platform.telemetry;
+    show("p-database", badge(platform.database));
+    show("p-broker", badge(platform.mqttBroker));
+    show("p-telemetry", badge(telemetry && telemetry.status));
+    show("p-stale", telemetry ? telemetry.staleBicycles + " bicicleta(s) sem leituras há mais de "
+      + telemetry.staleAfterSeconds + " s" : null);
+    show("p-last-reading", telemetry ? Mober.formatDate(telemetry.lastReadingAt) : null);
+  }
+
+  function renderTickets(tickets) {
+    show("t-aberto", tickets && tickets.byStatus.ABERTO);
+    show("t-em-curso", tickets && tickets.byStatus.EM_CURSO);
+    show("t-concluido", tickets && tickets.byStatus.CONCLUIDO);
+    show("t-rate", tickets ? tickets.byStatus.CONCLUIDO + "/" + tickets.total + " (" + percent(tickets.resolutionRate) + ")" : null);
+  }
+
+  async function load() {
+    try {
+      const data = await Mober.api.dashboard();
+      renderFleet(data.fleet);
+      renderPlatform(data.platform);
+      renderTickets(data.tickets);
+      show("generated-at", Mober.formatDate(data.generatedAt));
+      Mober.showMsg("msg", "");
+    } catch (e) {
+      // Se o próprio backend não responde, isso também é uma falha que o painel tem de mostrar
+      Mober.showMsg("msg", "Não foi possível obter o estado da plataforma: " + e.message);
+    }
+  }
+
+  if (session) {
+    load();
+    setInterval(load, REFRESH_MS);
+  }
+</script>
+</body>
+</html>

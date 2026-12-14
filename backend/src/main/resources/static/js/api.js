@@ -126,6 +126,7 @@ const Mober = (() => {
       request("/api/tickets/" + id + "/close", { method: "PATCH", body: JSON.stringify({ notes, hubIdentifier }) }),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
+    dashboard: () => request("/api/admin/dashboard"),
     createUser: (name, email, password, role) =>
       request("/api/users", { method: "POST", body: JSON.stringify({ name, email, password, role }) }),
     updateUser: (id, changes) =>
@@ -173,7 +174,8 @@ const Mober = (() => {
   const MENUS = {
     COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
     OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
-    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
+    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-dashboard.html", "Painel"],
+      ["profile.html", "Perfil"]],
   };
 
   /**
