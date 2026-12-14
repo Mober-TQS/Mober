@@ -181,7 +181,7 @@ tr.sla-ATRASADO { background: #fef3f2; }
 }
 
 /* Área de interação mínima definida no Manual de Qualidade. */
-.topbar a, .center-card a, button, input, select, textarea {
+.topbar a, .center-card a, button, input, select {
   min-width: 44px;
   min-height: 44px;
 }
