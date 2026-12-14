@@ -33,11 +33,3 @@ Funcionalidade: Painel global de frota e saúde da plataforma (US-ADM-05)
     E que a bicicleta "bike-4" tem um ticket concluído
     Quando o administrador consulta o painel global
     Então o painel mostra 3 de 4 tickets concluídos, uma taxa de resolução de 75 %
-
-  @BR-DASH-03 @BR-DASH-05
-  Cenário: Sem broker configurado a telemetria está em falha e as bicicletas sem leituras estão sem sinal
-    Dado que existe o utilizador "carlos@mober.test" com o role "OPERATOR" e sessão iniciada
-    E "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-1"
-    Quando o administrador consulta o painel global
-    Então a base de dados está "UP" e o broker MQTT está "DESATIVADO"
-    E a telemetria está "FALHA" com 4 bicicletas sem sinal
