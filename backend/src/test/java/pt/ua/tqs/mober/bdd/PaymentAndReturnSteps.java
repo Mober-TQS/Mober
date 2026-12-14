@@ -126,7 +126,9 @@ public class PaymentAndReturnSteps {
 	}
 
 	@Quando("^chega telemetria GPS da bicicleta \"([^\"]+)\" com messageId \"([^\"]+)\" na posição (-?\\d+(?:\\.\\d+)?), (-?\\d+(?:\\.\\d+)?)$")
-	public void gpsTelemetryArrives(String fleetId, String messageId, double lat, double lon) {
+	public void gpsTelemetryArrives(String fleetId, String messageId, String latText, String lonText) {
+		double lat = Double.parseDouble(latText);
+		double lon = Double.parseDouble(lonText);
 		UUID parsedId;
 		try {
 			parsedId = UUID.fromString(messageId);

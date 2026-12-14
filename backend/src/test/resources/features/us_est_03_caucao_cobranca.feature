@@ -96,7 +96,7 @@ Funcionalidade: Caução na reserva e cobrança pela distância percorrida
   Cenário: Falha na cobrança final permite a devolução da bicicleta e retentativa posterior com Idempotency-Key liberta a caução
     Dado que "andre@mober.test" reservou e levantou a bicicleta "bike-1"
     E a viagem ativa de "andre@mober.test" acumulou 100,00 km percorridos sem atraso
-    E o meio de pagamento de "andre@mober.test" falha na cobrança final
+    E que o meio de pagamento de "andre@mober.test" falha na cobrança final
     Quando "andre@mober.test" devolve a bicicleta no hub "hub-glicinias" com Idempotency-Key "ret-06"
     Então a devolução responde com o código 200
     E o resumo da devolução indica pagamento no estado "FAILED" e caução no estado "AUTHORIZED"
