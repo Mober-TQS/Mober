@@ -2,6 +2,9 @@ name: E2E Playwright
 
 on:
   workflow_dispatch:
+  # Antes de cada release: o merge na main faz o deploy para produção
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
