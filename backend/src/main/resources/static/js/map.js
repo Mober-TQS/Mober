@@ -690,7 +690,7 @@ async function retryPayment() {
 }
 
 $("return-ride-btn").addEventListener("click", () => {
-  returnBike($("return-hub-select").value);
+  void returnBike($("return-hub-select").value);
 });
 
 $("replacement-mode").addEventListener("click", async () => {
