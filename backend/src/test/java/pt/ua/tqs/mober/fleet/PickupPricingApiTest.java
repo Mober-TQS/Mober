@@ -305,6 +305,21 @@ class PickupPricingApiTest {
                 .andExpect(jsonPath("$.chargedAmount").value(5.75));
     }
 
+    @Test
+    void theReturnDoesNotRoundTheDistanceBeforeApplyingThePrice() throws Exception {
+        change(DEPOSIT_A, PRICE_A);
+        start(UUID.randomUUID(), DEPOSIT_A, PRICE_A).andExpect(jsonPath("$.outcome").value("STARTED"));
+        // 10,0549 km a 0,095 = 0,9552 (0,96); com a distância arredondada antes (10,05 km) daria 0,95
+        jdbc.update("update usage_period set distance_km = 10.0549 where active_usage_id = "
+                + "(select id from usage where active_user_id = ?)", courier.getId());
+
+        send(post("/api/rides/me/return").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"hubId\":\"%s\"}".formatted(hubId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCost").value(0.96))
+                .andExpect(jsonPath("$.chargedAmount").value(0.96));
+    }
+
     private void change(String depositAmount, String pricePerKm) {
         pricing.update(new Pricing(new BigDecimal(depositAmount), new BigDecimal(pricePerKm)), 1L);
     }
