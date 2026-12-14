@@ -9,6 +9,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.AfterTestExecutionCallback;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 
@@ -56,8 +58,23 @@ public abstract class BrowserSupport {
 	}
 
 	@RegisterExtension
-	final AfterTestExecutionCallback screenshots = test -> {
-		if (test.getExecutionException().isEmpty()) return;
+	final Screenshots screenshots = new Screenshots();
+
+	/** Guarda as capturas quando falha o teste ou a sua preparação (@BeforeEach). */
+	private class Screenshots implements AfterTestExecutionCallback, LifecycleMethodExecutionExceptionHandler {
+		@Override
+		public void afterTestExecution(ExtensionContext test) {
+			test.getExecutionException().ifPresent(failure -> capture(test, failure));
+		}
+
+		@Override
+		public void handleBeforeEachMethodExecutionException(ExtensionContext test, Throwable failure) throws Throwable {
+			capture(test, failure);
+			throw failure;
+		}
+	}
+
+	private void capture(ExtensionContext test, Throwable failure) {
 		String name = getClass().getSimpleName() + "-" + test.getRequiredTestMethod().getName();
 		for (int i = 0; i < sessions.size(); i++) {
 			for (Page current : sessions.get(i).pages()) {
@@ -65,11 +82,11 @@ public abstract class BrowserSupport {
 					Path file = Path.of("target", "e2e", name + "-" + i + "-" + System.nanoTime() + ".png");
 					current.screenshot(new Page.ScreenshotOptions().setPath(file).setTimeout(5000));
 				} catch (RuntimeException error) {
-					test.getExecutionException().orElseThrow().addSuppressed(error);
+					failure.addSuppressed(error);
 				}
 			}
 		}
-	};
+	}
 
 	@AfterEach
 	void closeSessions() {
