@@ -766,4 +766,22 @@ class SimulationEngineTest {
     assertThat(engine.lock("bike-9999")).isEqualTo(unknown);
     assertThat(engine.ping("bike-9999")).isEqualTo(unknown);
   }
+
+  @Test
+  void onlyBikesCutTractionAtFivePercentAndContinueMoving() {
+    var vehicles =
+        List.of(
+            new VehicleConfig(BIKE, VehicleType.E_BIKE, "hub-01", 6),
+            new VehicleConfig("scooter", VehicleType.E_SCOOTER, "hub-01", 6));
+    var simulation = engine(tripScenario(0, 0, TWO_HUBS, vehicles));
+    simulation.unlock(BIKE);
+    simulation.unlock("scooter");
+    tick(simulation, 3);
+
+    assertThat(batteryReadings(BIKE)).containsExactly(6.0, 5.0, 4.9);
+    assertThat(batteryReadings("scooter")).containsExactly(6.0, 5.0, 4.0);
+    var bike = published.stream().filter(t -> t.vehicleId().equals(BIKE)).toList();
+    assertThat(bike.get(2).lockState()).isEqualTo(LockState.UNLOCKED);
+    assertThat(bike.get(2).position()).isPresent().isNotEqualTo(bike.get(1).position());
+  }
 }

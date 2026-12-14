@@ -76,8 +76,9 @@ class RideFlowIT {
 	/** A base é partilhada com outros testes; a ordem respeita as referências entre as tabelas. */
 	@AfterEach
 	void clean() {
-		JdbcTestUtils.deleteFromTables(jdbc, "pickup_command", "pickup_attempt", "deposit_authorization", "maintenance_ticket", "fault_report", "usage_period", "usage",
-				"reservation", "bicycle", "hub", "users");
+		JdbcTestUtils.deleteFromTables(jdbc, "maintenance_ticket", "fault_report", "pickup_command", "pickup_attempt",
+				"payment", "telemetry_receipt", "usage_period", "usage", "reservation", "deposit_authorization",
+				"bicycle", "hub", "users");
 	}
 
 	@Test

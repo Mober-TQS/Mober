@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -44,6 +45,9 @@ public class Bicycle {
 	@Column(precision = 5, scale = 2)
 	private BigDecimal batteryPercent;
 
+	@Enumerated(EnumType.STRING)
+	private BatteryAlert batteryAlert;
+
 	/**
 	 * Hora do valor atual da bateria, registado pelo operador ou recebido por telemetria; vazio se não houver nenhum.
 	 * Vale sempre o mais recente.
@@ -57,6 +61,15 @@ public class Bicycle {
 	/** Referência de levantamento pendente; null quando não há operação em curso. */
 	@Column(length = 36, unique = true)
 	private String pendingPickupKey;
+
+	@Column
+	private Double lastLat;
+
+	@Column
+	private Double lastLon;
+
+	@Column
+	private Instant lastPositionAt;
 
 	protected Bicycle() {
 		// exigido pelo JPA
@@ -112,7 +125,14 @@ public class Bicycle {
 	}
 
 	void setBatteryPercent(BigDecimal batteryPercent) {
-		this.batteryPercent = batteryPercent;
+		// 5,009% ainda está acima do corte, embora a coluna guarde 5,00%.
+		this.batteryAlert = BatteryAlert.classify(batteryPercent);
+		this.batteryPercent = batteryPercent == null ? null : batteryPercent.setScale(2, RoundingMode.DOWN);
+	}
+
+	BatteryAlert batteryAlert() {
+		// Compatibilidade com bicicletas registadas antes da coluna de alerta.
+		return batteryAlert == null ? BatteryAlert.classify(batteryPercent) : batteryAlert;
 	}
 
 	public Instant getBatteryUpdatedAt() {
@@ -146,5 +166,29 @@ public class Bicycle {
 
 	void setFaultBlocked(boolean faultBlocked) {
 		this.faultBlocked = faultBlocked;
+	}
+
+	public Double getLastLat() {
+		return lastLat;
+	}
+
+	public Double getLastLon() {
+		return lastLon;
+	}
+
+	public Instant getLastPositionAt() {
+		return lastPositionAt;
+	}
+
+	void recordPosition(double lat, double lon, Instant at) {
+		this.lastLat = lat;
+		this.lastLon = lon;
+		this.lastPositionAt = at;
+	}
+
+	void clearLastPosition() {
+		this.lastLat = null;
+		this.lastLon = null;
+		this.lastPositionAt = null;
 	}
 }

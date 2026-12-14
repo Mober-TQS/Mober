@@ -32,3 +32,13 @@ Só precisas de registar os cenários novos **1 única vez** no Xray para o Jira
    ```
 
 A partir daí, todas as execuções futuras desse cenário passam a ser enviadas automaticamente pelo CI.
+
+### Importação de uma única funcionalidade
+
+Para limitar a importação a um ficheiro, passa a chave do projeto e o nome do ficheiro diretamente presente em `backend/src/test/resources/features/`. Por exemplo, para a SCRUM-114, executa a partir da raiz do repositório:
+
+```bash
+./backend/xray-import.sh SCRUM bateria_em_viagem.feature
+```
+
+Sem o segundo argumento, o script inclui todas as funcionalidades. Confirma no Jira se os testes já existem antes de repetir uma importação. Se a exportação falhar após a criação dos testes, guarda as chaves apresentadas e consulta o painel da história antes de tentar novamente.

@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -49,6 +50,14 @@ class TelemetryMessageParser {
 					|| !"telemetry".equals(message.path("type").asString(""))) {
 				return Optional.empty();
 			}
+			JsonNode messageIdNode = message.path("messageId");
+			if (!messageIdNode.isString()) {
+				return Optional.empty();
+			}
+			String messageId = messageIdNode.asString("");
+			if (messageId.isBlank()) {
+				return Optional.empty();
+			}
 			JsonNode fleetIdNode = message.path("fleetId");
 			JsonNode vehicleIdNode = message.path("vehicleId");
 			if (!fleetIdNode.isString() || !vehicleIdNode.isString()) {
@@ -59,7 +68,8 @@ class TelemetryMessageParser {
 			if (!topicFleetId.equals(fleetId) || !topicVehicleId.equals(vehicleId)) {
 				return Optional.empty();
 			}
-			JsonNode battery = message.path("data").path("batteryPercent");
+			JsonNode data = message.path("data");
+			JsonNode battery = data.path("batteryPercent");
 			if (!battery.isNumber()) {
 				return Optional.empty();
 			}
@@ -68,8 +78,29 @@ class TelemetryMessageParser {
 				return Optional.empty();
 			}
 			Instant timestamp = Instant.parse(message.path("timestamp").asString(""));
-			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp));
-		} catch (JacksonException | DateTimeParseException e) {
+			UUID parsedMessageId = UUID.fromString(messageId);
+			if (!parsedMessageId.toString().equalsIgnoreCase(messageId)) {
+				return Optional.empty();
+			}
+			Double lat = null;
+			Double lon = null;
+			JsonNode position = data.path("position");
+			if (position.isObject()) {
+				JsonNode latNode = position.path("lat");
+				JsonNode lonNode = position.path("lon");
+				if (latNode.isNumber() && lonNode.isNumber()) {
+					double parsedLat = latNode.doubleValue();
+					double parsedLon = lonNode.doubleValue();
+					if (Double.isFinite(parsedLat) && Double.isFinite(parsedLon)
+							&& parsedLat >= -90.0 && parsedLat <= 90.0
+							&& parsedLon >= -180.0 && parsedLon <= 180.0) {
+						lat = parsedLat;
+						lon = parsedLon;
+					}
+				}
+			}
+			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp, parsedMessageId, lat, lon));
+		} catch (JacksonException | DateTimeParseException | IllegalArgumentException e) {
 			return Optional.empty();
 		}
 	}

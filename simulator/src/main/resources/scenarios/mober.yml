@@ -32,9 +32,8 @@ hubs:
 # Courier fleet: strictly electric delivery bikes (E_BIKE).
 # Battery levels mapped to business acceptance criteria:
 # - > 70%: available for starting a continuous work shift (US-EST-01)
-# - ~25%: low battery warning threshold (US-EST-05)
+# - <= 15%: low battery warning threshold (US-EST-05)
 # - < 20%: battery swap threshold, allows concurrent replacement booking (US-EST-06)
-# - <= 10%: critical battery alert
 # - <= 5%: motor power cut-off / emergency telemetry mode
 vehicles:
   # hub-glicinias (major food delivery & courier hub)
@@ -52,8 +51,8 @@ vehicles:
   # hub-estacao (intermodal transit terminal)
   - { id: mober-bike-0009, type: E_BIKE, hub: hub-estacao, battery: 90 }
   - { id: mober-bike-0010, type: E_BIKE, hub: hub-estacao, battery: 78 }
-  - { id: mober-bike-0011, type: E_BIKE, hub: hub-estacao, battery: 25 }   # Low battery warning (~25%)
-  - { id: mober-bike-0012, type: E_BIKE, hub: hub-estacao, battery: 9 }    # Critical battery (< 10%)
+  - { id: mober-bike-0011, type: E_BIKE, hub: hub-estacao, battery: 25 }   # Above the warning threshold
+  - { id: mober-bike-0012, type: E_BIKE, hub: hub-estacao, battery: 9 }    # Low battery, assistance still available
 
   # hub-universidade (university campus & canteens)
   - { id: mober-bike-0013, type: E_BIKE, hub: hub-universidade, battery: 85 }

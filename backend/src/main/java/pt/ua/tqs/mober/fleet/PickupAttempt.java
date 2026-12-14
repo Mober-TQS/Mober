@@ -29,6 +29,7 @@ class PickupAttempt {
     private Boolean hadUncertainOutcome;
     private Instant commandLeaseUntil;
     private Instant nextRecoveryAt;
+    @Column(length = 64) private String depositOperationKey;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "usage_id") private Usage ride;
 
     protected PickupAttempt() { }
@@ -52,7 +53,12 @@ class PickupAttempt {
     }
 
     void depositAuthorized() {
+        depositAuthorized(requestKey);
+    }
+
+    void depositAuthorized(String depositOperationKey) {
         require(Status.PREPARADA);
+        this.depositOperationKey = depositOperationKey;
         status = Status.CAUCAO_AUTORIZADA;
     }
 
@@ -158,5 +164,7 @@ class PickupAttempt {
     Long getUserId() { return user.getId(); }
     User getUser() { return user; }
     String getBicycleFleetId() { return bicycle.getFleetId(); }
+    Bicycle getBicycle() { return bicycle; }
+    String getDepositOperationKey() { return depositOperationKey; }
     Usage getRide() { return ride; }
 }

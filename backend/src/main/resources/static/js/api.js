@@ -105,6 +105,16 @@ const Mober = (() => {
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
     activeRide: () => request("/api/rides/me/active"),
+    returnRide: (hubId, idempotencyKey) => request("/api/rides/me/return", {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+      body: JSON.stringify({ hubId }),
+    }),
+    retryRidePayment: (idempotencyKey) => request("/api/rides/me/payment/retry", {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    }),
+    payments: () => request("/api/payments/me"),
     startPickup: (requestId, bicycleFleetId) => request("/api/rides/pickups", {
       method: "POST", body: JSON.stringify({ requestId, bicycleFleetId }),
     }),

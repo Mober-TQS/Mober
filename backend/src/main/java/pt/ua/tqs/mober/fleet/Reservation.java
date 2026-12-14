@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -26,6 +27,8 @@ class Reservation {
     // Nullable unique keys retain history while enforcing uniqueness for active reservations.
     @Column(unique = true) private Long activeUserId;
     @Column(unique = true) private Long activeBicycleId;
+    @Column(length = 64) private String depositOperationKey;
+    @Column(precision = 10, scale = 2) private BigDecimal reservationFeeAmount;
 
     protected Reservation() { }
 
@@ -62,4 +65,8 @@ class Reservation {
     Status getStatus() { return status; }
     Instant getCreatedAt() { return createdAt; }
     Instant getExpiresAt() { return expiresAt; }
+    String getDepositOperationKey() { return depositOperationKey; }
+    void setDepositOperationKey(String depositOperationKey) { this.depositOperationKey = depositOperationKey; }
+    BigDecimal getReservationFeeAmount() { return reservationFeeAmount; }
+    void setReservationFeeAmount(BigDecimal reservationFeeAmount) { this.reservationFeeAmount = reservationFeeAmount; }
 }
