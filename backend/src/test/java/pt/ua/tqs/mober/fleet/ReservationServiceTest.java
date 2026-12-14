@@ -39,6 +39,7 @@ class ReservationServiceTest {
     @Autowired PickupPreparationService pickupPreparation;
     @Autowired PickupStages pickupStages;
     @Autowired PickupCompletionService pickupCompletion;
+    @Autowired PickupCompensationService pickupCompensation;
     @Autowired UsageRepository usages;
     @Autowired Clock clock;
 
@@ -114,6 +115,51 @@ class ReservationServiceTest {
         assertThat(reservations.findByActiveUserId(courier.getId())).isEmpty();
         assertThat(bicycles.findByFleetId("res-bike-1").orElseThrow().getStatus())
                 .isEqualTo(BicycleStatus.DISPONIVEL);
+    }
+
+    @Test
+    void depositFailureNeverChargesReservationFee() {
+        depositService.setFailAuthorizations(true);
+
+        assertThatThrownBy(() -> reservationService.create(courier.getId(), "res-bike-1"))
+                .isInstanceOfSatisfying(ReservationConflict.class,
+                        ex -> assertThat(ex.code()).isEqualTo("DEPOSIT_FAILED"));
+
+        assertThat(payments.findByUserIdOrderByCreatedAtDescIdDesc(courier.getId())).isEmpty();
+        assertThat(deposits.count()).isZero();
+    }
+
+    @Test
+    void refusedUnlockKeepsReservationDepositSoRetryReusesIt() {
+        var view = reservationService.create(courier.getId(), "res-bike-1");
+        String depositKey = reservations.findById(view.id()).orElseThrow().getDepositOperationKey();
+
+        UUID refusedKey = UUID.randomUUID();
+        pickupPreparation.prepare(refusedKey, courier.getId(), "res-bike-1");
+        var refusedCmd = pickupStages.authorizeAndPrepare(refusedKey, courier.getId());
+        var refused = pickupStages.recordResult(refusedKey, courier.getId(), refusedCmd.commandId(),
+                new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.REJECTED, "UNKNOWN_VEHICLE"));
+        assertThat(refused.status()).isEqualTo(PickupAttempt.Status.RECUSA_CONFIRMADA);
+        pickupCompensation.compensate(refusedKey, courier.getId());
+
+        assertThat(pickupStages.status(refusedKey, courier.getId()).status()).isEqualTo(PickupAttempt.Status.RECUSADA);
+        assertThat(reservations.findById(view.id()).orElseThrow().getStatus()).isEqualTo(Reservation.Status.ATIVA);
+        assertThat(deposits.findByOperationKey(depositKey).orElseThrow().getStatus())
+                .isEqualTo(DepositAuthorization.Status.AUTHORIZED);
+
+        UUID retryKey = UUID.randomUUID();
+        pickupPreparation.prepare(retryKey, courier.getId(), "res-bike-1");
+        var retryCmd = pickupStages.authorizeAndPrepare(retryKey, courier.getId());
+        assertThat(retryCmd).isNotNull();
+        assertThat(deposits.count()).isEqualTo(1);
+        pickupStages.recordResult(retryKey, courier.getId(), retryCmd.commandId(),
+                new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, "OK"));
+        Long usageId = pickupCompletion.complete(retryKey, courier.getId());
+
+        assertThat(usages.findById(usageId).orElseThrow().getDepositOperationKey()).isEqualTo(depositKey);
+        assertThat(reservations.findById(view.id()).orElseThrow().getStatus()).isEqualTo(Reservation.Status.LEVANTADA);
+        assertThat(payments.findByUserIdOrderByCreatedAtDescIdDesc(courier.getId()))
+                .filteredOn(p -> p.getType() == Payment.Type.RESERVATION_FEE).hasSize(1);
     }
 
     @Test

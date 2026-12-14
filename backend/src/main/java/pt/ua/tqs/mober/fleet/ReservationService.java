@@ -89,11 +89,9 @@ class ReservationService {
         if (!bike.isEligibleForBooking(properties.minBatteryPercent())) {
             throw new ReservationConflict("BICYCLE_NOT_ELIGIBLE", "A bicicleta já não está elegível para reserva.");
         }
-        Payment feePayment = paymentService.chargeReservationFee(user, null, reservationFee, idempotencyKey);
-        if (feePayment.getStatus() != Payment.Status.SUCCEEDED) {
-            throw new ReservationConflict("RESERVATION_FEE_FAILED", "Não foi possível cobrar a taxa de reserva.");
-        }
-
+        // A caução é autorizada antes da taxa: se falhar, a taxa nunca chega a ser cobrada.
+        // As restrições únicas da reserva (utilizador e bicicleta ativos) já foram garantidas acima,
+        // sob bloqueio pessimista do utilizador e da bicicleta, antes de qualquer cobrança.
         String depositKey = "res-" + UUID.randomUUID();
         DepositAuthorization deposit;
         try {
@@ -105,6 +103,11 @@ class ReservationService {
             throw ex;
         } catch (RuntimeException ex) {
             throw new ReservationConflict("DEPOSIT_FAILED", "Não foi possível autorizar a caução.");
+        }
+
+        Payment feePayment = paymentService.chargeReservationFee(user, null, reservationFee, idempotencyKey);
+        if (feePayment.getStatus() != Payment.Status.SUCCEEDED) {
+            throw new ReservationConflict("RESERVATION_FEE_FAILED", "Não foi possível cobrar a taxa de reserva.");
         }
 
         Reservation reservation = new Reservation(user, bike, clock.instant());

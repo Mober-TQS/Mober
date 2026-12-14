@@ -2,6 +2,7 @@ package pt.ua.tqs.mober.fleet;
 
 import java.time.Instant;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pt.ua.tqs.mober.user.UserRepository;
@@ -15,10 +16,18 @@ class PickupCompensationService {
     private final BicycleRepository bicycles;
     private final PickupAttemptRepository attempts;
     private final SimulatedDepositService deposits;
+    private final ReservationRepository reservations;
 
     PickupCompensationService(UserRepository users, BicycleRepository bicycles,
             PickupAttemptRepository attempts, SimulatedDepositService deposits) {
+        this(users, bicycles, attempts, deposits, null);
+    }
+
+    @Autowired
+    PickupCompensationService(UserRepository users, BicycleRepository bicycles,
+            PickupAttemptRepository attempts, SimulatedDepositService deposits, ReservationRepository reservations) {
         this.users = users; this.bicycles = bicycles; this.attempts = attempts; this.deposits = deposits;
+        this.reservations = reservations;
     }
 
     @Transactional
@@ -60,9 +69,21 @@ class PickupCompensationService {
             throw new IllegalStateException("A tentativa não pode ser compensada automaticamente.");
         }
         String depositKey = attempt.getDepositOperationKey() != null ? attempt.getDepositOperationKey() : key.toString();
-        deposits.release(depositKey);
+        // A caução autorizada na reserva continua a pertencer à reserva ativa e é reutilizada noutra tentativa;
+        // só é libertada quando a reserva expira ou, após o levantamento, na devolução.
+        if (!heldByActiveReservation(userId, depositKey)) {
+            deposits.release(depositKey);
+        }
         bicycle.releasePickup(key.toString());
         attempt.refuseAfterCompensation();
+    }
+
+    private boolean heldByActiveReservation(Long userId, String depositKey) {
+        return reservations != null && reservations.findByActiveUserId(userId)
+                .filter(r -> r.getStatus() == Reservation.Status.ATIVA)
+                .map(Reservation::getDepositOperationKey)
+                .filter(depositKey::equals)
+                .isPresent();
     }
 
     private LockedAttempt lockOwnedResources(UUID key, Long userId) {
