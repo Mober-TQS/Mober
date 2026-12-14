@@ -824,6 +824,121 @@ test("apresenta botão de repetição quando pagamento falha e atualiza após su
   dom.window.close();
 });
 
+test("após falha de rede na devolução repete a mesma Idempotency-Key e limpa-a após sucesso", async () => {
+  const keys = [];
+  let active = true;
+  let fail = true;
+  const summary = {
+    usageId: 12, distanceKm: 1.00, pricePerKm: 0.07, lateFeeAmount: 0.00, reservationFeeApplied: 0.00,
+    totalCost: 0.07, chargedAmount: 0.07, refundedAmount: 0.00, depositStatus: "RELEASED", paymentStatus: "SUCCEEDED",
+  };
+  const { $, dom } = await setup(async () => response(200, [
+    { identifier: "hub-dest", name: "Destino", freeSlots: 3, availableCount: 0, bikes: [] },
+  ]), {
+    rides: async (url, options) => {
+      if (String(url) === "/api/rides/me/return") {
+        keys.push(options.headers["Idempotency-Key"]);
+        if (fail) throw new Error("Sem ligação");
+        active = false;
+        return response(200, summary);
+      }
+      return active
+        ? response(200, { id: 12, bicycleFleetId: "bike-7", distanceKm: 1.00, estimatedCost: 0.07, depositStatus: "AUTHORIZED" })
+        : response(204);
+    },
+  });
+  $("return-ride-btn").click();
+  await flush(); await flush();
+  assert.equal(keys.length, 1);
+  assert.match(keys[0], /^[0-9a-f-]{36}$/);
+  assert.deepEqual(JSON.parse(dom.window.localStorage.getItem("mober-return-1")), { rideId: 12, idempotencyKey: keys[0] });
+  fail = false;
+  $("return-ride-btn").click();
+  await flush(); await flush();
+  assert.equal(keys.length, 2);
+  assert.equal(keys[1], keys[0]);
+  assert.equal(dom.window.localStorage.getItem("mober-return-1"), null);
+  assert.match($("return-summary-details").textContent, /Pagamento: SUCCEEDED/);
+  dom.window.close();
+});
+
+test("uma recusa definitiva da devolução descarta a Idempotency-Key", async () => {
+  const keys = [];
+  const { $, dom } = await setup(async () => response(200, [
+    { identifier: "hub-dest", name: "Destino", freeSlots: 3, availableCount: 0, bikes: [] },
+  ]), {
+    rides: async (url, options) => {
+      if (String(url) === "/api/rides/me/return") {
+        keys.push(options.headers["Idempotency-Key"]);
+        return response(409, { detail: "O hub de destino está cheio.", code: "HUB_FULL" });
+      }
+      return response(200, { id: 13, bicycleFleetId: "bike-7", distanceKm: 1.00, estimatedCost: 0.07, depositStatus: "AUTHORIZED" });
+    },
+  });
+  $("return-ride-btn").click();
+  await flush(); await flush();
+  assert.equal(dom.window.localStorage.getItem("mober-return-1"), null);
+  assert.match($("ride-return-status").textContent, /O hub de destino está cheio\./);
+  $("return-ride-btn").click();
+  await flush(); await flush();
+  assert.equal(keys.length, 2);
+  assert.notEqual(keys[1], keys[0]);
+  dom.window.close();
+});
+
+test("após falha na repetição do pagamento reutiliza a Idempotency-Key e gera outra após resposta", async () => {
+  const keys = [];
+  let active = true;
+  let retryResult = "network";
+  const summary = (paymentStatus) => ({
+    usageId: 14, distanceKm: 100.00, pricePerKm: 0.07, lateFeeAmount: 2.00, reservationFeeApplied: 5.00,
+    totalCost: 9.00, chargedAmount: paymentStatus === "SUCCEEDED" ? 4.00 : 0.00, refundedAmount: 0.00,
+    depositStatus: paymentStatus === "SUCCEEDED" ? "RELEASED" : "AUTHORIZED", paymentStatus,
+  });
+  const { $, dom } = await setup(async () => response(200, [
+    { identifier: "hub-dest", name: "Destino", freeSlots: 1, availableCount: 0, bikes: [] },
+  ]), {
+    rides: async (url, options) => {
+      if (String(url) === "/api/rides/me/return") {
+        active = false;
+        return response(200, summary("FAILED"));
+      }
+      if (String(url) === "/api/rides/me/payment/retry") {
+        keys.push(options.headers["Idempotency-Key"]);
+        if (retryResult === "network") throw new Error("Sem ligação");
+        if (retryResult === "503") return response(503);
+        return response(200, summary(retryResult));
+      }
+      return active
+        ? response(200, { id: 14, bicycleFleetId: "bike-7", distanceKm: 100.00, estimatedCost: 7.00, depositStatus: "AUTHORIZED" })
+        : response(204);
+    },
+  });
+  $("return-ride-btn").click();
+  await flush(); await flush();
+  $("retry-payment-btn").click();
+  await flush(); await flush();
+  retryResult = "503";
+  $("retry-payment-btn").click();
+  await flush(); await flush();
+  retryResult = "FAILED";
+  $("retry-payment-btn").click();
+  await flush(); await flush();
+  assert.equal(keys.length, 3);
+  assert.match(keys[0], /^[0-9a-f-]{36}$/);
+  assert.equal(keys[1], keys[0]);
+  assert.equal(keys[2], keys[0]);
+  assert.match($("return-summary-details").textContent, /Pagamento: FAILED/);
+  retryResult = "SUCCEEDED";
+  $("retry-payment-btn").click();
+  await flush(); await flush();
+  assert.equal(keys.length, 4);
+  assert.notEqual(keys[3], keys[0]);
+  assert.match($("return-summary-details").textContent, /Pagamento: SUCCEEDED/);
+  assert.equal($("retry-payment-btn"), null);
+  dom.window.close();
+});
+
 test("Mober.api.payments consulta /api/payments/me", async () => {
   const calls = [];
   await setup(async (url, options) => {

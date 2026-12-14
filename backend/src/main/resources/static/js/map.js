@@ -39,6 +39,7 @@ let pickupMessage = "";
 let pickupError = false;
 let pickupStorageKey;
 let pickupStorageAvailable = true;
+let returnStorageKey;
 let returnBusy = false;
 let returnMessage = "";
 let returnError = false;
@@ -46,6 +47,7 @@ let returnSummary = null;
 let retryBusy = false;
 let retryMessage = "";
 let retryError = false;
+let retryPaymentKey = null;
 
 const formatEur = (value) => `${Number(value ?? 0).toFixed(2).replace(".", ",")} €`;
 const formatKm = (value) => `${Number(value ?? 0).toFixed(2)} km`;
@@ -407,6 +409,11 @@ function savePickup(value) {
   pickup = value;
 }
 
+function saveReturn(value) {
+  if (value) window.localStorage.setItem(returnStorageKey, JSON.stringify(value));
+  else window.localStorage.removeItem(returnStorageKey);
+}
+
 function schedulePickupCheck() {
   window.clearTimeout(pickupTimer);
   if (pickup) pickupTimer = window.setTimeout(checkPickup, 5000);
@@ -641,15 +648,35 @@ async function activateReplacementForLowBattery(ride) {
 
 async function returnBike(hubId) {
   if (!courier || !activeRide || !hubId || returnBusy) return;
+  let idempotencyKey;
+  try {
+    // Reutiliza a chave da viagem ativa: após falha de rede a devolução pode já ter sido registada.
+    const existing = window.localStorage.getItem(returnStorageKey);
+    const saved = existing === null ? null : JSON.parse(existing);
+    if (saved !== null && typeof saved?.idempotencyKey !== "string") throw new Error("Referência inválida.");
+    if (saved && saved.rideId === activeRide.id) {
+      idempotencyKey = saved.idempotencyKey;
+    } else {
+      idempotencyKey = newPickupRequestId();
+      saveReturn({ rideId: activeRide.id, idempotencyKey });
+    }
+  } catch {
+    returnError = true;
+    returnMessage = "Não foi possível guardar a referência da devolução. Verifica as definições do navegador.";
+    renderRide();
+    if (selectedId != null) showDetails();
+    return;
+  }
   returnBusy = true;
   returnError = false;
   returnMessage = "A registar a devolução…";
   renderRide();
   if (selectedId != null) showDetails();
   try {
-    const idempotencyKey = newPickupRequestId();
     const summary = await Mober.api.returnRide(hubId, idempotencyKey);
+    saveReturn(null);
     returnSummary = summary;
+    retryPaymentKey = null;
     returnMessage = "";
     retryMessage = "";
     retryError = false;
@@ -657,6 +684,8 @@ async function returnBike(hubId) {
     renderReturnSummary();
     await Promise.all([loadRide(), loadReservation(), load()]);
   } catch (error) {
+    // As respostas 4xx são definitivas. Em falhas de rede ou 5xx a chave é mantida para repetir.
+    if ([400, 403, 404, 409].includes(error.status)) saveReturn(null);
     returnError = true;
     returnMessage = error.message || "Não foi possível concluir a devolução.";
   } finally {
@@ -673,14 +702,17 @@ async function retryPayment() {
   retryMessage = "A repetir o pagamento…";
   renderReturnSummary();
   try {
-    const idempotencyKey = newPickupRequestId();
-    const summary = await Mober.api.retryRidePayment(idempotencyKey);
+    // Mantém a mesma chave até haver resposta: o pagamento pode ter sido concluído sem resposta.
+    retryPaymentKey ??= newPickupRequestId();
+    const summary = await Mober.api.retryRidePayment(retryPaymentKey);
+    retryPaymentKey = null;
     returnSummary = summary;
     retryError = summary.paymentStatus === "FAILED";
     retryMessage = summary.paymentStatus === "FAILED"
       ? "O pagamento voltou a falhar. Tenta novamente."
       : "Pagamento concluído com sucesso.";
   } catch (error) {
+    if ([400, 403, 404, 409].includes(error.status)) retryPaymentKey = null;
     retryError = true;
     retryMessage = error.message || "Não foi possível repetir o pagamento.";
   } finally {
@@ -768,6 +800,7 @@ if (session) {
   await load();
   if (courier) {
     pickupStorageKey = `mober-pickup-${session.user.id}`;
+    returnStorageKey = `mober-return-${session.user.id}`;
     try {
       if (session.user.id == null) throw new Error("Utilizador sem identificador.");
       const raw = window.localStorage.getItem(pickupStorageKey);
