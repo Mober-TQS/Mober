@@ -21,6 +21,10 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
 
+      # Só lê o código: os testes de browser correm no workflow E2E Playwright
+      - name: Check that browser tests are mapped to Jira stories
+        run: python3 scripts/xray-e2e.py --check
+
       - name: Build and test backend
         working-directory: backend
         run: ./mvnw --batch-mode --no-transfer-progress clean verify

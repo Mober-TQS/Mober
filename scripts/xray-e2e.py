@@ -1,5 +1,7 @@
 """Consolida os resultados Playwright para uma Test Execution JUnit no Xray Cloud."""
 from pathlib import Path
+import re
+import sys
 import xml.etree.ElementTree as ET
 
 # Usar as histórias de negócio, não as chaves dos testes Cucumber.
@@ -33,6 +35,9 @@ def requirements(case):
     method = case.attrib["name"].split("(")[0]
     if name in REQUIREMENTS:
         keys = (REQUIREMENTS[name],)
+    elif not method and name in METHODS:
+        # A classe falhou antes de correr os testes: afeta todas as suas histórias.
+        keys = sorted({key for keys in METHODS[name].values() for key in keys})
     else:
         keys = METHODS.get(name, {}).get(method)
         if not keys:
@@ -57,6 +62,8 @@ def consolidate(reports):
             seen.add(identity)
             # Omitir propriedades da JVM, logs e dados da aplicação.
             test = ET.SubElement(suite, "testcase", case.attrib)
+            if not case.attrib["name"]:
+                test.set("name", "preparação da classe")
             props = ET.SubElement(test, "properties")
             ET.SubElement(props, "property", name="requirements", value=requirements(case))
             for status in ("failure", "error", "skipped"):
@@ -68,7 +75,25 @@ def consolidate(reports):
     return suites
 
 
+def unmapped(sources):
+    """Testes *WebIT do código-fonte que ainda não têm uma história associada."""
+    missing = []
+    for path in sorted(sources.rglob("*WebIT.java")):
+        if path.stem in REQUIREMENTS:
+            continue
+        tests = re.findall(r"@(?:Test|ParameterizedTest)\b.*?\bvoid\s+(\w+)\s*\(", path.read_text(encoding="utf-8"), re.DOTALL)
+        mapped = METHODS.get(path.stem, {})
+        missing += [f"{path.stem}.{test}" for test in tests if test not in mapped]
+    return missing
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check"]:
+        missing = unmapped(Path(__file__).resolve().parents[1] / "backend" / "src" / "test" / "java")
+        if missing:
+            sys.exit("Falta associar uma história em scripts/xray-e2e.py a: " + ", ".join(missing))
+        print("Todos os testes *WebIT têm uma história associada.")
+        sys.exit()
     target = Path(__file__).resolve().parents[1] / "backend" / "target"
     root = consolidate(target / "failsafe-reports")
     ET.indent(root)
