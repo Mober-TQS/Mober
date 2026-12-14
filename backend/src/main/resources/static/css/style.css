@@ -179,3 +179,10 @@ tr.sla-ATRASADO { background: #fef3f2; }
   .kv { grid-template-columns: 1fr; gap: 2px; }
   .kv dd { margin-bottom: 8px; }
 }
+
+/* Área de interação mínima definida no Manual de Qualidade. */
+.topbar a, .center-card a, button, input, select, textarea {
+  min-width: 44px;
+  min-height: 44px;
+}
+.topbar a, .center-card a { display: inline-flex; align-items: center; }
