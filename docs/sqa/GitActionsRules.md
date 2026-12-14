@@ -49,7 +49,7 @@ flowchart TD
 
 O Backend CI executa `clean verify` sem o perfil E2E. Os pushes para `dev` também executam este build. A análise SonarCloud corre nos PRs e nos pushes para `main`.
 
-A equipa executa [E2E Playwright](../../.github/workflows/e2e.yml) manualmente na branch a validar. Confirma os resultados do Failsafe e as verificações de acessibilidade antes de avançar. A publicação no Xray está limitada a `dev` e `main`. Consulta o [guia de validação](../../README.md).
+O workflow [E2E Playwright](../../.github/workflows/e2e.yml) corre automaticamente nos Pull Requests para `main`. Nas outras branches, a equipa executa-o manualmente. Para impedir o merge quando falha, o check `playwright` tem de ser obrigatório na proteção da `main`. Confirma os resultados do Failsafe e as verificações de acessibilidade antes de avançar. A publicação no Xray está limitada a `dev` e `main`. Consulta o [guia de validação](../../README.md).
 
 ## 3. Como Funciona o Bloqueio (*Blocking Gate*)
 

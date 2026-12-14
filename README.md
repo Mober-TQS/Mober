@@ -77,7 +77,7 @@ O build normal exclui os testes Playwright (`*WebIT.java`). Antes dos merges pri
 
 O perfil `e2e` acrescenta uma execução do Failsafe para os testes de navegador. O resumo dessa execução fica em `target/failsafe-reports/e2e-summary.xml`.
 
-Para executar só os testes de navegador antes de um merge principal ou de uma release, abre **Actions → E2E Playwright → Run workflow**, escolhe a branch e confirma a execução. O GitHub disponibiliza esta opção quando [o workflow existe na branch predefinida](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). O artefacto `e2e-playwright` conserva os relatórios do Failsafe e as capturas de falhas disponíveis durante 14 dias.
+Os testes de navegador correm automaticamente nos Pull Requests para `main`. Para os executar noutra branch, abre **Actions → E2E Playwright → Run workflow**, escolhe a branch e confirma a execução. O GitHub disponibiliza esta opção quando [o workflow existe na branch predefinida](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow). O artefacto `e2e-playwright` conserva os relatórios do Failsafe e as capturas de falhas disponíveis durante 14 dias.
 
 Para reproduzir localmente a seleção de testes da pipeline, em `backend/`:
 
@@ -89,7 +89,7 @@ O perfil também verifica a acessibilidade (T8) no login, registo, perfil, gest�
 
 Em separado, os testes medem os links e controlos de formulário apresentados numa janela de 390 × 844 px (mínimo de 44 × 44 px) e percorrem o login só com o teclado. A navegação por teclado nos restantes fluxos requer verificação adicional.
 
-Para criar um teste de navegador, estende `BrowserSupport` em `support.web`. Cada teste recebe uma página isolada (`page`). Usa `newSession()` para outro utilizador e `locateAt(latitude, longitude)` antes de abrir o mapa para definir a localização da sessão principal. Os pedidos externos são bloqueados, mantendo a API local real. Reutiliza `LoginPage` e `MapPage` para as ações e mantém as verificações no teste. Se o método de teste falhar, procura as capturas de ecrã em `target/e2e/`.
+Para criar um teste de navegador, estende `BrowserSupport` em `support.web`. Cada teste recebe uma página isolada (`page`). Usa `newSession()` para outro utilizador e `locateAt(latitude, longitude)` antes de abrir o mapa para definir a localização da sessão principal. Os pedidos externos são bloqueados, mantendo a API local real. Reutiliza `LoginPage` e `MapPage` para as ações e mantém as verificações no teste. Se o teste ou a sua preparação (`@BeforeEach`) falhar, procura as capturas de ecrã em `target/e2e/`.
 
 Os cenários de aceitação (Cucumber) estão em `backend/src/test/resources/features/` e o relatório é gerado em `backend/target/cucumber-reports/cucumber.json`. Para os ligar ao Jira, ver o [guia do Xray](docs/sqa/xray_workflow.md).
 
