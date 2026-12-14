@@ -57,7 +57,7 @@ async function setup({ role = "ADMIN", loggedIn = true, get = () => tariffs(), p
 }
 
 test("o administrador vê os valores em vigor, com o preço a 3 casas, também nos campos", async () => {
-  const { $, calls } = await setup({ get: () => tariffs(12.5, 0.001) });
+  const { $, dom, calls } = await setup({ get: () => tariffs(12.5, 0.001) });
 
   assert.equal(calls[0].url, "/api/pricing");
   assert.equal(calls[0].headers.Authorization, "Bearer test-token");
@@ -65,6 +65,18 @@ test("o administrador vê os valores em vigor, com o preço a 3 casas, também n
   assert.equal($("current-price").textContent, "0,001 €/km");
   assert.equal($("deposit-amount").value, "12,50");
   assert.equal($("price-per-km").value, "0,001");
+
+  for (const [id, label] of [["deposit-amount", /caução/i], ["price-per-km", /preço por quilómetro/i]]) {
+    const input = $(id);
+    assert.match(input.labels[0].textContent, label);
+    assert.equal(input.type, "text");
+    assert.equal(input.getAttribute("inputmode"), "decimal");
+    // Sem regras no browser: quem valida é o servidor
+    for (const rule of ["required", "pattern", "min", "max", "step", "maxlength"])
+      assert.equal(input.hasAttribute(rule), false, `${id} ${rule}`);
+  }
+  assert.equal($("pricing-msg").getAttribute("role"), "status");
+  assert.match(dom.window.document.querySelector("main").textContent, /próximas reservas e levantamentos/);
 });
 
 test("envia o que foi escrito como texto, trocando só a vírgula por ponto", async () => {
@@ -87,9 +99,18 @@ test("envia o que foi escrito como texto, trocando só a vírgula por ponto", as
 });
 
 test("depois de guardar mostra os valores devolvidos pelo servidor", async () => {
-  const { $, save } = await setup({ put: () => tariffs(20, 0.1) });
+  let answer;
+  const { $, save, puts } = await setup({ put: () => new Promise((resolve) => (answer = resolve)) });
 
   await save("19,99", "0,099");
+  // Enquanto guarda, não deixa guardar outra vez
+  assert.equal($("pricing-save").disabled, true);
+  $("pricing-save").click();
+  await flush();
+  assert.equal(puts().length, 1);
+  answer(tariffs(20, 0.1));
+  await flush();
+  assert.equal($("pricing-save").disabled, false);
 
   assert.equal($("current-deposit").textContent, "20,00 €");
   assert.equal($("current-price").textContent, "0,100 €/km");
@@ -110,21 +131,6 @@ test("um erro do servidor é mostrado sem apagar o que foi escrito nem os valore
   assert.equal($("deposit-amount").value, "1.000");
   assert.equal($("price-per-km").value, "0,07");
   assert.equal($("current-deposit").textContent, "10,00 €");
-  assert.equal($("pricing-save").disabled, false);
-});
-
-test("não deixa guardar duas vezes enquanto está a guardar", async () => {
-  let answer;
-  const { $, save, puts } = await setup({ put: () => new Promise((resolve) => (answer = resolve)) });
-
-  await save("20", "0,10");
-  assert.equal($("pricing-save").disabled, true);
-  $("pricing-save").click();
-  await flush();
-  assert.equal(puts().length, 1);
-
-  answer(tariffs(20, 0.1));
-  await flush();
   assert.equal($("pricing-save").disabled, false);
 });
 
@@ -150,7 +156,7 @@ test("se não conseguir ler as tarifas mostra o erro e continua a deixar guardar
   assert.equal($("pricing-save").disabled, false);
 });
 
-test("só o administrador usa a página", async () => {
+test("só o administrador usa a página e tem a ligação Tarifas no menu", async () => {
   for (const options of [{ role: "COURIER" }, { role: "OPERATOR" }, { loggedIn: false }]) {
     const { redirects, calls } = await setup(options);
 
@@ -158,9 +164,7 @@ test("só o administrador usa a página", async () => {
     assert.match(redirects[0], /navigation/i);
     assert.equal(calls.length, 0);
   }
-});
 
-test("a ligação Tarifas está no menu do administrador e só no dele", async () => {
   const { $, dom } = await setup();
   const link = $("topbar").querySelector('nav a[href="admin-pricing.html"]');
   assert.equal(link.textContent, "Tarifas");
@@ -171,20 +175,4 @@ test("a ligação Tarifas está no menu do administrador e só no dele", async (
     globalThis.Mober.renderNav("profile.html");
     assert.equal($("topbar").querySelector('a[href="admin-pricing.html"]'), null, role);
   }
-});
-
-test("os campos têm rótulo, aceitam vírgula e o texto diz a que se aplicam os valores", async () => {
-  const { $, dom } = await setup();
-
-  for (const [id, label] of [["deposit-amount", /caução/i], ["price-per-km", /preço por quilómetro/i]]) {
-    const input = $(id);
-    assert.match(input.labels[0].textContent, label);
-    assert.equal(input.type, "text");
-    assert.equal(input.getAttribute("inputmode"), "decimal");
-    // Sem regras no browser: quem valida é o servidor
-    for (const rule of ["required", "pattern", "min", "max", "step", "maxlength"])
-      assert.equal(input.hasAttribute(rule), false, `${id} ${rule}`);
-  }
-  assert.equal($("pricing-msg").getAttribute("role"), "status");
-  assert.match(dom.window.document.querySelector("main").textContent, /próximas reservas e levantamentos/);
 });

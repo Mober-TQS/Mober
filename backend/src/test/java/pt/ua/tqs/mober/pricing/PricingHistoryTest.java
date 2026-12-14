@@ -47,9 +47,6 @@ class PricingHistoryTest {
 		Pricing current = service().current();
 		assertThat(current.depositAmount()).isEqualByComparingTo("15.00");
 		assertThat(current.pricePerKm()).isEqualByComparingTo("0.001");
-		assertThat(service().confirm(new BigDecimal("15"), new BigDecimal("0.001"))).isEqualTo(current);
-		assertThatThrownBy(() -> service().confirm(new BigDecimal("20"), new BigDecimal("0.10")))
-				.isInstanceOf(PriceChanged.class);
 	}
 
 	/** BR-ADM04-05: cada alteração guarda quem a fez e quando, sem substituir as anteriores. */

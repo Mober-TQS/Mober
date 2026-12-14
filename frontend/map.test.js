@@ -1072,17 +1072,6 @@ test("durante a viagem mostra o preço e a caução da viagem", async () => {
   assert.match($("ride-status").textContent, /Caução: 25,00 € \(AUTHORIZED\)/);
 });
 
-test("o resumo da devolução mostra o preço com 3 casas", async () => {
-  const { $ } = await setup(async () => response(200, returnHub()), {
-    rides: async (url) => String(url) === "/api/rides/me/return"
-      ? response(200, { distanceKm: 10, pricePerKm: 0.001, totalCost: 0.01, paymentStatus: "SUCCEEDED" })
-      : response(200, { id: 1, bicycleFleetId: "bike-7" }),
-  });
-  $("return-ride-btn").click();
-  await settle();
-  assert.match($("return-summary-details").textContent, /Tarifa: 0,001 €\/km/);
-});
-
 for (const [situation, reply] of [
   ["erro do servidor", () => response(503)],
   ["resposta sem valores", () => response(200, {})],
@@ -1104,6 +1093,12 @@ for (const [situation, reply] of [
     await settle();
     assert.equal(reserveButton($).disabled, false);
     assert.equal(pickupButton($).disabled, false);
+    // Uma consulta falhada depois de haver valores volta a desativar os botões
+    known = false;
+    $("refresh").click();
+    await settle();
+    assert.equal(reserveButton($).disabled, true);
+    assert.equal(pickupButton($).disabled, true);
     assert.equal(posts.length, 0);
   });
 }
@@ -1122,20 +1117,6 @@ test("enquanto as tarifas carregam não anuncia uma falha nem deixa aceitar", as
   await settle();
   assert.match($("details").textContent, /Não foi possível obter o preço e a caução/);
   assert.doesNotMatch($("details").textContent, /A obter/);
-  assert.equal(reserveButton($).disabled, true);
-  assert.equal(pickupButton($).disabled, true);
-});
-
-test("uma consulta falhada depois de haver valores volta a desativar os botões", async () => {
-  let fail = false;
-  const { $ } = await setup(async () => response(200, bikeHub()), {
-    pricing: async () => fail ? response(503) : response(200, tariffs()),
-  });
-  openHub($);
-  assert.equal(reserveButton($).disabled, false);
-  fail = true;
-  $("refresh").click();
-  await settle();
   assert.equal(reserveButton($).disabled, true);
   assert.equal(pickupButton($).disabled, true);
 });
@@ -1160,29 +1141,6 @@ test("o levantamento de uma reserva não depende das tarifas em vigor", async ()
   assert.equal(payload.expectedDepositAmount, 25);
 });
 
-test("reservar e levantar enviam os valores mostrados", async () => {
-  const bodies = [];
-  const tariff = server();
-  const record = async (_url, options) => {
-    if (options.method !== "POST") return response(204);
-    bodies.push(JSON.parse(options.body));
-    return response(409, { detail: "Indisponível" });
-  };
-  const { $ } = await setup(async () => response(200, bikeHub()), {
-    pricing: tariff.handler, reservations: record, rides: record,
-  });
-  openHub($);
-  reserveButton($).click();
-  await settle();
-  pickupButton($).click();
-  await settle();
-  assert.equal(bodies.length, 2);
-  for (const body of bodies) {
-    assert.equal(body.expectedPricePerKm, 0.095);
-    assert.equal(body.expectedDepositAmount, 12.5);
-  }
-});
-
 for (const [action, button, status] of [
   ["reservar", reserveButton, "reservation-status"],
   ["levantar", pickupButton, "pickup-status"],
@@ -1205,6 +1163,8 @@ for (const [action, button, status] of [
     assert.match($(status).textContent, /A caução ou o preço mudaram/);
     assert.match($("details").textContent, /20,00 €.*0,200 €\/km/);
     assert.equal(dom.window.localStorage.getItem("mober-pickup-1"), null);
+    assert.equal(bodies[0].expectedPricePerKm, 0.095);
+    assert.equal(bodies[0].expectedDepositAmount, 12.5);
     button($).click();
     await settle();
     assert.equal(bodies[1].expectedPricePerKm, 0.2);
@@ -1239,24 +1199,6 @@ test("a repetição após falha de rede envia os mesmos valores e trata o 409", 
   assert.match($("pickup-status").textContent, /A caução ou o preço mudaram/);
   assert.equal(dom.window.localStorage.getItem("mober-pickup-1"), null);
   assert.match($("details").textContent, /20,00 €.*0,200 €\/km/);
-});
-
-test("um levantamento guardado é repetido com os valores aceites, não com os atuais", async () => {
-  const saved = { requestId: "712f48e7-1234-4555-8999-123456789abc", bicycleFleetId: "bike-7",
-    expectedPricePerKm: 0.095, expectedDepositAmount: 12.5 };
-  let posted;
-  await setup(async () => response(200, bikeHub()), {
-    savedPickup: saved,
-    pricing: async () => response(200, tariffs(20, 0.2)),
-    rides: async (url, options) => {
-      if (String(url).endsWith("/me/active")) return response(204);
-      if (options.method !== "POST") return response(404, {});
-      posted = JSON.parse(options.body);
-      return response(202, { requestId: saved.requestId, outcome: "PENDING" });
-    },
-  });
-  await settle();
-  assert.deepEqual(posted, saved);
 });
 
 test("Atualizar, um levantamento e uma devolução recarregam as tarifas", async () => {

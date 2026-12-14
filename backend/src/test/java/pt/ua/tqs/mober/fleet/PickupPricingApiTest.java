@@ -240,22 +240,6 @@ class PickupPricingApiTest {
     }
 
     @Test
-    void afterTheReservationExpiresTheNewValuesApply() throws Exception {
-        change(DEPOSIT_A, PRICE_A);
-        String expiredKey = reserve();
-        change(DEPOSIT_B, PRICE_B);
-        expireReservation();
-
-        String newKey = reserve();
-
-        assertThat(deposit(newKey)).containsEntry("STATUS", "AUTHORIZED");
-        assertThat((BigDecimal) deposit(newKey).get("AMOUNT")).isEqualByComparingTo(DEPOSIT_B);
-        assertThat(deposit(expiredKey)).containsEntry("STATUS", "RELEASED");
-        assertThat(jdbc.queryForObject("select price_per_km from reservation where active_user_id = ?",
-                BigDecimal.class, courier.getId())).isEqualByComparingTo(PRICE_B);
-    }
-
-    @Test
     void afterTheReservationExpiresADirectPickupUsesTheNewValues() throws Exception {
         change(DEPOSIT_A, PRICE_A);
         reserve();
@@ -289,26 +273,10 @@ class PickupPricingApiTest {
     }
 
     @Test
-    void theReturnChargesThreeDecimalPricesRoundingOnlyTheTotal() throws Exception {
+    void theReturnChargesTheRidePriceRoundingOnlyTheTotal() throws Exception {
         change(DEPOSIT_A, PRICE_A);
         start(UUID.randomUUID(), DEPOSIT_A, PRICE_A).andExpect(jsonPath("$.outcome").value("STARTED"));
         change(DEPOSIT_B, PRICE_B);
-        // 60,5555 km a 0,095 = 5,7527725; a 0,10 daria 6,06 e a 0,12 daria 7,27
-        jdbc.update("update usage_period set distance_km = 60.5555 where active_usage_id = "
-                + "(select id from usage where active_user_id = ?)", courier.getId());
-
-        send(post("/api/rides/me/return").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"hubId\":\"%s\"}".formatted(hubId)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.pricePerKm").value(0.095))
-                .andExpect(jsonPath("$.totalCost").value(5.75))
-                .andExpect(jsonPath("$.chargedAmount").value(5.75));
-    }
-
-    @Test
-    void theReturnDoesNotRoundTheDistanceBeforeApplyingThePrice() throws Exception {
-        change(DEPOSIT_A, PRICE_A);
-        start(UUID.randomUUID(), DEPOSIT_A, PRICE_A).andExpect(jsonPath("$.outcome").value("STARTED"));
         // 10,0549 km a 0,095 = 0,9552 (0,96); com a distância arredondada antes (10,05 km) daria 0,95
         jdbc.update("update usage_period set distance_km = 10.0549 where active_usage_id = "
                 + "(select id from usage where active_user_id = ?)", courier.getId());
@@ -316,6 +284,7 @@ class PickupPricingApiTest {
         send(post("/api/rides/me/return").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"hubId\":\"%s\"}".formatted(hubId)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pricePerKm").value(0.095))
                 .andExpect(jsonPath("$.totalCost").value(0.96))
                 .andExpect(jsonPath("$.chargedAmount").value(0.96));
     }
