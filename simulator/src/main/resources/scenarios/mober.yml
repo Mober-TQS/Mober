@@ -68,7 +68,5 @@ vehicles:
   - { id: mober-bike-0019, type: E_BIKE, hub: hub-cais, battery: 80 }
   - { id: mober-bike-0020, type: E_BIKE, hub: hub-cais, battery: 19 }      # Swap threshold (< 20%)
 
-# Scripted faults to test maintenance SLA tickets (US-OP-01, US-ADM-02). They happen again on every restart.
-faults:
-  - { vehicle: mober-bike-0004, code: BRAKE_WEAR, atSeconds: 40, clearAfterSeconds: 120 }
-  - { vehicle: mober-bike-0016, code: BATTERY_OVERHEAT, atSeconds: 80 }
+# Use mober-demo.yml for scheduled maintenance incidents.
+faults: []
