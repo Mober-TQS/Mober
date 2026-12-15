@@ -58,6 +58,9 @@ public class FleetTelemetry {
 		if (bicycle.getBatteryUpdatedAt() == null || reading.timestamp().isAfter(bicycle.getBatteryUpdatedAt())) {
 			bicycle.setBatteryPercent(reading.batteryPercent());
 			bicycle.setBatteryUpdatedAt(reading.timestamp());
+			if (reading.lockState() != null) {
+				bicycle.setLockState(reading.lockState());
+			}
 			batteryUpdated = true;
 		}
 

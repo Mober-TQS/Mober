@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import pt.ua.tqs.mober.pricing.Pricing;
+import pt.ua.tqs.mober.pricing.PricingService;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 import jakarta.persistence.EntityManager;
@@ -22,7 +24,8 @@ class ReservationService {
     record HubView(String identifier, String name) { }
     record ReservationView(Long id, String status, String bicycleFleetId, HubView hub,
                            Instant createdAt, Instant expiresAt,
-                           BigDecimal reservationFeeAmount, String depositStatus) { }
+                           BigDecimal reservationFeeAmount, String depositStatus,
+                           BigDecimal pricePerKm, BigDecimal depositAmount) { }
     private final ReservationRepository reservations;
     private final BicycleRepository bicycles;
     private final UserRepository users;
@@ -33,20 +36,18 @@ class ReservationService {
     private final PaymentRepository paymentRepository;
     private final SimulatedDepositService deposits;
     private final BigDecimal reservationFee;
-    private final BigDecimal depositAmount;
+    private final PricingService pricing;
+    private final DepositAuthorizationRepository authorizations;
 
     @Autowired
     ReservationService(ReservationRepository reservations, BicycleRepository bicycles, UserRepository users,
                        FleetProperties properties, Clock clock, EntityManager entityManager,
                        PaymentService paymentService, PaymentRepository paymentRepository,
                        SimulatedDepositService deposits,
-                       @Value("${mober.pricing.reservation-fee:5.00}") BigDecimal reservationFee,
-                       @Value("${mober.pickup.deposit-amount:10.00}") BigDecimal depositAmount) {
+                       PricingService pricing, DepositAuthorizationRepository authorizations,
+                       @Value("${mober.pricing.reservation-fee:5.00}") BigDecimal reservationFee) {
         if (reservationFee.signum() < 0 || reservationFee.scale() > 2) {
             throw new IllegalArgumentException("Taxa de reserva inválida.");
-        }
-        if (depositAmount.signum() <= 0 || depositAmount.scale() > 2) {
-            throw new IllegalArgumentException("Caução inválida.");
         }
         this.reservations = reservations;
         this.bicycles = bicycles;
@@ -58,7 +59,8 @@ class ReservationService {
         this.paymentRepository = paymentRepository;
         this.deposits = deposits;
         this.reservationFee = reservationFee;
-        this.depositAmount = depositAmount;
+        this.pricing = pricing;
+        this.authorizations = authorizations;
     }
 
     @Transactional
@@ -68,6 +70,13 @@ class ReservationService {
 
     @Transactional
     ReservationView create(Long userId, String fleetId, String idempotencyKey) {
+        return create(userId, fleetId, idempotencyKey, null, null);
+    }
+
+    /** Os valores esperados são os que o estafeta viu; um {@code null} não é confirmado. */
+    @Transactional
+    ReservationView create(Long userId, String fleetId, String idempotencyKey,
+                           BigDecimal expectedDepositAmount, BigDecimal expectedPricePerKm) {
         User user = users.findByIdForUpdate(userId).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             Optional<Payment> existingPayment = paymentRepository.findByIdempotencyKey(idempotencyKey.strip());
@@ -89,13 +98,17 @@ class ReservationService {
         if (!bike.isEligibleForBooking(properties.minBatteryPercent())) {
             throw new ReservationConflict("BICYCLE_NOT_ELIGIBLE", "A bicicleta já não está elegível para reserva.");
         }
+        // Uma só leitura das tarifas, antes de qualquer cobrança: o que é comparado é o que fica guardado.
+        // Fica fora do try da caução, para a recusa não ser convertida em DEPOSIT_FAILED.
+        Pricing agreed = pricing.confirm(expectedDepositAmount, expectedPricePerKm);
+
         // A caução é autorizada antes da taxa: se falhar, a taxa nunca chega a ser cobrada.
         // As restrições únicas da reserva (utilizador e bicicleta ativos) já foram garantidas acima,
         // sob bloqueio pessimista do utilizador e da bicicleta, antes de qualquer cobrança.
         String depositKey = "res-" + UUID.randomUUID();
         DepositAuthorization deposit;
         try {
-            deposit = deposits.authorize(depositKey, user, depositAmount);
+            deposit = deposits.authorize(depositKey, user, agreed.depositAmount());
             if (deposit.getStatus() != DepositAuthorization.Status.AUTHORIZED) {
                 throw new ReservationConflict("DEPOSIT_FAILED", "Não foi possível autorizar a caução.");
             }
@@ -110,7 +123,7 @@ class ReservationService {
             throw new ReservationConflict("RESERVATION_FEE_FAILED", "Não foi possível cobrar a taxa de reserva.");
         }
 
-        Reservation reservation = new Reservation(user, bike, clock.instant());
+        Reservation reservation = new Reservation(user, bike, clock.instant(), agreed.pricePerKm());
         reservation.setReservationFeeAmount(reservationFee);
         reservation.setDepositOperationKey(deposit.getOperationKey());
         bike.setStatus(BicycleStatus.RESERVADA);
@@ -122,7 +135,7 @@ class ReservationService {
     @Transactional(readOnly = true)
     Optional<ReservationView> active(Long userId) {
         Instant now = clock.instant();
-        return reservations.findByActiveUserId(userId).filter(r -> now.isBefore(r.getExpiresAt())).map(ReservationService::view);
+        return reservations.findByActiveUserId(userId).filter(r -> now.isBefore(r.getExpiresAt())).map(this::view);
     }
 
     @Transactional
@@ -141,10 +154,14 @@ class ReservationService {
         }
     }
 
-    private static ReservationView view(Reservation r) {
+    private ReservationView view(Reservation r) {
         String depositStatus = r.getDepositOperationKey() != null ? "AUTHORIZED" : "NONE";
+        // Leitura sem bloqueio: active() corre numa transação só de leitura. Sem caução fica a null.
+        BigDecimal depositAmount = authorizations.findReadOnlyByOperationKey(r.getDepositOperationKey())
+                .map(DepositAuthorization::getAmount).orElse(null);
         return new ReservationView(r.getId(), r.getStatus().name(), r.getBicycle().getFleetId(),
                 new HubView(r.getHub().getIdentifier(), r.getHub().getName()), r.getCreatedAt(), r.getExpiresAt(),
-                r.getReservationFeeAmount(), depositStatus);
+                r.getReservationFeeAmount(), depositStatus,
+                r.getPricePerKm(), depositAmount);
     }
 }

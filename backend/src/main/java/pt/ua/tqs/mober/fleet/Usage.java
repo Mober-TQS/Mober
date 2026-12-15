@@ -47,7 +47,7 @@ class Usage {
 	@Column(nullable = false, updatable = false)
 	private Instant returnDueAt;
 
-	@Column(precision = 10, scale = 2) private BigDecimal pricePerKm;
+	@Column(precision = 11, scale = 3) private BigDecimal pricePerKm;
 	@Column(precision = 10, scale = 2) private BigDecimal lateFeePerHour;
 	@Column(precision = 10, scale = 2) private BigDecimal reservationFeePaid;
 	@Column(precision = 10, scale = 2) private BigDecimal lateFeeAmount;

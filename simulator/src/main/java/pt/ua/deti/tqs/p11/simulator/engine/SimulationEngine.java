@@ -17,6 +17,7 @@ import pt.ua.deti.tqs.p11.simulator.event.EventPublisher;
 import pt.ua.deti.tqs.p11.simulator.event.FaultCatalog;
 import pt.ua.deti.tqs.p11.simulator.event.FaultEvent;
 import pt.ua.deti.tqs.p11.simulator.event.FaultEventType;
+import pt.ua.deti.tqs.p11.simulator.event.LockChangedEvent;
 import pt.ua.deti.tqs.p11.simulator.telemetry.LockState;
 import pt.ua.deti.tqs.p11.simulator.telemetry.Position;
 import pt.ua.deti.tqs.p11.simulator.telemetry.TelemetryPublisher;
@@ -49,11 +50,14 @@ import pt.ua.deti.tqs.p11.simulator.telemetry.VehicleTelemetry;
  * tripProbability} of 0 the engine draws no random number for trips.
  *
  * <p>Commands from the platform: {@code unlock} starts a trip to another hub chosen at random; on
- * arrival the vehicle waits there, unlocked, until {@code lock}. A vehicle can only be locked at a
- * hub: when it is waiting at one, or before it has moved away from the hub it left. Commands are
- * idempotent, as the contract requires: unlocking an unlocked vehicle or locking a locked one
- * changes nothing and is completed. Unlocking a vehicle on an automatic trip hands that trip over
- * to the platform: it no longer locks on arrival.
+ * arrival the vehicle waits there, unlocked, until {@code lock}. Locking a vehicle at a hub (or
+ * before it has moved away from the hub it left) parks it; locking mid-trip between hubs puts it in
+ * the {@code PAUSED} state in place while preserving the active trip and publishes a {@code
+ * LOCK_CHANGED} event ({@code locked}). Unlocking a {@code PAUSED} vehicle resumes the trip and
+ * publishes a {@code LOCK_CHANGED} event ({@code unlocked}). Commands are idempotent, as the
+ * contract requires: unlocking an unlocked vehicle or locking a locked one changes nothing and is
+ * completed. Unlocking a vehicle on an automatic trip hands that trip over to the platform: it no
+ * longer locks on arrival.
  *
  * <p>The battery follows the {@link BatteryModel} of the scenario's rates: it drains while riding,
  * charges while parked and does not change while waiting unlocked at a hub. The first reading of a
@@ -142,7 +146,8 @@ public class SimulationEngine {
 
   /**
    * Unlocks a vehicle for the platform. A parked vehicle starts a trip to another hub chosen at
-   * random (or, with no other hub, waits unlocked at its own); an unlocked one stays as it is.
+   * random (or, with no other hub, waits unlocked at its own); a paused vehicle resumes its trip
+   * and publishes a {@code LOCK_CHANGED} event ({@code unlocked}); an unlocked one stays as it is.
    *
    * @return completed, or rejected with {@code UNKNOWN_VEHICLE} or {@code VEHICLE_FAULT}
    */
@@ -160,6 +165,13 @@ public class SimulationEngine {
       }
       // Already unlocked: nothing changes, except that an automatic trip is handed over.
       case RIDING -> vehicle.platformTrip = true;
+      case PAUSED -> {
+        if (vehicle.faultCode != null) {
+          return CommandOutcome.rejected(CommandOutcome.VEHICLE_FAULT);
+        }
+        vehicle.resume();
+        eventPublisher.publish(new LockChangedEvent(fleetId, vehicle.id, LockState.UNLOCKED));
+      }
       case WAITING_AT_HUB -> {
         // Already unlocked and at a hub: nothing to do.
       }
@@ -168,9 +180,10 @@ public class SimulationEngine {
   }
 
   /**
-   * Locks a vehicle at the hub where it is. A vehicle between hubs cannot be locked.
+   * Locks a vehicle. At a hub (or before moving away from one), it parks; mid-trip between hubs, it
+   * pauses in place while preserving the active trip.
    *
-   * @return completed, or rejected with {@code UNKNOWN_VEHICLE} or {@code NOT_AT_HUB}
+   * @return completed, or rejected with {@code UNKNOWN_VEHICLE}
    */
   public CommandOutcome lock(String vehicleId) {
     SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
@@ -178,16 +191,18 @@ public class SimulationEngine {
       return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
     }
     switch (vehicle.state) {
-      case PARKED -> {
+      case PARKED, PAUSED -> {
         // Already locked: nothing to do.
       }
       case WAITING_AT_HUB -> vehicle.park();
       case RIDING -> {
         // At 0 s the vehicle is still at the hub it is leaving; after that it is between hubs.
         if (vehicle.tripElapsedSeconds > 0) {
-          return CommandOutcome.rejected(CommandOutcome.NOT_AT_HUB);
+          vehicle.pause();
+          eventPublisher.publish(new LockChangedEvent(fleetId, vehicle.id, LockState.LOCKED));
+        } else {
+          vehicle.park();
         }
-        vehicle.park();
       }
     }
     return CommandOutcome.completed();
@@ -283,6 +298,9 @@ public class SimulationEngine {
       case WAITING_AT_HUB ->
           vehicle.batteryPercent =
               batteryModel.next(vehicle.batteryPercent, Activity.OTHER, intervalSeconds);
+      case PAUSED -> {
+        // Paused mid-trip: position and battery stay unchanged.
+      }
     }
   }
 
@@ -355,6 +373,16 @@ public class SimulationEngine {
               null,
               vehicle.faultCode,
               rideSpeedKmh);
+      case PAUSED ->
+          new VehicleTelemetry(
+              fleetId,
+              vehicle.id,
+              vehicle.batteryPercent,
+              LockState.LOCKED,
+              vehicle.trip.positionAt(vehicle.tripElapsedSeconds),
+              null,
+              vehicle.faultCode,
+              STOPPED_SPEED_KMH);
     };
   }
 
@@ -364,6 +392,8 @@ public class SimulationEngine {
     PARKED,
     /** On a trip between two hubs, unlocked. */
     RIDING,
+    /** Temporarily locked mid-trip between hubs, preserving trip progress. */
+    PAUSED,
     /** Unlocked at a hub after a platform trip, until the platform locks it. */
     WAITING_AT_HUB
   }
@@ -391,7 +421,7 @@ public class SimulationEngine {
 
     private VehicleState state = VehicleState.PARKED;
 
-    /** The trip in progress, or {@code null} unless riding. */
+    /** The trip in progress, or {@code null} unless riding or paused. */
     private Trip trip;
 
     private String destinationHubId;
@@ -423,6 +453,16 @@ public class SimulationEngine {
       hubPosition = trip.destination();
       state = platformTrip ? VehicleState.WAITING_AT_HUB : VehicleState.PARKED;
       clearTrip();
+    }
+
+    /** Temporarily locks the vehicle mid-trip while keeping trip state intact. */
+    private void pause() {
+      state = VehicleState.PAUSED;
+    }
+
+    /** Resumes a paused mid-trip ride. */
+    private void resume() {
+      state = VehicleState.RIDING;
     }
 
     /** Locks the vehicle at {@link #hubId}. */

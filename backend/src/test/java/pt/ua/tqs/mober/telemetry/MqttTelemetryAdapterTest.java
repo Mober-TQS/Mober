@@ -92,7 +92,8 @@ class MqttTelemetryAdapterTest {
 
 		verify(fleetTelemetry, times(1)).record(
 				new TelemetryReading("bike-0042", new BigDecimal("78.5"), Instant.parse("2026-11-10T10:00:00Z"),
-						java.util.UUID.fromString("7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01")));
+						java.util.UUID.fromString("7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01"),
+						pt.ua.tqs.mober.fleet.Bicycle.LockState.LOCKED));
 	}
 
 	@Test
