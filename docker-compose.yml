@@ -1,13 +1,15 @@
+# Os valores por omissão são os da produção e do PC de cada um. O staging corre na mesma VM com outro projeto
+# (-p mober-staging), outro prefixo e outras portas: ver docs/sqa/deployment.md
 services:
   database:
     image: postgres:17-alpine
-    container_name: mober-database
+    container_name: ${MOBER_CONTAINER_PREFIX:-mober}-database
     environment:
       POSTGRES_DB: mober
       POSTGRES_USER: ${DB_USER:-mober}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-mober}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${MOBER_DB_PORT:-5432}:5432"
     volumes:
       - database-data:/var/lib/postgresql/data
     healthcheck:
@@ -22,7 +24,7 @@ services:
     image: ghcr.io/mober-tqs/mober-backend:${IMAGE_TAG:-latest}
     build:
       context: ./backend
-    container_name: mober-backend
+    container_name: ${MOBER_CONTAINER_PREFIX:-mober}-backend
     environment:
       DB_URL: jdbc:postgresql://database:5432/mober
       DB_USER: ${DB_USER:-mober}
@@ -48,11 +50,11 @@ services:
 
   broker:
     image: eclipse-mosquitto:2.0.22
-    container_name: mober-mqtt-broker
+    container_name: ${MOBER_CONTAINER_PREFIX:-mober}-mqtt-broker
     command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
     # Sem autenticação: só acessível na própria máquina. O backend e o simulador usam a rede interna do compose
     ports:
-      - "127.0.0.1:1883:1883"
+      - "127.0.0.1:${MOBER_MQTT_PORT:-1883}:1883"
     mem_limit: 64m
     restart: unless-stopped
 
@@ -61,7 +63,7 @@ services:
     image: ghcr.io/mober-tqs/mober-simulator:${IMAGE_TAG:-latest}
     build:
       context: ./simulator
-    container_name: mober-telemetry-simulator
+    container_name: ${MOBER_CONTAINER_PREFIX:-mober}-telemetry-simulator
     environment:
       SIMULATOR_MQTT_HOST: broker
       SIMULATOR_MQTT_PORT: 1883
@@ -73,7 +75,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.1.0
-    container_name: mober-prometheus
+    container_name: ${MOBER_CONTAINER_PREFIX:-mober}-prometheus
     volumes:
       - ./observability/prometheus:/etc/prometheus:ro
     ports:
@@ -85,7 +87,7 @@ services:
 
   grafana:
     image: grafana/grafana:11.4.0
-    container_name: mober-grafana
+    container_name: ${MOBER_CONTAINER_PREFIX:-mober}-grafana
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}

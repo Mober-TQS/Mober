@@ -34,6 +34,12 @@
       <button id="unlock-ride-btn" type="button" hidden>Desbloquear</button>
     </div>
     <div id="ride-lock-status" class="msg" role="status" aria-live="polite"></div>
+    <div id="ride-return-controls" class="ride-return-controls" hidden>
+      <label for="return-hub-select">Devolver bicicleta no posto:</label>
+      <select id="return-hub-select"></select>
+      <button id="return-ride-btn" type="button">Devolver neste hub</button>
+    </div>
+    <div id="ride-return-status" role="status" aria-live="polite"></div>
     <div id="low-battery-alert" class="msg warn" role="status" aria-live="polite"></div>
     <div id="pickup-status" role="status" aria-live="polite"></div>
     <div id="fault-report-section" class="fault-report-section" hidden>
@@ -47,6 +53,12 @@
       </form>
     </div>
     <div id="fault-report-status" class="msg" role="status" aria-live="polite"></div>
+  </section>
+
+  <section id="return-summary-panel" class="card reservation-panel" aria-labelledby="return-summary-title" hidden>
+    <h2 id="return-summary-title">Resumo da devolução</h2>
+    <div id="return-summary-details" role="status" aria-live="polite"></div>
+    <div id="return-summary-actions"></div>
   </section>
 
   <section id="reservation-panel" class="card reservation-panel" aria-labelledby="reservation-title" hidden>
@@ -81,7 +93,7 @@
       <aside class="panel" aria-labelledby="panel-title">
         <div class="panel-head">
           <h3 id="panel-title">Os teus postos</h3>
-          <span id="count" class="count" aria-label="Número de postos">0</span>
+          <output id="count" class="count" aria-label="Número de postos">0</output>
         </div>
         <p id="list-intro" class="muted">Seleciona um posto para veres as bicicletas disponíveis.</p>
         <div id="stations" class="station-list" aria-live="polite"></div>

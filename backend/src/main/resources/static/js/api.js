@@ -90,7 +90,7 @@ const Mober = (() => {
     try {
       const body = await response.json();
       if (body && (body.detail || body.code)) {
-        return { message: body.detail || "", code: body.code };
+        return { message: body.detail || "", code: body.code || "" };
       }
     } catch (e) {
       // resposta sem JSON: usa a mensagem por omissão
@@ -117,6 +117,16 @@ const Mober = (() => {
       }
       return request("/api/fault-reports", { method: "POST", body: JSON.stringify(body) });
     },
+    returnRide: (hubId, idempotencyKey) => request("/api/rides/me/return", {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+      body: JSON.stringify({ hubId }),
+    }),
+    retryRidePayment: (idempotencyKey) => request("/api/rides/me/payment/retry", {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    }),
+    payments: () => request("/api/payments/me"),
     startPickup: (requestId, bicycleFleetId) => request("/api/rides/pickups", {
       method: "POST", body: JSON.stringify({ requestId, bicycleFleetId }),
     }),
@@ -138,6 +148,7 @@ const Mober = (() => {
       request("/api/tickets/" + id + "/close", { method: "PATCH", body: JSON.stringify({ notes, hubIdentifier }) }),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
+    dashboard: () => request("/api/admin/dashboard"),
     createUser: (name, email, password, role) =>
       request("/api/users", { method: "POST", body: JSON.stringify({ name, email, password, role }) }),
     updateUser: (id, changes) =>
@@ -185,7 +196,8 @@ const Mober = (() => {
   const MENUS = {
     COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
     OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
-    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
+    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-dashboard.html", "Painel"],
+      ["profile.html", "Perfil"]],
   };
 
   /**

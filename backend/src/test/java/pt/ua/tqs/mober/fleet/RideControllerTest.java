@@ -9,6 +9,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
@@ -18,6 +20,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.server.ResponseStatusException;
 
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.SecurityConfig;
@@ -47,6 +50,12 @@ class RideControllerTest {
 
 	@MockitoBean
 	RideService service;
+
+	@MockitoBean
+	RideReturnService returnService;
+
+	@MockitoBean
+	DepositAuthorizationRepository deposits;
 
 	@MockitoBean
 	RideLockService rideLocks;
@@ -83,6 +92,20 @@ class RideControllerTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("RIDE_ALREADY_OPEN"))
 				.andExpect(jsonPath("$.detail").value("Já tens uma viagem em curso."));
+	}
+
+	@Test
+	void anInvalidReturnRequestIsAnswered400WithAProblemDetail() throws Exception {
+		when(returnService.returnRide(5L, "hub-forum", "chave"))
+				.thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "A chave de idempotência excede 121 caracteres."));
+
+		send(Role.COURIER, post("/api/rides/me/return")
+				.header("Idempotency-Key", "chave")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"hubId\":\"hub-forum\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.status").value(400))
+				.andExpect(jsonPath("$.detail").value("A chave de idempotência excede 121 caracteres."));
 	}
 
 	@Test

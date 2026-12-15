@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import pt.ua.tqs.mober.TestDatabaseConfig;
 import pt.ua.tqs.mober.user.Role;
@@ -43,6 +44,9 @@ class UsageConstraintsIT {
 	@Autowired
 	UserRepository users;
 
+	@Autowired
+	JdbcTemplate jdbc;
+
 	private User courier;
 	private User other;
 	private Hub hub;
@@ -63,8 +67,16 @@ class UsageConstraintsIT {
 
 	@AfterEach
 	void clean() {
+		jdbc.update("delete from maintenance_ticket");
+		jdbc.update("delete from fault_report");
+		jdbc.update("delete from pickup_command");
+		jdbc.update("delete from pickup_attempt");
+		jdbc.update("delete from payment");
+		jdbc.update("delete from telemetry_receipt");
 		periods.deleteAll();
 		usages.deleteAll();
+		jdbc.update("delete from reservation");
+		jdbc.update("delete from deposit_authorization");
 		bicycles.deleteAll();
 		hubs.deleteAll();
 		users.deleteAll();

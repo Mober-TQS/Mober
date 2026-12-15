@@ -57,7 +57,7 @@ Executar sempre antes de abrir ou atualizar um Pull Request:
 - **Idioma:** Identificadores, classes e métodos Java/JS em **inglês**; documentação, UI, mensagens de erro da API e cenários Gherkin em **português**.
 - **Separação de testes (Surefire vs. Failsafe):**
   - `*Test.java` (unitários, `@WebMvcTest`, `@DataJpaTest` com H2) correm no Surefire.
-  - `*IT.java` (PostgreSQL real via Testcontainers, concorrência, aceitação) correm no Failsafe.
+  - `*IT.java` (PostgreSQL real via Testcontainers, concorrência, aceitação) correm no Failsafe. Os testes Playwright devem terminar em `*WebIT.java` e só entram no build completo com `./mvnw clean verify -Pe2e` em `backend/`, antes dos merges principais e das releases.
 - **BDD & Xray (`PM5` / `T1`):**
   - Ficheiros `.feature` em `backend/src/test/resources/features/` com `# language: pt` e tag da história `@REQ_SCRUM-XX`.
   - Registar cenários novos no Xray via `./backend/xray-import.sh` e colar as tags `@TEST_SCRUM-XX` devolvidas (ver `docs/sqa/xray_workflow.md`).

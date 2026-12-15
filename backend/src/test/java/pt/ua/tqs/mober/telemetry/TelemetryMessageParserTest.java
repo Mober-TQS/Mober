@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -141,6 +142,45 @@ class TelemetryMessageParserTest {
 	@Test
 	void aNullPayloadIsIgnored() {
 		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", null)).isEmpty();
+	}
+
+	@Test
+	void extractsMessageIdAndOptionalPositionWhenPresent() throws IOException {
+		TelemetryReading reading = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				Files.readString(EXAMPLES.resolve("valid").resolve("telemetry-moving-no-hub.json"))).orElseThrow();
+
+		assertThat(reading.messageId()).isEqualTo(UUID.fromString("2f6b8d10-9c3e-4b7a-a5d4-6e1f0c2b3a11"));
+		assertThat(reading.lat()).isEqualTo(40.6412);
+		assertThat(reading.lon()).isEqualTo(-8.6501);
+	}
+
+	@Test
+	void returnsNullCoordinatesWhenPositionIsNullOrAbsent() {
+		String payloadWithNullPosition = message("fleet-01", "bike-0042");
+		TelemetryReading readingNullPos = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				payloadWithNullPosition).orElseThrow();
+		assertThat(readingNullPos.messageId()).isEqualTo(UUID.fromString("7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01"));
+		assertThat(readingNullPos.lat()).isNull();
+		assertThat(readingNullPos.lon()).isNull();
+
+		String payloadWithoutPosition = """
+				{"schemaVersion": "1.0.0", "messageId": "8d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a02", "type": "telemetry",
+				 "timestamp": "2026-11-10T10:00:00Z", "fleetId": "fleet-01", "vehicleId": "bike-0042",
+				 "data": {"batteryPercent": 80}}""";
+		TelemetryReading readingNoPos = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				payloadWithoutPosition).orElseThrow();
+		assertThat(readingNoPos.messageId()).isEqualTo(UUID.fromString("8d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a02"));
+		assertThat(readingNoPos.lat()).isNull();
+		assertThat(readingNoPos.lon()).isNull();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{\"schemaVersion\": \"1.0.0\", \"type\": \"telemetry\", \"fleetId\": \"fleet-01\", \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}",
+			"{\"schemaVersion\": \"1.0.0\", \"messageId\": \"   \", \"type\": \"telemetry\", \"fleetId\": \"fleet-01\", \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}",
+			"{\"schemaVersion\": \"1.0.0\", \"messageId\": 123, \"type\": \"telemetry\", \"fleetId\": \"fleet-01\", \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}" })
+	void aMessageWithMissingBlankOrNonStringMessageIdIsIgnored(String payload) {
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload)).isEmpty();
 	}
 
 	@ParameterizedTest

@@ -49,7 +49,8 @@ class PickupCompletionService {
         if (attempt.getStatus() != PickupAttempt.Status.DESBLOQUEIO_CONFIRMADO || !bicycle.heldForPickup(key.toString())) {
             throw new IllegalStateException("Levantamento não confirmado ou bicicleta não protegida.");
         }
-        var deposit = deposits.findByOperationKey(key.toString())
+        String depositKey = attempt.getDepositOperationKey() != null ? attempt.getDepositOperationKey() : key.toString();
+        var deposit = deposits.findByOperationKey(depositKey)
                 .orElseThrow(() -> new IllegalStateException("Caução inexistente."));
         if (deposit.getStatus() != DepositAuthorization.Status.AUTHORIZED) {
             throw new IllegalStateException("A caução não está autorizada.");
@@ -69,9 +70,13 @@ class PickupCompletionService {
         }
         Hub pickupHub = bicycle.getCurrentHub();
         Instant now = clock.instant();
-        Usage ride = rides.saveAndFlush(new Usage(user, now, usageProperties.maxDuration(), price, lateFee));
+        BigDecimal feePaid = pickupReservation != null && pickupReservation.getReservationFeeAmount() != null
+                ? pickupReservation.getReservationFeeAmount()
+                : BigDecimal.ZERO;
+        Usage ride = rides.saveAndFlush(new Usage(user, now, usageProperties.maxDuration(), price, lateFee, feePaid, depositKey));
         periods.save(new UsagePeriod(ride, bicycle, pickupReservation, pickupHub, now));
         bicycle.releasePickup(key.toString());
+        bicycle.clearLastPosition();
         bicycle.setCurrentHub(null);
         bicycle.setStatus(BicycleStatus.EM_USO);
         bicycle.setLockState(Bicycle.LockState.UNLOCKED);

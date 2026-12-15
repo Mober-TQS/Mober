@@ -13,6 +13,7 @@ class SimulatedDepositService {
     private final DepositAuthorizationRepository deposits;
     private final Clock clock;
     private final UserRepository users;
+    private volatile boolean failAuthorizations;
 
     SimulatedDepositService(DepositAuthorizationRepository deposits, Clock clock, UserRepository users) {
         this.deposits = deposits;
@@ -20,8 +21,19 @@ class SimulatedDepositService {
         this.users = users;
     }
 
+    public void setFailAuthorizations(boolean failAuthorizations) {
+        this.failAuthorizations = failAuthorizations;
+    }
+
+    public void reset() {
+        this.failAuthorizations = false;
+    }
+
     @Transactional
     DepositAuthorization authorize(String operationKey, User user, BigDecimal amount) {
+        if (failAuthorizations) {
+            throw new IllegalStateException("Não foi possível autorizar a caução.");
+        }
         if (operationKey == null || operationKey.isBlank() || operationKey.length() > 64
                 || user == null || user.getId() == null || amount == null || amount.signum() <= 0
                 || amount.scale() > 2 || amount.precision() - amount.scale() > 8) {

@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +86,46 @@ class BicycleRepositoryTest {
 		assertThat(bicycles.findByFleetId("bike-5")).get().extracting(Bicycle::getStatus)
 				.isEqualTo(BicycleStatus.MANUTENCAO);
 		assertThat(bicycles.findByFleetId("bike-99")).isEmpty();
+	}
+
+	// ---------------------------------------------------------------- Telemetria (BR-DASH-03)
+
+	private static final Instant CUTOFF = Instant.parse("2026-12-12T10:00:00Z");
+
+	@Test
+	void aReadingExactlyAtTheCutoffStillCountsAsSignalButOneSecondEarlierDoesNot() {
+		readingAt("bike-1", CUTOFF); // há exatamente 60 s: com sinal
+		readingAt("bike-2", CUTOFF.minusSeconds(1)); // há 61 s: sem sinal
+		readingAt("bike-3", CUTOFF.plusSeconds(30));
+		readingAt("bike-4", CUTOFF.plusSeconds(30));
+		readingAt("bike-5", CUTOFF.plusSeconds(30));
+		readingAt("bike-6", CUTOFF.plusSeconds(30));
+
+		assertThat(bicycles.countActiveWithoutReadingSince(CUTOFF)).isEqualTo(1);
+	}
+
+	@Test
+	void bicyclesThatNeverSentReadingsAreWithoutSignalButRetiredOnesNeverCount() {
+		bicycleIn("bike-7", null, BicycleStatus.RETIRADA); // também nunca enviou leituras
+		entityManager.flush();
+
+		// As 6 bicicletas ativas da frota de base nunca enviaram leituras
+		assertThat(bicycles.countActiveWithoutReadingSince(CUTOFF)).isEqualTo(6);
+	}
+
+	@Test
+	void theLatestReadingIsTheMostRecentOfAnyBicycle() {
+		readingAt("bike-1", CUTOFF.minusSeconds(300));
+		readingAt("bike-5", CUTOFF);
+		readingAt("bike-6", CUTOFF.minusSeconds(60));
+
+		assertThat(bicycles.findLatestReadingAt()).isEqualTo(CUTOFF);
+	}
+
+	private void readingAt(String fleetId, Instant timestamp) {
+		Bicycle bicycle = bicycles.findByFleetId(fleetId).orElseThrow();
+		bicycle.setBatteryUpdatedAt(timestamp);
+		entityManager.flush();
 	}
 
 	private void bicycleIn(String fleetId, Hub hub, BicycleStatus status) {
