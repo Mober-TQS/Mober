@@ -5,9 +5,9 @@ fleetId: mober-fleet-01
 simulation:
   emissionIntervalSeconds: 10   # one reading per vehicle every 10 s
   seed: 42                      # reproducible runs for testing
-  faultProbability: 0.01        # chance of random fault (BRAKE_WEAR, FLAT_TIRE, BATTERY_OVERHEAT)
-  drainPercentPerMinute: 0.5    # battery consumption while riding
-  chargePercentPerMinute: 0.6   # battery recharged while parked & locked at charging hub docks
+  faultProbability: 0           # no random faults: each one blocks a bike until an operator repairs it
+  drainPercentPerMinute: 2      # battery consumption while riding, high enough to be seen in a demo
+  chargePercentPerMinute: 0.2   # battery recharged while parked & locked at a hub (bikes in service only)
 
 hubs:
   - id: hub-glicinias
@@ -31,7 +31,7 @@ hubs:
 
 # Courier fleet: strictly electric delivery bikes (E_BIKE).
 # Battery levels mapped to business acceptance criteria:
-# - > 70%: available for starting a continuous work shift (US-EST-01)
+# - >= 75%: can be reserved or picked up (US-EST-01)
 # - <= 15%: low battery warning threshold (US-EST-05)
 # - < 20%: battery swap threshold, allows concurrent replacement booking (US-EST-06)
 # - <= 5%: motor power cut-off / emergency telemetry mode
@@ -68,7 +68,7 @@ vehicles:
   - { id: mober-bike-0019, type: E_BIKE, hub: hub-cais, battery: 80 }
   - { id: mober-bike-0020, type: E_BIKE, hub: hub-cais, battery: 19 }      # Swap threshold (< 20%)
 
-# Scripted faults to test maintenance SLA tickets (US-OP-01, US-ADM-02)
+# Scripted faults to test maintenance SLA tickets (US-OP-01, US-ADM-02). They happen again on every restart.
 faults:
   - { vehicle: mober-bike-0004, code: BRAKE_WEAR, atSeconds: 40, clearAfterSeconds: 120 }
   - { vehicle: mober-bike-0016, code: BATTERY_OVERHEAT, atSeconds: 80 }
