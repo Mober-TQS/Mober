@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -31,14 +32,20 @@ class PickupAttempt {
     private Instant nextRecoveryAt;
     @Column(length = 64) private String depositOperationKey;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "usage_id") private Usage ride;
+    // Aceites no pedido de levantamento e fixos até ao fim da viagem (BR-ADM04-03)
+    @Column(nullable = false, updatable = false, precision = 11, scale = 3) private BigDecimal pricePerKm;
+    @Column(nullable = false, updatable = false, precision = 10, scale = 2) private BigDecimal depositAmount;
 
     protected PickupAttempt() { }
 
-    PickupAttempt(UUID requestKey, User user, Bicycle bicycle, Instant createdAt) {
+    PickupAttempt(UUID requestKey, User user, Bicycle bicycle, Instant createdAt,
+            BigDecimal pricePerKm, BigDecimal depositAmount) {
         if (requestKey == null || user == null || user.getId() == null || bicycle == null
                 || bicycle.getId() == null || createdAt == null) {
             throw new IllegalArgumentException("Dados de levantamento inválidos.");
         }
+        this.pricePerKm = Objects.requireNonNull(pricePerKm, "pricePerKm");
+        this.depositAmount = Objects.requireNonNull(depositAmount, "depositAmount");
         this.requestKey = requestKey.toString();
         this.user = user;
         this.bicycle = bicycle;
@@ -50,6 +57,12 @@ class PickupAttempt {
 
     boolean matches(Long userId, Long bicycleId) {
         return Objects.equals(user.getId(), userId) && Objects.equals(bicycle.getId(), bicycleId);
+    }
+
+    /** A caução autorizada na reserva passa para a tentativa: não se autoriza outra. */
+    void keepReservationDeposit(String reservationDepositKey) {
+        require(Status.PREPARADA);
+        this.depositOperationKey = Objects.requireNonNull(reservationDepositKey);
     }
 
     void depositAuthorized() {
@@ -166,5 +179,7 @@ class PickupAttempt {
     String getBicycleFleetId() { return bicycle.getFleetId(); }
     Bicycle getBicycle() { return bicycle; }
     String getDepositOperationKey() { return depositOperationKey; }
+    BigDecimal getPricePerKm() { return pricePerKm; }
+    BigDecimal getDepositAmount() { return depositAmount; }
     Usage getRide() { return ride; }
 }

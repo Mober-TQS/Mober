@@ -59,9 +59,9 @@ class PickupRequestServiceTest {
 
         when(coordinator.start(requestId, 1L)).thenThrow(failure);
 
-        assertThatThrownBy(() -> service.start(requestId, 1L, "bike-1")).isSameAs(failure);
+        assertThatThrownBy(() -> service.start(requestId, 1L, "bike-1", null, null)).isSameAs(failure);
 
-        verify(preparation).prepare(requestId, 1L, "bike-1");
+        verify(preparation).prepare(requestId, 1L, "bike-1", null, null);
         verify(coordinator).start(requestId, 1L);
         verify(coordinator, never()).abortAbandonedPreparation(any(), any());
         assertThat(failure).hasNoSuppressedExceptions();

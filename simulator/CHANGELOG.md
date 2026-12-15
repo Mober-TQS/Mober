@@ -8,6 +8,15 @@ which contract version it implements (see [Releases](README.md#releases)).
 
 ## [Unreleased]
 
+### Added
+
+- Temporary lock mid-trip (`PAUSED` state): a `lock` between hubs pauses the trip in place instead of
+  being rejected, and an `unlock` resumes it; both publish a `LOCK_CHANGED` event.
+
+### Changed
+
+- A `lock` between hubs is no longer rejected with `NOT_AT_HUB`.
+
 ## [1.0.0] - 2026-11-18
 
 Implements contract 1.0.0.

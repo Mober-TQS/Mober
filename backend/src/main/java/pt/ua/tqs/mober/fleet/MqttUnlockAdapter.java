@@ -16,11 +16,14 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Envia um comando e correlaciona a resposta; resultado desconhecido nunca confirma desbloqueio. */
+/** Envia um comando e correlaciona a resposta; resultado desconhecido nunca confirma a operação. */
 @Component
 class MqttUnlockAdapter {
     enum Status { COMPLETED, REJECTED, FAILED, UNKNOWN }
     record Result(Status status, String reason) { }
+
+    private static final String COMMAND_UNLOCK = "unlock";
+    private static final String COMMAND_LOCK = "lock";
 
     private final String host;
     private final int port;
@@ -50,11 +53,23 @@ class MqttUnlockAdapter {
     }
 
     Result unlock(String vehicleId, UUID commandId, Instant expiresAt) {
+        return sendCommand(COMMAND_UNLOCK, vehicleId, commandId, expiresAt);
+    }
+
+    Result lock(String vehicleId, UUID commandId) {
+        return lock(vehicleId, commandId, clock.instant().plus(timeout));
+    }
+
+    Result lock(String vehicleId, UUID commandId, Instant expiresAt) {
+        return sendCommand(COMMAND_LOCK, vehicleId, commandId, expiresAt);
+    }
+
+    private Result sendCommand(String command, String vehicleId, UUID commandId, Instant expiresAt) {
         if (!validIdentifier(vehicleId) || commandId == null) {
             throw new IllegalArgumentException("Identificador de bicicleta ou comando inválido.");
         }
         String base = "fleet/" + fleetId + "/vehicles/" + vehicleId;
-        Mqtt5AsyncClient client = Mqtt5Client.builder().identifier("mober-unlock-" + UUID.randomUUID())
+        Mqtt5AsyncClient client = Mqtt5Client.builder().identifier("mober-" + command + "-" + UUID.randomUUID())
                 .serverHost(host).serverPort(port).buildAsync();
         CompletableFuture<Result> response = new CompletableFuture<>();
         Duration remaining = Duration.between(clock.instant(), expiresAt);
@@ -64,7 +79,8 @@ class MqttUnlockAdapter {
             await(client.connect(), deadline);
             var subscription = await(client.subscribeWith().topicFilter(base + "/responses")
                     .qos(MqttQos.AT_LEAST_ONCE).callback(message -> {
-                        Result result = parseResponse(message.getTopic().toString(), message.getPayloadAsBytes(), vehicleId, commandId);
+                        Result result = parseResponse(message.getTopic().toString(), message.getPayloadAsBytes(),
+                                vehicleId, commandId, command);
                         if (result != null) response.complete(result);
                     }).send(), deadline);
             if (subscription.getReasonCodes().stream().anyMatch(code -> code.isError())) {
@@ -76,7 +92,7 @@ class MqttUnlockAdapter {
                     "type", "command", "timestamp", now.toString(), "fleetId", fleetId,
                     "vehicleId", vehicleId, "data", Map.of("commandId", commandId.toString(),
                             "expiresAt", expiresAt.toString())));
-            await(client.publishWith().topic(base + "/commands/unlock").qos(MqttQos.AT_LEAST_ONCE)
+            await(client.publishWith().topic(base + "/commands/" + command).qos(MqttQos.AT_LEAST_ONCE)
                     .payload(payload.getBytes(StandardCharsets.UTF_8)).send(), deadline);
             return await(response, deadline);
         } catch (InterruptedException ex) {
@@ -90,6 +106,10 @@ class MqttUnlockAdapter {
     }
 
     Result parseResponse(String topic, byte[] payload, String vehicleId, UUID commandId) {
+        return parseResponse(topic, payload, vehicleId, commandId, COMMAND_UNLOCK);
+    }
+
+    Result parseResponse(String topic, byte[] payload, String vehicleId, UUID commandId, String expectedCommand) {
         try {
             JsonNode root = json.readTree(payload);
             JsonNode data = root.path("data");
@@ -104,7 +124,7 @@ class MqttUnlockAdapter {
                     || !fleetId.equals(root.path("fleetId").asString())
                     || !vehicleId.equals(root.path("vehicleId").asString())
                     || !commandId.toString().equals(data.path("commandId").asString())
-                    || !"unlock".equals(data.path("command").asString())) return null;
+                    || !expectedCommand.equals(data.path("command").asString())) return null;
             Status status = Status.valueOf(data.path("status").asString());
             if (status == Status.UNKNOWN) return null;
             JsonNode reason = data.path("reason");
