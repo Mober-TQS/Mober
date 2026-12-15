@@ -24,35 +24,45 @@ O reporte de avaria feito pelo estafeta (US-EST-08) passa a ter o mesmo acerto d
 
 ## Como o simulador é mantido alinhado
 
+A devolução fecha a viagem e marca o estacionamento como pendente na mesma transação. Após o commit, o backend envia `park` com o hub e a versão do movimento. Enquanto não receber `COMPLETED` para o mesmo hub e versão, a bicicleta ocupa a vaga mas não aceita reservas nem levantamentos. Uma nova leitura repete o comando mesmo quando já indica o hub correto.
+
+Os comandos `park` e `unlock` de levantamento levam `movementVersion`. A versão cresce por bicicleta na base de dados. O simulador memoriza a última versão aplicada por bicicleta durante a execução e rejeita mensagens mais antigas com `STALE_MOVEMENT`. Uma nova execução do simulador perde essa memória.
+
+Quando surge uma avaria, o simulador desliga imediatamente a carga e rejeita novas ordens de carregamento. O backend também envia a ordem de desligar a carga após confirmar a transação de bloqueio.
+
+Ao fechar o último ticket bloqueante, o backend pede a limpeza da ocorrência após o commit. A reparação está pendente enquanto o ticket estiver fechado e a última avaria continuar registada. A bicicleta não aceita reservas, levantamentos nem carregamento até receber uma resposta positiva para essa ocorrência ou uma leitura posterior sem avaria. Se a resposta se perder, a reconciliação volta a tentar. Uma avaria sem UUID requer uma leitura sem avaria.
+
 A cada leitura aceite, `VehicleSync` compara o que a bicicleta diz com a base de dados e envia só o que falta. Uma mensagem perdida ou um reinício do simulador corrigem-se na leitura seguinte (cerca de 10 s).
 
 | Estado na base de dados | A bicicleta diz que | Comando |
 | :--- | :--- | :--- |
-| `DISPONIVEL` ou `RESERVADA`, no hub H | está destrancada ou noutro sítio | `park` em H |
-| `DISPONIVEL` ou `RESERVADA`, sem impedimento | não carrega | `charge_on` |
+| `DISPONIVEL` ou `RESERVADA`, no hub H | aguarda estacionamento, está destrancada ou noutro sítio | `park` em H |
+| `DISPONIVEL` ou `RESERVADA`, sem impedimento nem reparação pendente | não carrega | `charge_on` |
 | `DISPONIVEL`, com impedimento por avaria | carrega | `charge_off` |
 | `SUSPEITA_AVARIA`, `MANUTENCAO` ou `RETIRADA` | está destrancada | `lock` |
 | `SUSPEITA_AVARIA`, `MANUTENCAO` ou `RETIRADA` | carrega | `charge_off` |
 | Em serviço ou em viagem, com a avaria tratada e sem impedimento | tem a avaria | `clear_fault` |
 | Com um levantamento pendente | qualquer coisa | nenhum |
 
-Os envios correm numa thread própria e fora de transações: um broker em baixo não atrasa a telemetria, as devoluções nem os pagamentos.
+A sincronização usa quatro threads por omissão (mober.vehicle-sync.workers). Os envios MQTT decorrem fora das transações. Cada bicicleta executa uma tarefa de cada vez e só conserva a última tarefa pendente de cada tipo (leitura, avaria, devolução e troca de bateria). Após cada tarefa, a bicicleta volta ao fim da fila se ainda houver trabalho. O prazo de cada comando é configurável em mober.mqtt.command-timeout (10 s por omissão). A leitura seguinte permite repetir ordens sem confirmação.
 
 ## Como chegam as avarias
 
-O evento `FAULT_RAISED` dá a notícia e a gravidade. Se ele se perder, o `faultCode` da telemetria seguinte dá a mesma avaria. A bicicleta guarda o último código tratado, por isso as repetições não fazem nada.
+O evento `FAULT_RAISED` dá a notícia e a gravidade. Se ele se perder, o `faultCode` da telemetria seguinte dá a mesma avaria. O simulador gera um UUID `faultId` por ocorrência, partilhado pelo evento e pelas leituras. O backend guarda as ocorrências em `fault_occurrence`. O comando `clear_fault` inclui o mesmo UUID. O simulador rejeita uma tentativa de limpar outra ocorrência com `STALE_FAULT`. É necessário atualizar os dois serviços em conjunto para permitir a limpeza de avarias.
 
-Uma avaria que chegue durante um levantamento pendente, ou no instante em que a bicicleta muda de mãos, é tratada na leitura seguinte. A ordem dos bloqueios é a da reserva e do levantamento: estafeta, bicicleta, hub.
+O fecho inclui `descriptionVersion` (por omissão 0). Cada avaria acrescentada ou recorrente incrementa a versão. Um pedido desatualizado devolve 409 e obriga a rever o ticket. A procura de espaço percorre todos os tickets de avaria por concluir.
+
+Durante um levantamento, as avarias ficam guardadas e são processadas na transação que liberta a bicicleta. Quando muda o estafeta durante a aquisição dos bloqueios, a leitura seguinte recupera as ocorrências pendentes. A ordem dos bloqueios é a da reserva e do levantamento: estafeta, bicicleta, hub.
 
 ## Contrato, dados e configuração
 
 | Onde | Alteração |
 | :--- | :--- |
 | Contrato do simulador | Versão **1.1.0**, só com acrescentos: ver o [changelog](../simulator/contract/CHANGELOG.md). |
-| `bicycle` | Colunas opcionais `reported_fault` e `reported_fault_at`, criadas no arranque. |
+| `bicycle` | Colunas opcionais `reported_fault`, `reported_fault_id` e `reported_fault_at`, criadas no arranque. |
 | `reservation` | Novo estado `CANCELADA`; a restrição `CHECK` é atualizada no arranque. |
 | `mober.telemetry.mqtt.events-topic` | Nova, com o valor `fleet/+/vehicles/+/events` por omissão. |
-| `scenarios/mober.yml` | Novos ritmos da bateria e sem avarias aleatórias. Ficam as duas programadas. |
+| `scenarios/mober.yml` | Sem avarias automáticas. As duas programadas estão em mober-demo.yml. |
 
 ## Testes
 
@@ -64,10 +74,6 @@ Uma avaria que chegue durante um levantamento pendente, ou no instante em que a 
 | Integração | `MqttUnlockAdapterIT` (simulador real), `MqttTelemetryIT` (broker real), `TelemetryFaultConcurrencyIT` e `ReservationStatusConstraintIT` (PostgreSQL) |
 | Aceitação (Cucumber) | `avarias_da_telemetria.feature`, `TelemetryFaultSteps` |
 
-## Limites conhecidos
+## Trocas de bateria
 
-* Entre a devolução e a leitura seguinte, o simulador ainda mostra a bicicleta em andamento. Um levantamento nesse intervalo é aceite e a viagem nova começa onde o simulador estiver, não no hub. Só são cobrados os quilómetros andados depois do levantamento.
-* Se um levantamento começar no instante exato em que um `park` está a ser enviado, a bicicleta pode ficar trancada no início da viagem. O estafeta resolve-o com o desbloqueio normal.
-* A carga registada pelo operador depois de uma troca de bateria é substituída pela leitura seguinte do simulador, que não sabe da troca. Já acontecia antes.
-* Entre o fecho do ticket e o `clear_fault` (cerca de 10 s), a bicicleta já aparece como elegível, mas o simulador recusa o desbloqueio. O levantamento falha e pode ser repetido.
-* As avarias programadas repetem-se a cada arranque do simulador.
+Cada troca incrementa a versão da bateria na base de dados. Após o commit, o backend envia set_battery. Enquanto a telemetria indicar uma versão anterior, a carga registada fica protegida e o comando é repetido. A posição, o cadeado e as avarias continuam a ser processados. A mesma versão nunca repõe carga já gasta.

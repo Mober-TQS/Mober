@@ -48,6 +48,7 @@ They never contain `/`, `+` or `#`, so they are always safe inside a topic.
 | `fleet/{fleetId}/vehicles/{vehicleId}/commands/charge_on` | platform to simulator | [charge_on command](#commands-and-responses) | 1 | no |
 | `fleet/{fleetId}/vehicles/{vehicleId}/commands/charge_off` | platform to simulator | [charge_off command](#commands-and-responses) | 1 | no |
 | `fleet/{fleetId}/vehicles/{vehicleId}/commands/clear_fault` | platform to simulator | [clear_fault command](#commands-and-responses) | 1 | no |
+| `fleet/{fleetId}/vehicles/{vehicleId}/commands/set_battery` | platform to simulator | [set_battery command](#commands-and-responses) | 1 | no |
 | `fleet/{fleetId}/vehicles/{vehicleId}/responses` | simulator to platform | [response](#response) | 1 | no |
 
 Useful subscriptions (`+` matches exactly one level):
@@ -169,6 +170,9 @@ See [Commands and responses](#commands-and-responses).
 
 ## Commands and responses
 
+Platform parking and pickup commands carry a non-negative integer `data.movementVersion` scoped to the vehicle. During a simulator run, a successful versioned movement supersedes older versions. An older version or an unversioned park after a versioned movement is rejected with `STALE_MOVEMENT`. Repeating a version is allowed for acknowledgement retries. In-ride unlocks can omit the version.
+
+
 The platform sends a command to the vehicle's command topic. The simulator answers on the
 `responses` topic of the same vehicle. MQTT has no built-in reply, so the pair is linked by
 `commandId`.
@@ -192,8 +196,9 @@ Commands in version 1:
 | `unlock` | Unlock the vehicle |
 | `ping` | Do nothing, only answer. Lets a platform check that the vehicle is reachable |
 | `park` | Lock the vehicle at the hub `hubId`, wherever it was. Rejected with `UNKNOWN_HUB` if the simulator does not know the hub and the command has no `position` (since 1.1.0) |
-| `charge_on` / `charge_off` | Let the vehicle charge, or not, while it is parked at a hub (since 1.1.0) |
-| `clear_fault` | The vehicle was repaired: clear its active fault (since 1.1.0) |
+| `charge_on` / `charge_off` | Let the vehicle charge, or not, while it is parked at a hub (since 1.1.0). Faults immediately disable charging. Enabling it during a fault returns VEHICLE_FAULT. |
+| `set_battery` | Requires batteryPercent (0–100) and a positive integer batteryVersion. Telemetry echoes the version. Duplicate versions preserve later charge or drain. Older versions return STALE_BATTERY. |
+| `clear_fault` | Echo the UUID in data.faultId from the fault event or telemetry. An active fault is cleared only on an exact match. Missing or stale IDs yield STALE_FAULT. A healthy vehicle returns COMPLETED. |
 
 Commands are **idempotent**: sending `lock` to an already locked vehicle changes nothing and is
 answered `COMPLETED`. This makes a retry after a timeout safe.

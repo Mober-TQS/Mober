@@ -32,9 +32,15 @@ O cenário modela a operação em **Aveiro**, com:
 * **20 Bicicletas Elétricas (`mober-bike-0001` a `mober-bike-0020`):**
   * Níveis de bateria para validar as regras de negócio: 75 % ou mais para reservar ou levantar, aviso a 15 %, corte do motor a 5 % e troca de bateria abaixo de 20 %.
   * A andar, a bateria gasta 2 %/min. Parada num hub, carrega 0,2 %/min, mas só se estiver em serviço (`DISPONIVEL` ou `RESERVADA`) e sem impedimento por avaria.
-* **Avarias programadas** (não há avarias aleatórias), que se repetem a cada arranque do simulador:
+* O cenário normal não gera avarias aleatórias nem programadas. Para demonstrar os tickets, arranca o cenário de demonstração com o comando abaixo na raiz do repositório. As duas avarias repetem-se a cada arranque deste cenário.
   * `mober-bike-0004`: desgaste de travões (`BRAKE_WEAR`) aos 40 s; a avaria desaparece aos 160 s, mas o ticket fica.
   * `mober-bike-0016`: sobreaquecimento (`BATTERY_OVERHEAT`) aos 80 s, até o ticket ser fechado.
+
+    SIMULATOR_SCENARIO_FILE=classpath:scenarios/mober-demo.yml docker compose up -d --build simulator
+
+Para regressar ao cenário normal, executa o mesmo comando sem definir a variável de ambiente.
+
+A troca manual envia o comando MQTT set_battery com a percentagem e a versão da bateria. Cada leitura posterior confirma a versão aplicada. Se o simulador reiniciar, o backend repõe a última carga conhecida da bateria substituída.
 
 O que o backend faz com a telemetria e com as avarias está em [scrum-300.md](scrum-300.md).
 
@@ -91,15 +97,15 @@ Todas as mensagens seguem a especificação JSON Schema v1.1.0 ([contrato](../si
 ```
 
 ### 3.3. Comandos e Respostas
-* **Tópicos para enviar comandos:** `fleet/mober-fleet-01/vehicles/{vehicleId}/commands/{unlock|lock|ping|park|charge_on|charge_off|clear_fault}`
+* **Tópicos para enviar comandos:** `fleet/mober-fleet-01/vehicles/{vehicleId}/commands/{unlock|lock|ping|park|charge_on|charge_off|clear_fault|set_battery}`
 * **Tópico de resposta:** `fleet/mober-fleet-01/vehicles/{vehicleId}/responses`
 * **Comportamento:**
   * `unlock`: Destranca a bicicleta e inicia viagem para outro hub (rejeitado se tiver avaria ativa). Ao chegar, segue para outro hub, até receber `park`. Se a bicicleta estiver em pausa a meio de uma viagem, retoma a viagem onde parou e publica `LOCK_CHANGED` (`unlocked`); só uma avaria crítica o impede.
   * `lock`: Tranca a bicicleta no hub. A meio de uma viagem, faz um bloqueio temporário (US-EST-04): a bicicleta fica parada no sítio, com `lockState: locked`, mantém a viagem e publica `LOCK_CHANGED` (`locked`).
   * `ping`: Verifica a conectividade do veículo (responde `COMPLETED`).
   * `park`: Tranca a bicicleta no hub indicado em `hubId`, esteja onde estiver. Para um hub que o cenário não conhece, é preciso indicar também a `position`.
-  * `charge_on` e `charge_off`: Ligam e desligam o carregamento quando está parada num hub.
-  * `clear_fault`: A bicicleta foi reparada; publica `FAULT_CLEARED`.
+  * `charge_on` e `charge_off`: Ligam e desligam o carregamento no hub. Uma avaria desliga a carga de imediato e impede a reativação até ser eliminada.
+  * `clear_fault`: Exige o UUID da avaria ativa. Em caso de correspondência, publica `FAULT_CLEARED`.
 * Fora de uma viagem, o backend corrige a bicicleta a cada leitura: um comando enviado à mão que contrarie a base de dados é desfeito em cerca de 10 segundos.
 
 ---

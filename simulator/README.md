@@ -236,7 +236,8 @@ Select one with `SIMULATOR_SCENARIO_FILE=classpath:scenarios/<file>`.
 
 | File | What it shows |
 | --- | --- |
-| `mober.yml` (default) | 6 hubs in Aveiro and 20 electric courier bikes. |
+| `mober.yml` (default) | 6 hubs in Aveiro and 20 electric courier bikes, without scheduled faults. |
+| `mober-demo.yml` | Same fleet with brake wear at 40 s and battery overheating at 80 s. |
 | `ria-ride.yml` | 6 hubs in Aveiro and 20 parked vehicles, with batteries of 19, 20 and 21 % around the minimum battery to book (rule BR1) and rare faults. Vehicles move only when the platform unlocks them |
 | `ria-ride-charging.yml` | The same fleet with a fast charge rate, to watch the batteries rise to 100 % |
 | `ria-ride-trips.yml` | The same fleet riding between hubs on its own, to watch vehicles move on a map: the first one leaves within seconds and reaches another hub in about 2 minutes |
