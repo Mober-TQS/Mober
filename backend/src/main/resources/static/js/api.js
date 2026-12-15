@@ -89,7 +89,9 @@ const Mober = (() => {
   async function errorDetails(response) {
     try {
       const body = await response.json();
-      if (body && body.detail) return { message: body.detail, code: body.code };
+      if (body && (body.detail || body.code)) {
+        return { message: body.detail || "", code: body.code };
+      }
     } catch (e) {
       // resposta sem JSON: usa a mensagem por omissão
     }
@@ -107,6 +109,14 @@ const Mober = (() => {
     activeRide: () => request("/api/rides/me/active"),
     lockActiveRide: () => request("/api/rides/me/lock", { method: "POST" }),
     unlockActiveRide: () => request("/api/rides/me/unlock", { method: "POST" }),
+    reportFault: (description, latitude = null, longitude = null) => {
+      const body = { description };
+      if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+        body.latitude = latitude;
+        body.longitude = longitude;
+      }
+      return request("/api/fault-reports", { method: "POST", body: JSON.stringify(body) });
+    },
     startPickup: (requestId, bicycleFleetId) => request("/api/rides/pickups", {
       method: "POST", body: JSON.stringify({ requestId, bicycleFleetId }),
     }),

@@ -834,3 +834,92 @@ test("apresenta erro ProblemDetail e trata estado UNKNOWN sem quebrar a UI", asy
   assert.ok($("ride-lock-status").classList.contains("error"));
   dom.window.close();
 });
+
+test("falha de desbloqueio por VEHICLE_FAULT pede reporte de avaria, submete POST /api/fault-reports e atualiza estado", async () => {
+  const calls = [];
+  let ride = {
+    id: 204,
+    bicycleFleetId: "bike-4",
+    batteryPercent: 70,
+    batteryStatus: "FRESH",
+    lockState: "LOCKED",
+  };
+  const { $, dom } = await setup(async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || "GET", body: options.body ? JSON.parse(options.body) : null });
+    if (url === "/api/fault-reports" && options.method === "POST") {
+      ride = null;
+      return response(201, { ticketId: 99, bicycleFleetId: "bike-4" });
+    }
+    return response(200, bikeHub());
+  }, {
+    rides: async (url, options = {}) => {
+      calls.push({ url: String(url), method: options.method || "GET" });
+      if (url === "/api/rides/me/unlock" && options.method === "POST") {
+        return response(409, { code: "VEHICLE_FAULT", detail: "Bicicleta com avaria detetada. Reporta a avaria para terminar a utilização." });
+      }
+      return ride ? response(200, ride) : response(204);
+    },
+  });
+
+  assert.equal($("fault-report-section").hidden, true);
+  $("unlock-ride-btn").click();
+  await flush(); await flush();
+
+  assert.match($("ride-lock-status").textContent, /avaria/i);
+  assert.ok($("ride-lock-status").classList.contains("error"));
+  assert.equal($("fault-report-section").hidden, false);
+  assert.equal(dom.window.document.activeElement, $("fault-report-description"));
+
+  // Submissão vazia é bloqueada com mensagem de erro
+  $("fault-report-description").value = "   ";
+  $("fault-report-form").dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
+  await flush();
+  assert.match($("fault-report-status").textContent, /descrição da avaria/i);
+  assert.ok($("fault-report-status").classList.contains("error"));
+  assert.equal(calls.some((c) => c.url === "/api/fault-reports"), false);
+
+  // Submissão válida envia POST /api/fault-reports e atualiza viagem, reserva e postos
+  const callsBeforeSubmit = calls.length;
+  $("fault-report-description").value = "O bloqueio não abre devido a avaria mecânica.";
+  $("fault-report-form").dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
+  await flush(); await flush();
+
+  const faultCall = calls.find((c) => c.url === "/api/fault-reports" && c.method === "POST");
+  assert.ok(faultCall);
+  assert.deepEqual(faultCall.body, { description: "O bloqueio não abre devido a avaria mecânica." });
+  assert.equal($("fault-report-section").hidden, true);
+  assert.equal($("fault-report-description").value, "");
+  assert.match($("fault-report-status").textContent, /Avaria reportada/i);
+  assert.ok($("fault-report-status").classList.contains("ok"));
+
+  const postSubmitCalls = calls.slice(callsBeforeSubmit);
+  assert.ok(postSubmitCalls.some((c) => c.url === "/api/rides/me/active"));
+  assert.ok(postSubmitCalls.some((c) => c.url === "/api/hubs/availability"));
+  assert.match($("ride-status").textContent, /Não tens uma utilização ativa/);
+  dom.window.close();
+});
+
+test("VEHICLE_FAULT sem detail usa mensagem por omissão a pedir reporte de avaria", async () => {
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (url, options = {}) => {
+      if (url === "/api/rides/me/unlock" && options.method === "POST") {
+        return response(409, { code: "VEHICLE_FAULT" });
+      }
+      return response(200, {
+        id: 205,
+        bicycleFleetId: "bike-5",
+        batteryPercent: 70,
+        batteryStatus: "FRESH",
+        lockState: "LOCKED",
+      });
+    },
+  });
+
+  $("unlock-ride-btn").click();
+  await flush(); await flush();
+
+  assert.match($("ride-lock-status").textContent, /avaria.*Reporta a avaria/i);
+  assert.ok($("ride-lock-status").classList.contains("error"));
+  assert.equal($("fault-report-section").hidden, false);
+  dom.window.close();
+});

@@ -64,12 +64,13 @@ rate, first tick immediately). On each tick every vehicle, in scenario order, pu
 telemetry message and then moves one interval forward. The first reading of a vehicle is its state
 in the scenario: parked and locked at its hub.
 
-A vehicle is always in one of three states:
+A vehicle is always in one of four states:
 
 | State | Reported as | Battery per interval |
 | --- | --- | --- |
 | Parked | `locked`, the hub's `hubId` and position, speed 0 | charges by `simulation.chargePercentPerMinute`, up to 100 % |
 | Riding | `unlocked`, `hubId` null, speed `simulation.rideSpeedKmh` | drains by `simulation.drainPercentPerMinute`, down to 0 % |
+| Paused | `locked`, `hubId` null, speed 0 | does not change |
 | Waiting at a hub | `unlocked`, the hub's `hubId` and position, speed 0 | does not change |
 
 **Trips.** A trip goes from one hub to another hub at a different place, chosen at random. The

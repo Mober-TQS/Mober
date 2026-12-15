@@ -3,6 +3,8 @@ package pt.ua.tqs.mober.fleet;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,6 +16,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
 
 import pt.ua.tqs.mober.user.Role;
@@ -195,5 +198,66 @@ class RideLockServiceTest {
 				.isInstanceOf(RideConflict.class)
 				.hasMessageContaining("desbloquear");
 		assertThat(bicycle.getLockState()).isEqualTo(Bicycle.LockState.LOCKED);
+	}
+
+	@Test
+	void unlockThrowsVehicleFaultConflictWhenMqttRejectsWithVehicleFault() {
+		bicycle.setLockState(Bicycle.LockState.LOCKED);
+		stubActiveRide();
+		when(mqtt.unlock(eq(BIKE_ID), any(UUID.class)))
+				.thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.REJECTED, "VEHICLE_FAULT"));
+
+		assertThatThrownBy(() -> service.unlock(USER_ID))
+				.isInstanceOf(RideConflict.class)
+				.satisfies(ex -> assertThat(((RideConflict) ex).code()).isEqualTo("VEHICLE_FAULT"))
+				.hasMessage("Não foi possível desbloquear a bicicleta devido a uma avaria. Reporta a avaria.");
+		assertThat(bicycle.getLockState()).isEqualTo(Bicycle.LockState.LOCKED);
+	}
+
+	@Test
+	void lockCompletesTransactionBeforeCallingMqtt() {
+		List<String> events = new ArrayList<>();
+		RideLockService trackedService = new RideLockService(users, rides, periods, bicycles, mqtt,
+				recordingTransactions(events));
+		stubActiveRide();
+		when(mqtt.lock(eq(BIKE_ID), any(UUID.class))).thenAnswer(inv -> {
+			events.add("mqtt:lock");
+			return new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null);
+		});
+
+		trackedService.lock(USER_ID);
+
+		assertThat(events).containsExactly("tx:start", "tx:end", "mqtt:lock", "tx:start", "tx:end");
+	}
+
+	@Test
+	void unlockCompletesTransactionBeforeCallingMqtt() {
+		List<String> events = new ArrayList<>();
+		RideLockService trackedService = new RideLockService(users, rides, periods, bicycles, mqtt,
+				recordingTransactions(events));
+		bicycle.setLockState(Bicycle.LockState.LOCKED);
+		stubActiveRide();
+		when(mqtt.unlock(eq(BIKE_ID), any(UUID.class))).thenAnswer(inv -> {
+			events.add("mqtt:unlock");
+			return new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null);
+		});
+
+		trackedService.unlock(USER_ID);
+
+		assertThat(events).containsExactly("tx:start", "tx:end", "mqtt:unlock", "tx:start", "tx:end");
+	}
+
+	private static TransactionOperations recordingTransactions(List<String> events) {
+		return new TransactionOperations() {
+			@Override
+			public <T> T execute(TransactionCallback<T> action) {
+				events.add("tx:start");
+				try {
+					return TransactionOperations.withoutTransaction().execute(action);
+				} finally {
+					events.add("tx:end");
+				}
+			}
+		};
 	}
 }

@@ -36,6 +36,17 @@
     <div id="ride-lock-status" class="msg" role="status" aria-live="polite"></div>
     <div id="low-battery-alert" class="msg warn" role="status" aria-live="polite"></div>
     <div id="pickup-status" role="status" aria-live="polite"></div>
+    <div id="fault-report-section" class="fault-report-section" hidden>
+      <h3>Reportar avaria</h3>
+      <form id="fault-report-form" novalidate>
+        <label for="fault-report-description">Descreve a avaria</label>
+        <textarea id="fault-report-description" name="description" rows="3" maxlength="500" required placeholder="Ex.: O bloqueio não abre devido a avaria mecânica."></textarea>
+        <div class="actions">
+          <button id="fault-report-submit" type="submit">Reportar avaria</button>
+        </div>
+      </form>
+    </div>
+    <div id="fault-report-status" class="msg" role="status" aria-live="polite"></div>
   </section>
 
   <section id="reservation-panel" class="card reservation-panel" aria-labelledby="reservation-title" hidden>

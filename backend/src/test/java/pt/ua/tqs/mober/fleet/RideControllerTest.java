@@ -137,6 +137,18 @@ class RideControllerTest {
 	}
 
 	@Test
+	void unlockReturns409WithVehicleFaultCodeWhenBikeReportsFault() throws Exception {
+		when(rideLocks.unlock(5L)).thenThrow(new RideConflict("VEHICLE_FAULT",
+				"Não foi possível desbloquear a bicicleta devido a uma avaria. Reporta a avaria."));
+
+		send(Role.COURIER, post("/api/rides/me/unlock"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("VEHICLE_FAULT"))
+				.andExpect(jsonPath("$.detail")
+						.value("Não foi possível desbloquear a bicicleta devido a uma avaria. Reporta a avaria."));
+	}
+
+	@Test
 	void withoutAnOpenRideThereIsNoContent() throws Exception {
 		when(usages.findByActiveUserId(5L)).thenReturn(Optional.empty());
 

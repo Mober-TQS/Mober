@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 
 import pt.ua.tqs.mober.user.UserRepository;
@@ -45,6 +47,7 @@ class RideLockService {
 	}
 
 	/** O comando MQTT é enviado fora de transação para não reter bloqueios da BD enquanto se espera pela resposta. */
+	@Transactional(propagation = Propagation.NEVER)
 	RideLockView lock(Long userId) {
 		Prepared prepared = transactions.execute(status -> {
 			Bicycle bicycle = lockActiveRideBicycle(userId);
@@ -62,6 +65,7 @@ class RideLockService {
 	}
 
 	/** O comando MQTT é enviado fora de transação para não reter bloqueios da BD enquanto se espera pela resposta. */
+	@Transactional(propagation = Propagation.NEVER)
 	RideLockView unlock(Long userId) {
 		Prepared prepared = transactions.execute(status -> {
 			Bicycle bicycle = lockActiveRideBicycle(userId);
@@ -79,6 +83,11 @@ class RideLockService {
 			return prepared.done();
 		}
 		MqttUnlockAdapter.Result result = mqtt.unlock(prepared.fleetId(), UUID.randomUUID());
+		if (result != null && result.status() == MqttUnlockAdapter.Status.REJECTED
+				&& "VEHICLE_FAULT".equals(result.reason())) {
+			throw new RideConflict("VEHICLE_FAULT",
+					"Não foi possível desbloquear a bicicleta devido a uma avaria. Reporta a avaria.");
+		}
 		if (result == null || result.status() != MqttUnlockAdapter.Status.COMPLETED) {
 			throw new RideConflict("UNLOCK_FAILED", "Não foi possível desbloquear a bicicleta.");
 		}

@@ -50,11 +50,14 @@ import pt.ua.deti.tqs.p11.simulator.telemetry.VehicleTelemetry;
  * tripProbability} of 0 the engine draws no random number for trips.
  *
  * <p>Commands from the platform: {@code unlock} starts a trip to another hub chosen at random; on
- * arrival the vehicle waits there, unlocked, until {@code lock}. A vehicle can only be locked at a
- * hub: when it is waiting at one, or before it has moved away from the hub it left. Commands are
- * idempotent, as the contract requires: unlocking an unlocked vehicle or locking a locked one
- * changes nothing and is completed. Unlocking a vehicle on an automatic trip hands that trip over
- * to the platform: it no longer locks on arrival.
+ * arrival the vehicle waits there, unlocked, until {@code lock}. Locking a vehicle at a hub (or
+ * before it has moved away from the hub it left) parks it; locking mid-trip between hubs puts it in
+ * the {@code PAUSED} state in place while preserving the active trip and publishes a {@code
+ * LOCK_CHANGED} event ({@code locked}). Unlocking a {@code PAUSED} vehicle resumes the trip and
+ * publishes a {@code LOCK_CHANGED} event ({@code unlocked}). Commands are idempotent, as the
+ * contract requires: unlocking an unlocked vehicle or locking a locked one changes nothing and is
+ * completed. Unlocking a vehicle on an automatic trip hands that trip over to the platform: it no
+ * longer locks on arrival.
  *
  * <p>The battery follows the {@link BatteryModel} of the scenario's rates: it drains while riding,
  * charges while parked and does not change while waiting unlocked at a hub. The first reading of a
@@ -143,7 +146,8 @@ public class SimulationEngine {
 
   /**
    * Unlocks a vehicle for the platform. A parked vehicle starts a trip to another hub chosen at
-   * random (or, with no other hub, waits unlocked at its own); an unlocked one stays as it is.
+   * random (or, with no other hub, waits unlocked at its own); a paused vehicle resumes its trip
+   * and publishes a {@code LOCK_CHANGED} event ({@code unlocked}); an unlocked one stays as it is.
    *
    * @return completed, or rejected with {@code UNKNOWN_VEHICLE} or {@code VEHICLE_FAULT}
    */
@@ -417,7 +421,7 @@ public class SimulationEngine {
 
     private VehicleState state = VehicleState.PARKED;
 
-    /** The trip in progress, or {@code null} unless riding. */
+    /** The trip in progress, or {@code null} unless riding or paused. */
     private Trip trip;
 
     private String destinationHubId;
