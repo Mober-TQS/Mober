@@ -65,6 +65,7 @@ Uma avaria que chegue durante um levantamento pendente, ou no instante em que a 
 
 ## Limites conhecidos
 
-* Entre a devolução e a leitura seguinte, o simulador ainda mostra a bicicleta em andamento. Um levantamento nesse intervalo é aceite.
+* Entre a devolução e a leitura seguinte, o simulador ainda mostra a bicicleta em andamento. Um levantamento nesse intervalo é aceite e a viagem nova começa onde o simulador estiver, não no hub. Só são cobrados os quilómetros andados depois do levantamento.
+* Se um levantamento começar no instante exato em que um `park` está a ser enviado, a bicicleta pode ficar trancada no início da viagem. O estafeta resolve-o com o desbloqueio normal.
 * A carga registada pelo operador depois de uma troca de bateria é substituída pela leitura seguinte do simulador, que não sabe da troca. Já acontecia antes.
 * As avarias programadas repetem-se a cada arranque do simulador.
