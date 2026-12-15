@@ -90,7 +90,9 @@ class UsageRepositoryTest {
 		pickUp();
 		Instant reportedAt = NOW.plusSeconds(600);
 
-		new BicycleMaintenance(bicycles, periods, users, null).endRideForFault(courier.getId(), reportedAt);
+		new BicycleMaintenance(bicycles, periods, users, null, reservations, mock(PaymentService.class),
+				new SimulatedDepositService(deposits, Clock.fixed(reportedAt, ZoneOffset.UTC), users))
+				.endRideForFault(courier.getId(), reportedAt);
 		entityManager.flush();
 		entityManager.clear();
 

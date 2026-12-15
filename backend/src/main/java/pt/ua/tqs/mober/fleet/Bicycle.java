@@ -61,6 +61,16 @@ public class Bicycle {
 	@Column(nullable = false)
 	private boolean faultBlocked;
 
+	/**
+	 * Última avaria comunicada pela bicicleta que já foi tratada; vazia se ela disser que não tem nenhuma. Distingue
+	 * uma avaria nova da mesma, repetida em cada leitura. Não impede reservas: isso é {@link #faultBlocked}.
+	 */
+	@Column(length = 64)
+	private String reportedFault;
+
+	@Column
+	private Instant reportedFaultAt;
+
 	/** Referência de levantamento pendente; null quando não há operação em curso. */
 	@Column(length = 36, unique = true)
 	private String pendingPickupKey;
@@ -152,6 +162,21 @@ public class Bicycle {
 
 	public boolean isFaultBlocked() {
 		return faultBlocked;
+	}
+
+	String getReportedFault() {
+		return reportedFault;
+	}
+
+	/** Guarda a avaria comunicada ({@code null}: nenhuma). Falso se já era conhecida ou se a notícia for antiga. */
+	boolean registerFault(String code, Instant at) {
+		if (java.util.Objects.equals(code, reportedFault)
+				|| (reportedFaultAt != null && !at.isAfter(reportedFaultAt))) {
+			return false;
+		}
+		this.reportedFault = code;
+		this.reportedFaultAt = at;
+		return true;
 	}
 
 	boolean hasPendingPickup() { return pendingPickupKey != null; }

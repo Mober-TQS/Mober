@@ -26,7 +26,7 @@ class ReservationStatusConstraint implements InitializingBean {
 	 */
 	private static final String RECREATE_CONSTRAINT = "alter table reservation "
 			+ "drop constraint if exists reservation_status_check, "
-			+ "add constraint reservation_status_check check (status in ('ATIVA', 'LEVANTADA', 'EXPIRADA'))";
+			+ "add constraint reservation_status_check check (status in ('ATIVA', 'LEVANTADA', 'EXPIRADA', 'CANCELADA'))";
 
 	private final JdbcTemplate jdbc;
 

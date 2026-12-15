@@ -103,6 +103,13 @@ public class Ticket {
 		return ticket;
 	}
 
+	/** Ticket de uma avaria comunicada pela bicicleta; sem período se ela não estava em viagem (SCRUM-300). */
+	static Ticket detected(Bicycle bicycle, UsagePeriod period, String description, Instant createdAt, Duration sla) {
+		Ticket ticket = new Ticket(bicycle, TicketType.AVARIA, TicketOrigin.TELEMETRIA, description, createdAt, sla);
+		ticket.usagePeriod = period;
+		return ticket;
+	}
+
 	/** Atribui ou reatribui: um ticket em curso tem sempre exatamente um responsável. */
 	void assignTo(User operator) {
 		if (isClosed()) {

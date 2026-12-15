@@ -49,6 +49,15 @@ class BicycleMaintenanceTest {
 	@Mock
 	FleetService fleet;
 
+	@Mock
+	ReservationRepository reservations;
+
+	@Mock
+	PaymentService payments;
+
+	@Mock
+	SimulatedDepositService deposits;
+
 	@InjectMocks
 	BicycleMaintenance maintenance;
 
@@ -127,7 +136,7 @@ class BicycleMaintenanceTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(names = { "RESERVADA", "EM_USO", "RETIRADA" })
+	@EnumSource(names = { "RESERVADA", "RETIRADA" })
 	void closingATicketDoesNotTouchABicycleInAnotherState(BicycleStatus status) {
 		Bicycle bicycle = blockedBicycle(status);
 
@@ -136,6 +145,18 @@ class BicycleMaintenanceTest {
 		assertThat(bicycle.getStatus()).isEqualTo(status);
 		assertThat(bicycle.isFaultBlocked()).isTrue();
 		assertThat(bicycle.getCurrentHub()).isNull();
+		verifyNoInteractions(fleet);
+	}
+
+	/** Um aviso não pára a viagem, por isso o ticket pode ser fechado antes da devolução (SCRUM-300). */
+	@Test
+	void aTicketClosedDuringTheRideOnlyRemovesTheFaultBlock() {
+		Bicycle bicycle = blockedBicycle(BicycleStatus.EM_USO);
+
+		maintenance.returnToService(bicycle, "hub-forum");
+
+		assertThat(bicycle.isFaultBlocked()).isFalse();
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.EM_USO);
 		verifyNoInteractions(fleet);
 	}
 

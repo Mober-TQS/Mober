@@ -110,6 +110,30 @@ class VehicleOrderTest {
 				.containsExactly(VehicleOrder.CHARGE_ON);
 	}
 
+	// ---- reparação ----
+
+	private TelemetryReading parkedWith(String faultCode) {
+		return new TelemetryReading("bike-1", BigDecimal.valueOf(80), Instant.parse("2026-12-15T10:00:00Z"),
+				UUID.randomUUID(), null, null, Bicycle.LockState.LOCKED, HUB, null, faultCode);
+	}
+
+	@Test
+	void afterTheOperatorClosesTheTicketTheBicycleIsToldItWasRepaired() {
+		bicycle.registerFault("BRAKE_WEAR", Instant.parse("2026-12-15T09:00:00Z"));
+		bicycle.setFaultBlocked(true);
+		assertThat(VehicleOrder.missing(bicycle, parkedWith("BRAKE_WEAR"))).as("ticket por fechar").isEmpty();
+
+		bicycle.setFaultBlocked(false);
+		assertThat(VehicleOrder.missing(bicycle, parkedWith("BRAKE_WEAR"))).containsExactly(VehicleOrder.CLEAR_FAULT);
+		assertThat(VehicleOrder.missing(bicycle, parkedWith(null))).isEmpty();
+	}
+
+	/** Uma avaria que ainda não deu ticket não pode ser apagada sem ninguém a ver. */
+	@Test
+	void aFaultNobodyHandledIsNotCleared() {
+		assertThat(VehicleOrder.missing(bicycle, parkedWith("BRAKE_WEAR"))).isEmpty();
+	}
+
 	/** Um simulador do contrato 1.0.0 não diz se carrega: não se pede o que ele não conhece. */
 	@Test
 	void withoutTheChargingFieldNoChargingOrderIsSent() {

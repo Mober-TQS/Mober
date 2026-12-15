@@ -24,13 +24,13 @@ record VehicleOrder(String command, Map<String, Object> data) {
 				"position", Map.of("lat", hub.getLatitude(), "lon", hub.getLongitude())));
 	}
 
-	/** Uma viagem em curso ou um levantamento pendente nunca são corrigidos. */
+	/** Numa viagem em curso só se confirma uma reparação; com um levantamento pendente não se envia nada. */
 	static List<VehicleOrder> missing(Bicycle bicycle, TelemetryReading reading) {
 		if (bicycle.hasPendingPickup()) {
 			return List.of();
 		}
 		return switch (bicycle.getStatus()) {
-			case EM_USO -> List.of();
+			case EM_USO -> missingRepair(bicycle, reading);
 			case DISPONIVEL, RESERVADA -> missingInService(bicycle, reading);
 			case SUSPEITA_AVARIA, MANUTENCAO, RETIRADA -> missingOutOfService(reading);
 		};
@@ -46,7 +46,14 @@ record VehicleOrder(String command, Map<String, Object> data) {
 		if (Boolean.FALSE.equals(reading.chargingEnabled())) {
 			orders.add(CHARGE_ON);
 		}
+		orders.addAll(missingRepair(bicycle, reading));
 		return orders;
+	}
+
+	/** A avaria já foi tratada e o operador já fechou o ticket, mas a bicicleta ainda a comunica. */
+	private static List<VehicleOrder> missingRepair(Bicycle bicycle, TelemetryReading reading) {
+		return reading.faultCode() != null && reading.faultCode().equals(bicycle.getReportedFault())
+				&& !bicycle.isFaultBlocked() ? List.of(CLEAR_FAULT) : List.of();
 	}
 
 	/** Pára onde estiver: só o operador a tira de lá. */

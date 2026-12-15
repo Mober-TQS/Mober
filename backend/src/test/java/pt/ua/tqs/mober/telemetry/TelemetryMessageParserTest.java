@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.TelemetryReading;
+import pt.ua.tqs.mober.fleet.VehicleFault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -216,6 +217,39 @@ class TelemetryMessageParserTest {
 		assertThat(reading.hubId()).isNull();
 		assertThat(reading.faultCode()).isNull();
 		assertThat(reading.chargingEnabled()).isNull();
+	}
+
+	// ---- eventos (SCRUM-300) ----
+
+	private static final String EVENTS = "fleet/fleet-01/vehicles/bike-0042/events";
+
+	@Test
+	void aRaisedFaultGivesTheBicycleTheCodeAndTheSeverity() throws IOException {
+		String warning = Files.readString(EXAMPLES.resolve("valid").resolve("event-fault-raised.json"));
+
+		assertThat(parser.parseFault(EVENTS, warning))
+				.contains(new VehicleFault("bike-0042", "BRAKE_WEAR", false, Instant.parse("2026-11-10T10:05:12Z")));
+		assertThat(parser.parseFault(EVENTS, warning.replace("WARNING", "CRITICAL")))
+				.hasValueSatisfying(fault -> assertThat(fault.critical()).isTrue());
+	}
+
+	/** O fim da avaria vê-se na telemetria; os outros eventos não interessam à frota. */
+	@ParameterizedTest
+	@ValueSource(strings = { "event-fault-cleared.json", "event-lock-changed.json", "event-unknown-type-from-newer-minor.json",
+			"telemetry-in-hub.json" })
+	void otherMessagesAreNotFaults(String file) throws IOException {
+		assertThat(parser.parseFault(EVENTS, Files.readString(EXAMPLES.resolve("valid").resolve(file)))).isEmpty();
+	}
+
+	@Test
+	void aFaultFromTheWrongTopicOrWithoutACodeIsIgnored() throws IOException {
+		String raised = Files.readString(EXAMPLES.resolve("valid").resolve("event-fault-raised.json"));
+
+		assertThat(parser.parseFault("fleet/fleet-01/vehicles/bike-0042/telemetry", raised)).isEmpty();
+		assertThat(parser.parseFault("fleet/fleet-01/vehicles/other-bike/events", raised)).isEmpty();
+		assertThat(parser.parseFault(EVENTS, raised.replace("\"BRAKE_WEAR\"", "null"))).isEmpty();
+		assertThat(parser.parseFault(EVENTS, "isto não é json")).isEmpty();
+		assertThat(parser.parseFault(EVENTS, null)).isEmpty();
 	}
 
 	@Test
