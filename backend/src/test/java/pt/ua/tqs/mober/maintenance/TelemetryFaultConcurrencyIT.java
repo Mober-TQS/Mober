@@ -9,6 +9,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
@@ -44,6 +48,9 @@ class TelemetryFaultConcurrencyIT {
 	TicketRepository tickets;
 
 	@Autowired
+	TicketService ticketService;
+
+	@Autowired
 	BicycleRepository bicycles;
 
 	@Autowired
@@ -62,6 +69,7 @@ class TelemetryFaultConcurrencyIT {
 	@AfterEach
 	void clean() {
 		tickets.deleteAll();
+		jdbc.update("delete from fault_occurrence");
 		jdbc.update("delete from fault_report");
 		jdbc.update("delete from pickup_command");
 		jdbc.update("delete from pickup_attempt");
@@ -84,6 +92,94 @@ class TelemetryFaultConcurrencyIT {
 		courier = users.save(new User("Estafeta", "fault-race@example.org", "hash", Role.COURIER));
 		Hub hub = hubs.save(new Hub("hub-fault", "Avarias", new BigDecimal("40.6"), new BigDecimal("-8.6"), 2));
 		bicycles.save(new Bicycle(BIKE, hub));
+	}
+
+	private Long operator() {
+		return users.save(new User("Operador", "operator-race@example.org", "hash", Role.OPERATOR)).getId();
+	}
+
+	@ParameterizedTest
+	@EnumSource(value = BicycleStatus.class, names = {"SUSPEITA_AVARIA", "MANUTENCAO"})
+	void onlyRepairAndHealthyTelemetryAllowANewReservation(BicycleStatus initial) {
+		FleetTestData.charge(context, BIKE);
+		FleetTestData.putInStateOfAnotherFlow(bicycles, BIKE, initial);
+		Instant at = Instant.now().minusSeconds(10);
+		faults.handle(new VehicleFault(BIKE, "BRAKE_WEAR", false, at));
+		assertTheFaultWasHandled();
+		assertThat(status()).isEqualTo(initial);
+		Long operatorId = operator();
+		Long ticketId = tickets.findAll().getFirst().getId();
+		ticketService.claim(ticketId, operatorId);
+		ticketService.close(ticketId, operatorId, "Travões afinados", "hub-fault");
+		assertThat(status()).isEqualTo(BicycleStatus.DISPONIVEL);
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> FleetTestData.reserve(context, courier.getId(), BIKE))
+				.hasMessage("A bicicleta já não está elegível para reserva.");
+		faults.handle(new VehicleFault(BIKE, null, false, at.plusSeconds(1)));
+		FleetTestData.reserve(context, courier.getId(), BIKE);
+		assertThat(status()).isEqualTo(BicycleStatus.RESERVADA);
+		assertThat(tickets.count()).isOne();
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {1000, 1001})
+	void ticketLimitIncludesSeparatorAndOnlyLastClosureReleasesBike(int length) {
+		FleetTestData.charge(context, BIKE);
+		String suffix = "\nTambém: Travões gastos. Detetado pela telemetria (BRAKE_WEAR).";
+		String original = "x".repeat(length - suffix.length());
+		Long first = ticketService.create(BIKE, TicketType.AVARIA, original).id();
+		Instant at = Instant.now().minusSeconds(10);
+		faults.handle(new VehicleFault(BIKE, "BRAKE_WEAR", false, at));
+		faults.handle(new VehicleFault(BIKE, null, false, at.plusSeconds(1)));
+		var open = tickets.findAll();
+		assertThat(open).hasSize(length == 1000 ? 1 : 2);
+		assertThat(tickets.findById(first).orElseThrow().getDescription())
+				.isEqualTo(length == 1000 ? original + suffix : original);
+		Long operatorId = operator();
+		for (Ticket ticket : open) {
+			assertThat(bicycles.findByFleetId(BIKE).orElseThrow().isFaultBlocked()).isTrue();
+			ticketService.claim(ticket.getId(), operatorId);
+			ticketService.close(ticket.getId(), operatorId, "Reparada", null, ticket.descriptionVersion());
+		}
+		FleetTestData.reserve(context, courier.getId(), BIKE);
+		assertThat(status()).isEqualTo(BicycleStatus.RESERVADA);
+	}
+
+	@Test
+	void concurrentFaultsOnRetiredBikeLeaveNoPersistentTrace() throws Exception {
+		FleetTestData.putInStateOfAnotherFlow(bicycles, BIKE, BicycleStatus.RETIRADA);
+		var barrier = new CyclicBarrier(2);
+		Runnable report = () -> faults.handle(new VehicleFault(BIKE, "BATTERY_OVERHEAT", true,
+				Instant.now(), java.util.UUID.randomUUID()));
+		var first = CompletableFuture.supplyAsync(() -> run(barrier, report));
+		var second = CompletableFuture.supplyAsync(() -> run(barrier, report));
+		assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo("ok");
+		assertThat(second.get(30, TimeUnit.SECONDS)).isEqualTo("ok");
+		assertThat(status()).isEqualTo(BicycleStatus.RETIRADA);
+		assertThat(tickets.count()).isZero();
+		assertThat(jdbc.queryForObject("select count(*) from fault_occurrence", Integer.class)).isZero();
+		assertThat(jdbc.queryForObject("select count(*) from bicycle where fault_blocked or reported_fault is not null "
+				+ "or reported_fault_at is not null or reported_fault_id is not null", Integer.class)).isZero();
+	}
+
+	@RepeatedTest(3)
+	void delayedCriticalFaultConcurrentConfirmationsSettleOnce() throws Exception {
+		FleetTestData.startRide(context, courier.getId(), BIKE);
+		var id = java.util.UUID.randomUUID();
+		Instant at = Instant.now().minusSeconds(10);
+		faults.handle(new VehicleFault(BIKE, null, false, at.plusSeconds(1)));
+		faults.handle(new VehicleFault(BIKE, "BATTERY_OVERHEAT", true, at, id));
+		assertThat(status()).isEqualTo(BicycleStatus.EM_USO);
+		var confirmation = new VehicleFault(BIKE, "BATTERY_OVERHEAT", true, at.plusSeconds(2), id);
+		var barrier = new CyclicBarrier(2);
+		var first = CompletableFuture.supplyAsync(() -> run(barrier, () -> faults.handle(confirmation)));
+		var second = CompletableFuture.supplyAsync(() -> run(barrier, () -> faults.handle(confirmation)));
+		assertThat(first.get(30, TimeUnit.SECONDS)).isEqualTo("ok");
+		assertThat(second.get(30, TimeUnit.SECONDS)).isEqualTo("ok");
+		assertThat(status()).isEqualTo(BicycleStatus.SUSPEITA_AVARIA);
+		assertTheFaultWasHandled();
+		assertThat(jdbc.queryForObject("select count(*) from payment where type = 'RESERVATION_REFUND'", Integer.class))
+				.isOne();
+		assertThat(jdbc.queryForObject("select status from deposit_authorization", String.class)).isEqualTo("RELEASED");
 	}
 
 	/** Ou a viagem é devolvida e cobrada, ou acaba pela avaria sem custo; nunca as duas nem um bloqueio mútuo. */

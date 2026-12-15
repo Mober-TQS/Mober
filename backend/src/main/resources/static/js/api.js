@@ -150,8 +150,8 @@ const Mober = (() => {
       request("/api/tickets/" + id + "/assignee", { method: "PATCH", body: JSON.stringify({ operatorId }) }),
     claimTicket: (id) =>
       request("/api/tickets/" + id + "/claim", { method: "PATCH" }),
-    closeTicket: (id, notes, hubIdentifier) =>
-      request("/api/tickets/" + id + "/close", { method: "PATCH", body: JSON.stringify({ notes, hubIdentifier }) }),
+    closeTicket: (id, notes, hubIdentifier, descriptionVersion) =>
+      request("/api/tickets/" + id + "/close", { method: "PATCH", body: JSON.stringify({ notes, hubIdentifier, descriptionVersion }) }),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
     dashboard: () => request("/api/admin/dashboard"),

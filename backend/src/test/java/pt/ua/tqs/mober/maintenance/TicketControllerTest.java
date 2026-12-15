@@ -142,7 +142,7 @@ class TicketControllerTest {
 
 	@Test
 	void theOperatorOfTheSessionClosesATicket() throws Exception {
-		when(service.close(1L, 5L, "Travões afinados", "hub-forum")).thenReturn(VIEW);
+		when(service.close(1L, 5L, "Travões afinados", "hub-forum", 0)).thenReturn(VIEW);
 
 		send(Role.OPERATOR, patch("/api/tickets/1/close"), closure("\"Travões afinados\"", "hub-forum"))
 				.andExpect(status().isOk())
