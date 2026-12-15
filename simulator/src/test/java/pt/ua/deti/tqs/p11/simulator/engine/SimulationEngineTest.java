@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -18,12 +19,16 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import pt.ua.deti.tqs.p11.simulator.config.HubConfig;
 import pt.ua.deti.tqs.p11.simulator.config.ScenarioConfig;
+import pt.ua.deti.tqs.p11.simulator.config.ScriptedFault;
 import pt.ua.deti.tqs.p11.simulator.config.SimulationParams;
 import pt.ua.deti.tqs.p11.simulator.config.VehicleConfig;
 import pt.ua.deti.tqs.p11.simulator.config.VehicleType;
 import pt.ua.deti.tqs.p11.simulator.contract.RandomUuids;
 import pt.ua.deti.tqs.p11.simulator.contract.TelemetryMessageMapper;
+import pt.ua.deti.tqs.p11.simulator.event.EventPublisher;
 import pt.ua.deti.tqs.p11.simulator.event.FaultCatalog;
+import pt.ua.deti.tqs.p11.simulator.event.FaultEvent;
+import pt.ua.deti.tqs.p11.simulator.event.LockChangedEvent;
 import pt.ua.deti.tqs.p11.simulator.telemetry.LockState;
 import pt.ua.deti.tqs.p11.simulator.telemetry.Position;
 import pt.ua.deti.tqs.p11.simulator.telemetry.VehicleTelemetry;
@@ -44,6 +49,7 @@ class SimulationEngineTest {
   private static final double TRIP_DRAIN_PERCENT_PER_MINUTE = 6;
 
   private final List<VehicleTelemetry> published = new ArrayList<>();
+  private final List<LockChangedEvent> lockEvents = new ArrayList<>();
 
   private static ScenarioConfig scenario(long seed, double faultProbability) {
     return new ScenarioConfig(
@@ -84,6 +90,25 @@ class SimulationEngineTest {
 
   private SimulationEngine engine(ScenarioConfig scenario) {
     return new SimulationEngine(scenario, this::record, new Random(scenario.simulation().seed()));
+  }
+
+  private SimulationEngine engineWithLockEvents(ScenarioConfig scenario) {
+    return new SimulationEngine(
+        scenario,
+        this::record,
+        new EventPublisher() {
+          @Override
+          public CompletableFuture<Void> publish(FaultEvent event) {
+            return CompletableFuture.completedFuture(null);
+          }
+
+          @Override
+          public CompletableFuture<Void> publish(LockChangedEvent event) {
+            lockEvents.add(event);
+            return CompletableFuture.completedFuture(null);
+          }
+        },
+        new Random(scenario.simulation().seed()));
   }
 
   private CompletableFuture<Void> record(VehicleTelemetry telemetry) {
@@ -718,19 +743,80 @@ class SimulationEngineTest {
   }
 
   @Test
-  void lock_betweenHubs_isRejectedWithNotAtHub_andTheTripGoesOn() {
-    SimulationEngine engine = commandedBike(TWO_HUBS);
+  void lock_betweenHubs_pausesTheTripAndPublishesLockChanged_andUnlockResumesIt() {
+    SimulationEngine engine =
+        engineWithLockEvents(tripScenario(0, 0, TWO_HUBS, List.of(BIKE_AT_HUB_01)));
     engine.tick();
     engine.unlock(BIKE);
-    // One interval of riding: the bike has just left hub-01.
+    // One interval of riding: the bike has moved away from hub-01.
+    engine.tick();
+    engine.tick();
+    VehicleTelemetry beforePause = lastReading();
+
+    assertThat(engine.lock(BIKE)).isEqualTo(COMPLETED);
+    assertThat(lockEvents)
+        .containsExactly(new LockChangedEvent("fleet-01", BIKE, LockState.LOCKED));
+
+    // While paused, ticks do not advance position or drain battery.
+    engine.tick();
+    VehicleTelemetry pausedReading = lastReading();
+    assertThat(pausedReading.lockState()).isEqualTo(LockState.LOCKED);
+    assertThat(pausedReading.hubId()).isEmpty();
+    assertThat(pausedReading.position()).isNotEqualTo(beforePause.position());
+    assertThat(pausedReading.speedKmh()).contains(0.0);
+    assertThat(pausedReading.batteryPercent()).isLessThan(beforePause.batteryPercent());
+
+    engine.tick();
+    VehicleTelemetry secondPausedReading = lastReading();
+    assertThat(secondPausedReading.position()).isEqualTo(pausedReading.position());
+    assertThat(secondPausedReading.batteryPercent()).isEqualTo(pausedReading.batteryPercent());
+
+    // Locking again while already paused is idempotent and emits no duplicate event.
+    assertThat(engine.lock(BIKE)).isEqualTo(COMPLETED);
+    assertThat(lockEvents).hasSize(1);
+
+    // Unlocking resumes the same trip from the paused position.
+    assertThat(engine.unlock(BIKE)).isEqualTo(COMPLETED);
+    assertThat(lockEvents)
+        .containsExactly(
+            new LockChangedEvent("fleet-01", BIKE, LockState.LOCKED),
+            new LockChangedEvent("fleet-01", BIKE, LockState.UNLOCKED));
+
+    engine.tick();
+    VehicleTelemetry resumed = lastReading();
+    assertThat(resumed.lockState()).isEqualTo(LockState.UNLOCKED);
+    assertThat(resumed.hubId()).isEmpty();
+    assertThat(resumed.position()).isEqualTo(pausedReading.position());
+    assertThat(resumed.speedKmh()).contains(RIDE_SPEED_KMH);
+
+    // Next tick advances further along the same trip toward hub-02.
+    engine.tick();
+    assertThat(lastReading().position()).isNotEqualTo(pausedReading.position());
+  }
+
+  @Test
+  void unlock_whenPausedWithFault_isRejectedWithVehicleFault_andStaysPaused() {
+    ScenarioConfig scenario =
+        new ScenarioConfig(
+            "fleet-01",
+            tripScenario(0, 0, TWO_HUBS, List.of(BIKE_AT_HUB_01)).simulation(),
+            TWO_HUBS,
+            List.of(BIKE_AT_HUB_01),
+            List.of(new ScriptedFault(BIKE, "FLAT_TIRE", 10.0, OptionalDouble.empty())));
+    SimulationEngine engine = engineWithLockEvents(scenario);
+    engine.tick();
+    engine.unlock(BIKE);
+    engine.tick();
+    assertThat(engine.lock(BIKE)).isEqualTo(COMPLETED);
     engine.tick();
 
-    assertThat(engine.lock(BIKE)).isEqualTo(CommandOutcome.rejected("NOT_AT_HUB"));
+    assertThat(engine.unlock(BIKE))
+        .isEqualTo(CommandOutcome.rejected(CommandOutcome.VEHICLE_FAULT));
+    assertThat(lockEvents)
+        .containsExactly(new LockChangedEvent("fleet-01", BIKE, LockState.LOCKED));
     engine.tick();
-
-    assertThat(lastReading().lockState()).isEqualTo(LockState.UNLOCKED);
-    assertThat(lastReading().hubId()).isEmpty();
-    assertThat(lastReading().position()).isNotEqualTo(Optional.of(HUB_01));
+    assertThat(lastReading().lockState()).isEqualTo(LockState.LOCKED);
+    assertThat(lastReading().faultCode()).contains("FLAT_TIRE");
   }
 
   @Test
