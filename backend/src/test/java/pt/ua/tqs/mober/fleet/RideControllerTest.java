@@ -58,6 +58,9 @@ class RideControllerTest {
 	DepositAuthorizationRepository deposits;
 
 	@MockitoBean
+	RideLockService rideLocks;
+
+	@MockitoBean
 	UserRepository users;
 
 	@MockitoBean
@@ -120,7 +123,53 @@ class RideControllerTest {
 
 		send(Role.COURIER, get("/api/rides/me/active"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.bicycleFleetId").value("bike-1"));
+				.andExpect(jsonPath("$.bicycleFleetId").value("bike-1"))
+				.andExpect(jsonPath("$.lockState").value("UNKNOWN"));
+	}
+
+	@Test
+	void locksAndUnlocksActiveRideForCourier() throws Exception {
+		when(rideLocks.lock(5L)).thenReturn(new RideLockService.RideLockView("bike-1", "EM_USO", "LOCKED"));
+		when(rideLocks.unlock(5L)).thenReturn(new RideLockService.RideLockView("bike-1", "EM_USO", "UNLOCKED"));
+
+		send(Role.COURIER, post("/api/rides/me/lock"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.bicycleFleetId").value("bike-1"))
+				.andExpect(jsonPath("$.bicycleStatus").value("EM_USO"))
+				.andExpect(jsonPath("$.lockState").value("LOCKED"));
+
+		send(Role.COURIER, post("/api/rides/me/unlock"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.bicycleFleetId").value("bike-1"))
+				.andExpect(jsonPath("$.bicycleStatus").value("EM_USO"))
+				.andExpect(jsonPath("$.lockState").value("UNLOCKED"));
+	}
+
+	@Test
+	void lockReturns404WhenThereIsNoActiveRideAnd409OnCriticalBatteryUnlock() throws Exception {
+		when(rideLocks.lock(5L)).thenThrow(new RideNotFound("ACTIVE_RIDE_NOT_FOUND", "Não tens nenhuma viagem ativa."));
+		when(rideLocks.unlock(5L)).thenThrow(new RideConflict("CRITICAL_BATTERY",
+				"Bateria crítica (5% ou menos): o desbloqueio foi impedido por segurança."));
+
+		send(Role.COURIER, post("/api/rides/me/lock"))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("ACTIVE_RIDE_NOT_FOUND"));
+
+		send(Role.COURIER, post("/api/rides/me/unlock"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("CRITICAL_BATTERY"));
+	}
+
+	@Test
+	void unlockReturns409WithVehicleFaultCodeWhenBikeReportsFault() throws Exception {
+		when(rideLocks.unlock(5L)).thenThrow(new RideConflict("VEHICLE_FAULT",
+				"Não foi possível desbloquear a bicicleta devido a uma avaria. Reporta a avaria."));
+
+		send(Role.COURIER, post("/api/rides/me/unlock"))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("VEHICLE_FAULT"))
+				.andExpect(jsonPath("$.detail")
+						.value("Não foi possível desbloquear a bicicleta devido a uma avaria. Reporta a avaria."));
 	}
 
 	@Test
@@ -135,16 +184,20 @@ class RideControllerTest {
 	void otherRolesAreForbidden(Role role) throws Exception {
 		send(role, post("/api/rides")).andExpect(status().isForbidden());
 		send(role, get("/api/rides/me/active")).andExpect(status().isForbidden());
+		send(role, post("/api/rides/me/lock")).andExpect(status().isForbidden());
+		send(role, post("/api/rides/me/unlock")).andExpect(status().isForbidden());
 
-		verifyNoInteractions(service);
+		verifyNoInteractions(service, rideLocks);
 	}
 
 	@Test
 	void withoutATokenEveryRequestIsUnauthorized() throws Exception {
 		mvc.perform(post("/api/rides")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/rides/me/active")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/api/rides/me/lock")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/api/rides/me/unlock")).andExpect(status().isUnauthorized());
 
-		verifyNoInteractions(service);
+		verifyNoInteractions(service, rideLocks);
 	}
 
 	private ResultActions send(Role role, MockHttpServletRequestBuilder request) throws Exception {

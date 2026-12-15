@@ -14,6 +14,17 @@ import pt.ua.tqs.mober.fleet.Bicycle;
 
 public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
+	/** Número de tickets num estado. Os estados sem tickets não aparecem no resultado da consulta. */
+	interface StatusCount {
+		TicketStatus getStatus();
+
+		long getTotal();
+	}
+
+	/** Contagem global por estado (painel do administrador), numa só consulta. */
+	@Query("select t.status as status, count(t) as total from Ticket t group by t.status")
+	List<StatusCount> countGroupedByStatus();
+
 	/** Traz logo a bicicleta, o hub, o responsável e o reporte, para a listagem não fazer uma consulta por ticket. */
 	@Query("select t from Ticket t join fetch t.bicycle b left join fetch b.currentHub left join fetch t.assignee "
 			+ "left join fetch t.faultReport r left join fetch r.reporter")

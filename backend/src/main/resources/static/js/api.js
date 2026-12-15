@@ -89,7 +89,9 @@ const Mober = (() => {
   async function errorDetails(response) {
     try {
       const body = await response.json();
-      if (body && body.detail) return { message: body.detail, code: body.code };
+      if (body && (body.detail || body.code)) {
+        return { message: body.detail || "", code: body.code || "" };
+      }
     } catch (e) {
       // resposta sem JSON: usa a mensagem por omissão
     }
@@ -105,6 +107,16 @@ const Mober = (() => {
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
     activeRide: () => request("/api/rides/me/active"),
+    lockActiveRide: () => request("/api/rides/me/lock", { method: "POST" }),
+    unlockActiveRide: () => request("/api/rides/me/unlock", { method: "POST" }),
+    reportFault: (description, latitude = null, longitude = null) => {
+      const body = { description };
+      if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+        body.latitude = latitude;
+        body.longitude = longitude;
+      }
+      return request("/api/fault-reports", { method: "POST", body: JSON.stringify(body) });
+    },
     returnRide: (hubId, idempotencyKey) => request("/api/rides/me/return", {
       method: "POST",
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
@@ -142,6 +154,7 @@ const Mober = (() => {
       request("/api/tickets/" + id + "/close", { method: "PATCH", body: JSON.stringify({ notes, hubIdentifier }) }),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
+    dashboard: () => request("/api/admin/dashboard"),
     createUser: (name, email, password, role) =>
       request("/api/users", { method: "POST", body: JSON.stringify({ name, email, password, role }) }),
     updateUser: (id, changes) =>
@@ -189,7 +202,8 @@ const Mober = (() => {
   const MENUS = {
     COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
     OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
-    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-pricing.html", "Tarifas"],
+    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-dashboard.html", "Painel"],
+      ["admin-pricing.html", "Tarifas"],
       ["profile.html", "Perfil"]],
   };
 

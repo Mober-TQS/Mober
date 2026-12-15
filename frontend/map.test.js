@@ -1269,3 +1269,197 @@ test("uma resposta antiga das tarifas não substitui uma mais recente", async ()
   assert.match($("details").textContent, /20,00 €.*0,200 €\/km/);
   assert.doesNotMatch($("details").textContent, /10,00 €/);
 });
+
+test("bloqueio temporário e desbloqueio em viagem ativa atualizam o estado e a UI", async () => {
+  const calls = [];
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (url, options = {}) => {
+      calls.push({ url: String(url), method: options.method || "GET" });
+      if (url === "/api/rides/me/lock" && options.method === "POST") {
+        return response(200, { bicycleFleetId: "bike-1", bicycleStatus: "EM_USO", lockState: "LOCKED" });
+      }
+      if (url === "/api/rides/me/unlock" && options.method === "POST") {
+        return response(200, { bicycleFleetId: "bike-1", bicycleStatus: "EM_USO", lockState: "UNLOCKED" });
+      }
+      return response(200, {
+        id: 201,
+        bicycleFleetId: "bike-1",
+        batteryPercent: 60,
+        batteryStatus: "FRESH",
+        lockState: "UNLOCKED",
+      });
+    },
+  });
+
+  assert.equal($("ride-lock-controls").hidden, false);
+  assert.equal($("ride-lock-badge").textContent, "Desbloqueada");
+  assert.equal($("lock-ride-btn").hidden, false);
+  assert.equal($("lock-ride-btn").disabled, false);
+  assert.equal($("unlock-ride-btn").hidden, true);
+
+  $("lock-ride-btn").click();
+  await flush(); await flush();
+  assert.ok(calls.some((c) => c.url === "/api/rides/me/lock" && c.method === "POST"));
+  assert.equal($("ride-lock-badge").textContent, "Bloqueada temporariamente");
+  assert.equal($("lock-ride-btn").hidden, true);
+  assert.equal($("unlock-ride-btn").hidden, false);
+  assert.equal($("unlock-ride-btn").disabled, false);
+  assert.match($("ride-lock-status").textContent, /bloqueada temporariamente/i);
+
+  $("unlock-ride-btn").click();
+  await flush(); await flush();
+  assert.ok(calls.some((c) => c.url === "/api/rides/me/unlock" && c.method === "POST"));
+  assert.equal($("ride-lock-badge").textContent, "Desbloqueada");
+  assert.equal($("lock-ride-btn").hidden, false);
+  assert.equal($("unlock-ride-btn").hidden, true);
+  assert.match($("ride-lock-status").textContent, /desbloqueada/i);
+  dom.window.close();
+});
+
+test("bloqueia desbloqueio com bateria <= 5% (SLO-06) e permite quando bateria é desconhecida", async () => {
+  const calls = [];
+  let ride = {
+    id: 202,
+    bicycleFleetId: "bike-2",
+    batteryPercent: 5,
+    batteryStatus: "FRESH",
+    lockState: "LOCKED",
+  };
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (url, options = {}) => {
+      calls.push({ url: String(url), method: options.method || "GET" });
+      return response(200, ride);
+    },
+  });
+
+  assert.equal($("ride-lock-badge").textContent, "Bloqueada temporariamente");
+  assert.equal($("unlock-ride-btn").hidden, false);
+  assert.equal($("unlock-ride-btn").disabled, true);
+  assert.match($("ride-lock-status").textContent, /SLO-06/);
+  $("unlock-ride-btn").click();
+  await flush();
+  assert.equal(calls.some((c) => c.url === "/api/rides/me/unlock"), false);
+
+  ride = { ...ride, batteryPercent: null, batteryStatus: "UNAVAILABLE" };
+  $("refresh").click();
+  await flush(); await flush();
+  assert.equal($("unlock-ride-btn").disabled, false);
+  dom.window.close();
+});
+
+test("apresenta erro ProblemDetail e trata estado UNKNOWN sem quebrar a UI", async () => {
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (url, options = {}) => {
+      if (url === "/api/rides/me/lock" && options.method === "POST") {
+        return response(409, { detail: "A bicicleta não respondeu ao bloqueio." });
+      }
+      return response(200, {
+        id: 203,
+        bicycleFleetId: "bike-3",
+        batteryPercent: 50,
+        batteryStatus: "FRESH",
+        lockState: "UNKNOWN",
+      });
+    },
+  });
+
+  assert.equal($("ride-lock-badge").textContent, "Estado de bloqueio desconhecido");
+  assert.equal($("lock-ride-btn").hidden, false);
+  assert.equal($("unlock-ride-btn").hidden, true);
+
+  $("lock-ride-btn").click();
+  await flush(); await flush();
+  assert.equal($("ride-lock-badge").textContent, "Estado de bloqueio desconhecido");
+  assert.match($("ride-lock-status").textContent, /A bicicleta não respondeu ao bloqueio\./);
+  assert.ok($("ride-lock-status").classList.contains("error"));
+  dom.window.close();
+});
+
+test("falha de desbloqueio por VEHICLE_FAULT pede reporte de avaria, submete POST /api/fault-reports e atualiza estado", async () => {
+  const calls = [];
+  let ride = {
+    id: 204,
+    bicycleFleetId: "bike-4",
+    batteryPercent: 70,
+    batteryStatus: "FRESH",
+    lockState: "LOCKED",
+  };
+  const { $, dom } = await setup(async (url, options = {}) => {
+    calls.push({ url: String(url), method: options.method || "GET", body: options.body ? JSON.parse(options.body) : null });
+    if (url === "/api/fault-reports" && options.method === "POST") {
+      ride = null;
+      return response(201, { ticketId: 99, bicycleFleetId: "bike-4" });
+    }
+    return response(200, bikeHub());
+  }, {
+    rides: async (url, options = {}) => {
+      calls.push({ url: String(url), method: options.method || "GET" });
+      if (url === "/api/rides/me/unlock" && options.method === "POST") {
+        return response(409, { code: "VEHICLE_FAULT", detail: "Bicicleta com avaria detetada. Reporta a avaria para terminar a utilização." });
+      }
+      return ride ? response(200, ride) : response(204);
+    },
+  });
+
+  assert.equal($("fault-report-section").hidden, true);
+  $("unlock-ride-btn").click();
+  await flush(); await flush();
+
+  assert.match($("ride-lock-status").textContent, /avaria/i);
+  assert.ok($("ride-lock-status").classList.contains("error"));
+  assert.equal($("fault-report-section").hidden, false);
+  assert.equal(dom.window.document.activeElement, $("fault-report-description"));
+
+  // Submissão vazia é bloqueada com mensagem de erro
+  $("fault-report-description").value = "   ";
+  $("fault-report-form").dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
+  await flush();
+  assert.match($("fault-report-status").textContent, /descrição da avaria/i);
+  assert.ok($("fault-report-status").classList.contains("error"));
+  assert.equal(calls.some((c) => c.url === "/api/fault-reports"), false);
+
+  // Submissão válida envia POST /api/fault-reports e atualiza viagem, reserva e postos
+  const callsBeforeSubmit = calls.length;
+  $("fault-report-description").value = "O bloqueio não abre devido a avaria mecânica.";
+  $("fault-report-form").dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
+  await flush(); await flush();
+
+  const faultCall = calls.find((c) => c.url === "/api/fault-reports" && c.method === "POST");
+  assert.ok(faultCall);
+  assert.deepEqual(faultCall.body, { description: "O bloqueio não abre devido a avaria mecânica." });
+  assert.equal($("fault-report-section").hidden, true);
+  assert.equal($("fault-report-description").value, "");
+  assert.match($("fault-report-status").textContent, /Avaria reportada/i);
+  assert.ok($("fault-report-status").classList.contains("ok"));
+
+  const postSubmitCalls = calls.slice(callsBeforeSubmit);
+  assert.ok(postSubmitCalls.some((c) => c.url === "/api/rides/me/active"));
+  assert.ok(postSubmitCalls.some((c) => c.url === "/api/hubs/availability"));
+  assert.match($("ride-status").textContent, /Não tens uma utilização ativa/);
+  dom.window.close();
+});
+
+test("VEHICLE_FAULT sem detail usa mensagem por omissão a pedir reporte de avaria", async () => {
+  const { $, dom } = await setup(async () => response(200, bikeHub()), {
+    rides: async (url, options = {}) => {
+      if (url === "/api/rides/me/unlock" && options.method === "POST") {
+        return response(409, { code: "VEHICLE_FAULT" });
+      }
+      return response(200, {
+        id: 205,
+        bicycleFleetId: "bike-5",
+        batteryPercent: 70,
+        batteryStatus: "FRESH",
+        lockState: "LOCKED",
+      });
+    },
+  });
+
+  $("unlock-ride-btn").click();
+  await flush(); await flush();
+
+  assert.match($("ride-lock-status").textContent, /avaria.*Reporta a avaria/i);
+  assert.ok($("ride-lock-status").classList.contains("error"));
+  assert.equal($("fault-report-section").hidden, false);
+  dom.window.close();
+});

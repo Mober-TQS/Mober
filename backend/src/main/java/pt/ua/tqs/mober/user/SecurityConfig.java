@@ -57,6 +57,7 @@ public class SecurityConfig {
 						// Tarifas (US-ADM-04): qualquer conta consulta; só o administrador altera
 						.requestMatchers(HttpMethod.GET, "/api/pricing").authenticated()
 						.requestMatchers("/api/pricing").hasRole(Role.ADMIN.name())
+						.requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
 						.requestMatchers("/api/reservations/**").hasRole(Role.COURIER.name())
 						.requestMatchers("/api/rides/**", "/api/payments/**", "/api/fault-reports").hasRole(Role.COURIER.name())
 						.requestMatchers("/api/pickup-reviews/**").hasAnyRole(Role.ADMIN.name(), Role.OPERATOR.name())

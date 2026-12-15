@@ -32,6 +32,10 @@ let reservationError = false;
 let activeRide = null;
 let rideKnown = false;
 let rideRequestId = 0;
+let lockBusy = false;
+let lockMessage = "";
+let lockTone = "";
+let faultBusy = false;
 let pickup = null;
 let pickupBusy = false;
 let pickupTimer;
@@ -376,6 +380,60 @@ function batteryLevel(ride) {
   return percent <= LOW_BATTERY_PERCENT ? "LOW" : "NORMAL";
 }
 
+function isCriticalBattery(ride) {
+  const percent = ride?.batteryPercent;
+  return percent != null && Number.isFinite(Number(percent)) && Number(percent) <= CRITICAL_BATTERY_PERCENT;
+}
+
+function renderRideLock() {
+  const controls = $("ride-lock-controls");
+  const badge = $("ride-lock-badge");
+  const lockBtn = $("lock-ride-btn");
+  const unlockBtn = $("unlock-ride-btn");
+  const lockStatus = $("ride-lock-status");
+
+  if (!rideKnown || !activeRide || !activeRide.bicycleFleetId) {
+    controls.hidden = true;
+    if (!activeRide || !activeRide.bicycleFleetId) {
+      lockMessage = "";
+      lockTone = "";
+      $("fault-report-section").hidden = true;
+    }
+    lockStatus.textContent = "";
+    lockStatus.className = "msg";
+    return;
+  }
+
+  const lockState = activeRide.lockState;
+  const isLocked = lockState === "LOCKED";
+  const criticalBattery = isCriticalBattery(activeRide);
+
+  controls.hidden = false;
+  if (isLocked) {
+    badge.textContent = "Bloqueada temporariamente";
+    badge.className = "badge warn";
+  } else if (lockState === "UNKNOWN") {
+    badge.textContent = "Estado de bloqueio desconhecido";
+    badge.className = "badge";
+  } else {
+    badge.textContent = "Desbloqueada";
+    badge.className = "badge ok";
+  }
+
+  lockBtn.hidden = isLocked;
+  lockBtn.disabled = lockBusy || isLocked;
+  unlockBtn.hidden = !isLocked;
+  unlockBtn.disabled = lockBusy || !isLocked || criticalBattery;
+
+  const slo06Message = isLocked && criticalBattery
+    ? "Desbloqueio bloqueado por segurança (SLO-06): bateria igual ou inferior a 5%."
+    : "";
+  const statusText = lockTone === "error" ? lockMessage : (slo06Message || lockMessage);
+  const statusTone = lockTone === "error" ? "error" : (slo06Message ? "warn" : lockTone);
+  lockStatus.textContent = statusText;
+  lockStatus.className = statusTone ? `msg ${statusTone}` : "msg";
+}
+
 function renderRide() {
   if (!courier) return;
   const status = $("ride-status");
@@ -401,6 +459,7 @@ function renderRide() {
       ? `Caução: ${formatEur(activeRide.depositAmount)} (${depositStatus})`
       : `Caução: ${depositStatus}`));
   } else status.append(make("p", "", "Não tens uma utilização ativa."));
+  renderRideLock();
   renderReturnControls();
   const returnStatusEl = $("ride-return-status");
   returnStatusEl.replaceChildren();
@@ -702,6 +761,78 @@ async function activateReplacementForLowBattery(ride) {
   lowBatteryHandled = true;
   if (!replacements) await setReplacementMode(true);
 }
+
+function setFaultStatus(text, tone = "") {
+  const status = $("fault-report-status");
+  status.textContent = text;
+  status.className = tone ? `msg ${tone}` : "msg";
+}
+
+async function updateRideLock(lock) {
+  if (lockBusy || !rideKnown || !activeRide || !activeRide.bicycleFleetId) return;
+  if (!lock && isCriticalBattery(activeRide)) return;
+  lockBusy = true;
+  lockTone = "";
+  lockMessage = lock ? "A bloquear bicicleta temporariamente…" : "A desbloquear bicicleta…";
+  setFaultStatus("");
+  renderRide();
+  try {
+    const result = lock ? await Mober.api.lockActiveRide() : await Mober.api.unlockActiveRide();
+    ++rideRequestId;
+    if (activeRide) {
+      activeRide = {
+        ...activeRide,
+        lockState: result?.lockState ?? (lock ? "LOCKED" : "UNLOCKED"),
+      };
+    }
+    $("fault-report-section").hidden = true;
+    lockTone = "ok";
+    lockMessage = lock ? "Bicicleta bloqueada temporariamente." : "Bicicleta desbloqueada.";
+  } catch (error) {
+    lockTone = "error";
+    if (!lock && error?.code === "VEHICLE_FAULT") {
+      lockMessage = error.message || "Não foi possível desbloquear a bicicleta devido a uma avaria. Reporta a avaria.";
+      $("fault-report-section").hidden = false;
+      setFaultStatus("");
+      $("fault-report-description").focus();
+    } else {
+      lockMessage = error?.message || (lock ? "Não foi possível bloquear a bicicleta." : "Não foi possível desbloquear a bicicleta.");
+    }
+  } finally {
+    lockBusy = false;
+    renderRide();
+  }
+}
+
+async function submitFaultReport(event) {
+  event.preventDefault();
+  if (faultBusy) return;
+  const description = $("fault-report-description").value.trim();
+  if (!description) {
+    setFaultStatus("Indica a descrição da avaria.", "error");
+    $("fault-report-description").focus();
+    return;
+  }
+  faultBusy = true;
+  $("fault-report-submit").disabled = true;
+  setFaultStatus("A reportar avaria…");
+  try {
+    await Mober.api.reportFault(description, location?.latitude ?? null, location?.longitude ?? null);
+    $("fault-report-form").reset();
+    $("fault-report-section").hidden = true;
+    setFaultStatus("Avaria reportada. A tua utilização foi terminada.", "ok");
+    await Promise.all([loadRide(), loadReservation(), load()]);
+  } catch (error) {
+    setFaultStatus(error?.message || "Não foi possível reportar a avaria.", "error");
+  } finally {
+    faultBusy = false;
+    $("fault-report-submit").disabled = false;
+  }
+}
+
+$("lock-ride-btn").addEventListener("click", () => updateRideLock(true));
+$("unlock-ride-btn").addEventListener("click", () => updateRideLock(false));
+$("fault-report-form").addEventListener("submit", submitFaultReport);
 
 async function returnBike(hubId) {
   if (!courier || !activeRide || !hubId || returnBusy) return;

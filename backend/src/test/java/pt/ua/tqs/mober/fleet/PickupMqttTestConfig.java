@@ -16,8 +16,11 @@ public class PickupMqttTestConfig {
     @Primary
     MqttUnlockAdapter confirmedUnlocks() {
         var mqtt = mock(MqttUnlockAdapter.class);
-        when(mqtt.unlock(anyString(), any(UUID.class), any(Instant.class)))
-                .thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null));
+        var completed = new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null);
+        when(mqtt.unlock(anyString(), any(UUID.class))).thenReturn(completed);
+        when(mqtt.unlock(anyString(), any(UUID.class), any(Instant.class))).thenReturn(completed);
+        when(mqtt.lock(anyString(), any(UUID.class))).thenReturn(completed);
+        when(mqtt.lock(anyString(), any(UUID.class), any(Instant.class))).thenReturn(completed);
         return mqtt;
     }
 }

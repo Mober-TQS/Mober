@@ -132,13 +132,17 @@ class CommandServiceTest {
   }
 
   @Test
-  void lockBetweenHubs_isRejectedWithNotAtHub() {
+  void lockBetweenHubs_isCompleted_andPausesTheVehicle() {
     submitAndRun(command(CommandName.UNLOCK, "bike-0001"));
     engine.tick();
 
     submitAndRun(command(CommandName.LOCK, "bike-0001"));
+    engine.tick();
 
-    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.rejected("NOT_AT_HUB"));
+    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.completed());
+    assertThat(lastTelemetry().lockState()).isEqualTo(LockState.LOCKED);
+    assertThat(lastTelemetry().hubId()).isEmpty();
+    assertThat(lastTelemetry().speedKmh()).contains(0.0);
   }
 
   @Test
