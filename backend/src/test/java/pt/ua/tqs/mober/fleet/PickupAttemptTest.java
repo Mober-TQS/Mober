@@ -18,7 +18,8 @@ class PickupAttemptTest {
         Bicycle bicycle = mock(Bicycle.class);
         when(user.getId()).thenReturn(1L);
         when(bicycle.getId()).thenReturn(2L);
-        attempt = new PickupAttempt(UUID.randomUUID(), user, bicycle, Instant.parse("2026-01-01T10:00:00Z"));
+        attempt = new PickupAttempt(UUID.randomUUID(), user, bicycle, Instant.parse("2026-01-01T10:00:00Z"),
+                new java.math.BigDecimal("0.07"), new java.math.BigDecimal("10.00"));
         command = UUID.randomUUID();
     }
 

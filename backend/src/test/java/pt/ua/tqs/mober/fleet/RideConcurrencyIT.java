@@ -95,7 +95,7 @@ class RideConcurrencyIT {
 
 	@RepeatedTest(3)
 	void aDoubleClickStartsOnlyOneRide() throws Exception {
-		reservations.save(new Reservation(courier, bicycle, Instant.now()));
+		reservations.save(new Reservation(courier, bicycle, Instant.now(), new BigDecimal("0.07")));
 
 		var results = race(() -> service.pickUp(courier.getId()), () -> service.pickUp(courier.getId()));
 
@@ -109,7 +109,7 @@ class RideConcurrencyIT {
 	@Test
 	void anExpiredReservationIsRefusedAndTheBicycleIsFreedRightAway() {
 		Instant longAgo = Instant.now().minus(Duration.ofMinutes(31));
-		Long reservation = reservations.save(new Reservation(courier, bicycle, longAgo)).getId();
+		Long reservation = reservations.save(new Reservation(courier, bicycle, longAgo, new BigDecimal("0.07"))).getId();
 
 		assertThatThrownBy(() -> service.pickUp(courier.getId()))
 				.isInstanceOfSatisfying(RideConflict.class,
@@ -124,7 +124,7 @@ class RideConcurrencyIT {
 	@RepeatedTest(3)
 	void pickingUpWhileTheReservationExpiresLeavesTheBicycleFree() throws Exception {
 		Instant longAgo = Instant.now().minus(Duration.ofMinutes(31));
-		Long reservation = reservations.save(new Reservation(courier, bicycle, longAgo)).getId();
+		Long reservation = reservations.save(new Reservation(courier, bicycle, longAgo, new BigDecimal("0.07"))).getId();
 
 		var results = race(() -> service.pickUp(courier.getId()), () -> {
 			reservationService.expire(reservation);

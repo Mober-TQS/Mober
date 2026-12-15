@@ -58,7 +58,7 @@ class BicycleMaintenanceTest {
 		Hub hub = new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3);
 		Bicycle bicycle = new Bicycle(BIKE, hub);
 		Usage usage = new Usage(courier, PICKED_UP_AT, Duration.ofHours(10));
-		Reservation reservation = new Reservation(courier, bicycle, PICKED_UP_AT);
+		Reservation reservation = new Reservation(courier, bicycle, PICKED_UP_AT, new BigDecimal("0.07"));
 		reservation.pickUp();
 		UsagePeriod period = new UsagePeriod(usage, bicycle, reservation, hub, PICKED_UP_AT);
 		bicycle.setStatus(BicycleStatus.EM_USO);

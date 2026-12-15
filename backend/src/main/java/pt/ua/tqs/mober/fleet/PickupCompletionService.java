@@ -22,20 +22,18 @@ class PickupCompletionService {
     private final UsagePeriodRepository periods;
     private final Clock clock;
     private final UsageProperties usageProperties;
-    private final BigDecimal price;
     private final BigDecimal lateFee;
 
     PickupCompletionService(UserRepository users, BicycleRepository bicycles, PickupAttemptRepository attempts,
             ReservationRepository reservations, DepositAuthorizationRepository deposits, UsageRepository rides,
             UsagePeriodRepository periods, Clock clock, UsageProperties usageProperties,
-            @Value("${mober.pricing.price-per-km:0.07}") BigDecimal price,
             @Value("${mober.pricing.late-fee-per-hour:2.00}") BigDecimal lateFee) {
-        if (price.signum() < 0 || lateFee.signum() < 0 || price.scale() > 2 || lateFee.scale() > 2) {
+        if (lateFee.signum() < 0 || lateFee.scale() > 2) {
             throw new IllegalArgumentException("Tarifas inválidas.");
         }
         this.users = users; this.bicycles = bicycles; this.attempts = attempts;
         this.reservations = reservations; this.deposits = deposits; this.rides = rides;
-        this.periods = periods; this.clock = clock; this.usageProperties = usageProperties; this.price = price; this.lateFee = lateFee;
+        this.periods = periods; this.clock = clock; this.usageProperties = usageProperties; this.lateFee = lateFee;
     }
 
     @Transactional
@@ -73,12 +71,13 @@ class PickupCompletionService {
         BigDecimal feePaid = pickupReservation != null && pickupReservation.getReservationFeeAmount() != null
                 ? pickupReservation.getReservationFeeAmount()
                 : BigDecimal.ZERO;
-        Usage ride = rides.saveAndFlush(new Usage(user, now, usageProperties.maxDuration(), price, lateFee, feePaid, depositKey));
+        Usage ride = rides.saveAndFlush(new Usage(user, now, usageProperties.maxDuration(), attempt.getPricePerKm(), lateFee, feePaid, depositKey));
         periods.save(new UsagePeriod(ride, bicycle, pickupReservation, pickupHub, now));
         bicycle.releasePickup(key.toString());
         bicycle.clearLastPosition();
         bicycle.setCurrentHub(null);
         bicycle.setStatus(BicycleStatus.EM_USO);
+        bicycle.setLockState(Bicycle.LockState.UNLOCKED);
         attempt.complete(ride);
         return ride.getId();
     }

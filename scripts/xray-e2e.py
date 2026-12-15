@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 REQUIREMENTS = {
     "AccountWebIT": 38,
     "HubDiscoveryWebIT": 37,
+    "PricingWebIT": 121,
     "ReservationWebIT": 54,
     "ReturnAvailabilityWebIT": 116,
 }

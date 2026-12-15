@@ -21,7 +21,6 @@ import pt.ua.tqs.mober.user.UserRepository;
 @Service
 class RideReturnService {
 
-    private static final BigDecimal DEFAULT_PRICE_PER_KM = new BigDecimal("0.07");
     private static final BigDecimal DEFAULT_LATE_FEE_PER_HOUR = new BigDecimal("2.00");
     /** Prefixos das chaves de pagamento: cada operação tem o seu espaço de chaves. */
     static final String RETURN_KEY_PREFIX = "return:";
@@ -110,10 +109,9 @@ class RideReturnService {
                 .map(UsagePeriod::getDistanceKm)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal pricePerKm = usage.getPricePerKm() != null ? usage.getPricePerKm() : DEFAULT_PRICE_PER_KM;
         BigDecimal lateFeePerHour = usage.getLateFeePerHour() != null ? usage.getLateFeePerHour() : DEFAULT_LATE_FEE_PER_HOUR;
 
-        BigDecimal distanceCost = rawDistanceKm.multiply(pricePerKm).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal distanceCost = rawDistanceKm.multiply(usage.getPricePerKm()).setScale(2, RoundingMode.HALF_UP);
         BigDecimal lateFee = computeLateFee(usage.getReturnDueAt(), now, lateFeePerHour);
         BigDecimal totalCost = distanceCost.add(lateFee).setScale(2, RoundingMode.HALF_UP);
         BigDecimal feePaid = usage.getReservationFeePaid() != null ? usage.getReservationFeePaid() : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -180,7 +178,6 @@ class RideReturnService {
                 .map(UsagePeriod::getDistanceKm)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal distanceKm = rawDistanceKm.setScale(2, RoundingMode.HALF_UP);
-        BigDecimal pricePerKm = usage.getPricePerKm() != null ? usage.getPricePerKm() : DEFAULT_PRICE_PER_KM;
         BigDecimal lateFeeAmount = usage.getLateFeeAmount() != null
                 ? usage.getLateFeeAmount().setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -217,7 +214,7 @@ class RideReturnService {
         return new RideReturnSummaryView(
                 usage.getId(),
                 distanceKm,
-                pricePerKm,
+                usage.getPricePerKm(),
                 lateFeeAmount,
                 reservationFeeApplied,
                 totalCost,

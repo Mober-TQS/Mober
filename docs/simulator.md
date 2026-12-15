@@ -90,8 +90,8 @@ Todas as mensagens seguem a especificação JSON Schema v1.0.0.
 * **Tópicos para enviar comandos:** `fleet/mober-fleet-01/vehicles/{vehicleId}/commands/{unlock|lock|ping}`
 * **Tópico de resposta:** `fleet/mober-fleet-01/vehicles/{vehicleId}/responses`
 * **Comportamento:**
-  * `unlock`: Destranca a bicicleta e inicia viagem para outro hub (rejeitado se tiver avaria ativa).
-  * `lock`: Tranca a bicicleta no hub (rejeitado se estiver a meio de uma viagem).
+  * `unlock`: Destranca a bicicleta e inicia viagem para outro hub (rejeitado se tiver avaria ativa). Se a bicicleta estiver em pausa a meio de uma viagem, retoma a viagem onde parou e publica `LOCK_CHANGED` (`unlocked`).
+  * `lock`: Tranca a bicicleta no hub. A meio de uma viagem, faz um bloqueio temporário (US-EST-04): a bicicleta fica parada no sítio, com `lockState: locked`, mantém a viagem e publica `LOCK_CHANGED` (`locked`).
   * `ping`: Verifica a conectividade do veículo (responde `COMPLETED`).
 
 ---

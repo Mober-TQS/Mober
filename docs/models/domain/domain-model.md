@@ -111,9 +111,9 @@ Cada utilização pertence a um utilizador e compreende um ou vários períodos 
 
 ### Distância e preço numa troca
 
-O preço por quilómetro é fixado no início da utilização e guardado nessa utilização. Se o preço do serviço mudar enquanto a utilização decorre, mantém-se o preço inicial até ao seu encerramento. Uma troca não inicia uma nova tarifa nem uma nova caução.
+O preço por quilómetro e a caução ficam fixos ao reservar ou, sem reserva, ao pedir o levantamento, e o preço é guardado na utilização. Se o administrador alterar os valores depois disso, mantêm-se os aceites até ao encerramento. Uma troca não inicia uma nova tarifa nem uma nova caução.
 
-Cada período regista separadamente a distância percorrida na respetiva bicicleta. Para calcular o custo da utilização, somam-se as distâncias de todos os seus períodos e multiplica-se o total pelo preço guardado no início. As distâncias anteriores não são apagadas nem reiniciadas na troca. Os quilómetros acumulados de cada bicicleta são mantidos separadamente para a manutenção.
+Cada período regista separadamente a distância percorrida na respetiva bicicleta. Para calcular o custo da utilização, somam-se as distâncias de todos os seus períodos e multiplica-se o total pelo preço guardado na utilização, arredondando apenas o resultado ao cêntimo. As distâncias anteriores não são apagadas nem reiniciadas na troca. Os quilómetros acumulados de cada bicicleta são mantidos separadamente para a manutenção.
 
 Exemplo sem atraso: na mesma utilização, o estafeta percorre 10 km na bicicleta A e 5 km na substituta B. A utilização conserva os dois períodos e soma 15 km; com o preço inicial de 0,07 €/km, o custo da distância é 1,05 €. Se A for recolhida por avaria às 12:00 e B levantada às 12:20, entre esses instantes a utilização permanece ativa sem bicicleta atribuída. A eventual taxa de reserva inicial e a caução seguem as regras da secção Pagamento.
 
@@ -148,7 +148,7 @@ O atraso, por si só, não suspende automaticamente a conta nem declara abandono
 
 Após confirmar a recolha física por não devolução ou abandono, o operador regista no ticket a data, o local, o responsável e o motivo. O período termina sem hub de devolução, a utilização é encerrada e a bicicleta passa para `MANUTENÇÃO` para inspeção. Nessa situação, a caução é capturada no simulador e não é devolvida; o resultado fica registado como operação financeira. O pagamento é tratado separadamente; se não existir distância fiável, o valor fica pendente de apuramento. Se estiver em condições, o operador coloca a bicicleta num hub com vaga e regressa-a a `DISPONÍVEL`; caso contrário, trata a intervenção no ticket.
 
-Se concluir que a bicicleta foi perdida, o operador confirma manualmente a perda e regista a data, a sua identidade e o motivo. Nessa situação, os 10 € da caução são capturados no simulador e não são devolvidos; o resultado da operação é registado. Não há prazo automático para declarar a perda. A retenção não determina automaticamente outras cobranças nem apaga a dívida existente. Após a resolução, o operador pode reativar a conta. A caução capturada não é devolvida pela mera recuperação da bicicleta após recolha por não devolução ou abandono. O procedimento de encerramento da utilização sem recuperação física e o eventual tratamento de recuperação posterior ainda devem ser definidos; não se regista uma devolução que não ocorreu.
+Se concluir que a bicicleta foi perdida, o operador confirma manualmente a perda e regista a data, a sua identidade e o motivo. Nessa situação, o valor da caução é capturado no simulador e não é devolvido; o resultado da operação é registado. Não há prazo automático para declarar a perda. A retenção não determina automaticamente outras cobranças nem apaga a dívida existente. Após a resolução, o operador pode reativar a conta. A caução capturada não é devolvida pela mera recuperação da bicicleta após recolha por não devolução ou abandono. O procedimento de encerramento da utilização sem recuperação física e o eventual tratamento de recuperação posterior ainda devem ser definidos; não se regista uma devolução que não ocorreu.
 
 ## 6. Período de Uso
 
@@ -207,11 +207,13 @@ Operação financeira **simulada**, com tipo, valor e estado, associada ao utili
 | Duração máxima sem sobretaxa | 10 horas |
 | Sobretaxa de atraso | 2 € por cada hora de atraso iniciada |
 
+A caução e o preço por quilómetro da tabela valem até o administrador os alterar (US-ADM-04, ver [SCRUM-121](../../scrum-121.md)). A alteração aplica-se às reservas e aos levantamentos seguintes, não aos já aceites.
+
 ### Reserva e caução
 
 - A reserva inicial cobra 5 € no momento da confirmação. Se a cobrança falhar, a reserva não fica ativa e a bicicleta não fica retida. No levantamento, os 5 € são abatidos ao custo da utilização; se o custo for inferior, a diferença é reembolsada. Ao cancelar ou expirar sem levantamento, a taxa paga não é devolvida. Não há escalões de cancelamento.
 - O levantamento direto não tem taxa de reserva. Uma reserva de troca também não tem taxa nem penalização por expiração ou cancelamento.
-- No início da utilização é autorizada uma caução de 10 €; uma falha da autorização impede o início e não liberta a bicicleta como estando em uso. Uma troca mantém a mesma caução e utilização, sem nova autorização.
+- A caução é autorizada ao reservar ou, sem reserva, no levantamento, com o valor aceite pelo estafeta. No levantamento de uma reserva usa-se a autorização já feita. Uma falha da autorização impede a reserva ou o início, e a bicicleta não fica em uso. Se a reserva expirar sem levantamento, a caução é libertada. Uma troca mantém a mesma caução e utilização, sem nova autorização.
 - A caução é garantia: não é automaticamente custo da viagem. No fecho normal, é libertada após o pagamento final bem-sucedido. Na recolha por não devolução ou abandono, ou em caso de perda confirmada manualmente, é capturada conforme o fluxo de atraso. A recolha por avaria ou acidente reportado não implica por si só retenção. Danos e falhas de pagamento são analisados pelo operador; nenhuma retenção adicional é automática. As operações são simuladas.
 
 ### Custo final e atraso

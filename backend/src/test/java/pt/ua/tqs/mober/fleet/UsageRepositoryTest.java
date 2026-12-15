@@ -12,11 +12,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 
+import pt.ua.tqs.mober.pricing.Pricing;
+import pt.ua.tqs.mober.pricing.PricingService;
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** O que o levantamento e o fim da viagem deixam gravado (BR-EST08-02 e BR-EST08-07). */
 @DataJpaTest
@@ -55,7 +59,7 @@ class UsageRepositoryTest {
 		courier = entityManager.persist(new User("André", "andre@mober.test", "hash", Role.COURIER));
 		hub = entityManager.persist(new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3));
 		Bicycle bicycle = entityManager.persist(new Bicycle("mober-bike-0001", hub));
-		reservationId = entityManager.persist(new Reservation(courier, bicycle, NOW)).getId();
+		reservationId = entityManager.persist(new Reservation(courier, bicycle, NOW, new BigDecimal("0.07"))).getId();
 		bicycle.setStatus(BicycleStatus.RESERVADA);
 		bicycle.setBatteryPercent(new BigDecimal("90"));
 		entityManager.flush();
@@ -103,15 +107,22 @@ class UsageRepositoryTest {
 		assertThat(bicycle.isFaultBlocked()).isTrue();
 	}
 
+	/** A reserva deste cenário não tem caução autorizada: o levantamento usa a que está em vigor. */
+	private static PricingService pricing() {
+		var pricing = mock(PricingService.class);
+		when(pricing.current()).thenReturn(new Pricing(new BigDecimal("10.00"), new BigDecimal("0.07")));
+		return pricing;
+	}
+
 	private void pickUp() {
 		var clock = Clock.fixed(NOW, ZoneOffset.UTC);
         var properties = new UsageProperties(Duration.ofHours(10));
         var preparation = new PickupPreparationService(users, bicycles, usages, reservations, attempts,
-                new FleetProperties(new BigDecimal("75")), clock);
+                new FleetProperties(new BigDecimal("75")), clock, pricing(), deposits);
         var stages = new PickupStages(attempts, new SimulatedDepositService(deposits, clock, users), users,
-                commands, clock, Duration.ofSeconds(10), 3, new BigDecimal("10.00"));
+                commands, clock, Duration.ofSeconds(10), 3);
         var completion = new PickupCompletionService(users, bicycles, attempts, reservations, deposits,
-                usages, periods, clock, properties, new BigDecimal("0.07"), new BigDecimal("2.00"));
+                usages, periods, clock, properties, new BigDecimal("2.00"));
         var coordinator = new PickupUnlockCoordinator(stages, new PickupMqttTestConfig().confirmedUnlocks(),
                 completion, new PickupCompensationService(users, bicycles, attempts,
                         new SimulatedDepositService(deposits, clock, users)));

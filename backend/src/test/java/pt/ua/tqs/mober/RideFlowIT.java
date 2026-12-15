@@ -114,7 +114,7 @@ class RideFlowIT {
 				.containsEntry("status", "ATIVA")
 				.containsEntry("ended_at", null)
 				.containsEntry("active_user_id", courier.getId())
-				.containsEntry("price_per_km", new java.math.BigDecimal("0.11"))
+				.containsEntry("price_per_km", new java.math.BigDecimal("0.110"))
 				.containsEntry("late_fee_per_hour", new java.math.BigDecimal("3.25"));
 		assertThat(row("select * from deposit_authorization")).containsEntry("status", "AUTHORIZED");
 		assertThat(holds("select return_due_at - started_at = interval '10 hours' from usage")).isTrue();

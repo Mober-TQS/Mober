@@ -24,7 +24,7 @@ class ActiveRideController {
     record RideView(Long id, Instant startedAt, String bicycleFleetId, RideService.HubView hub, BigDecimal batteryPercent,
                     Instant batteryUpdatedAt, BatteryStatus batteryStatus, BatteryAlert batteryAlert,
                     BigDecimal distanceKm, BigDecimal estimatedCost, BigDecimal reservationFeeApplied,
-                    String depositStatus, BigDecimal depositAmount) { }
+                    String depositStatus, BigDecimal depositAmount, BigDecimal pricePerKm, String lockState) { }
     private final UsageRepository rides;
     private final UsagePeriodRepository periods;
     private final DepositAuthorizationRepository deposits;
@@ -61,8 +61,7 @@ class ActiveRideController {
                     .map(UsagePeriod::getDistanceKm)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal distanceKm = rawDistance.setScale(2, RoundingMode.HALF_UP);
-            BigDecimal pricePerKm = ride.getPricePerKm() != null ? ride.getPricePerKm() : new BigDecimal("0.07");
-            BigDecimal estimatedCost = rawDistance.multiply(pricePerKm).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal estimatedCost = rawDistance.multiply(ride.getPricePerKm()).setScale(2, RoundingMode.HALF_UP);
             BigDecimal reservationFeeApplied = ride.getReservationFeePaid() != null
                     ? ride.getReservationFeePaid().setScale(2, RoundingMode.HALF_UP)
                     : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
@@ -77,12 +76,15 @@ class ActiveRideController {
                 }
             }
 
+            String lockState = bike == null ? null
+                    : (bike.getLockState() == null ? Bicycle.LockState.UNKNOWN.name() : bike.getLockState().name());
             return ResponseEntity.ok(new RideView(ride.getId(), ride.getStartedAt(),
                     bike == null ? null : bike.getFleetId(),
                     period == null ? null : new RideService.HubView(period.getPickupHub().getIdentifier(), period.getPickupHub().getName()),
                     available ? bike.getBatteryPercent() : null,
                     available ? measuredAt : null, status, status == BatteryStatus.FRESH ? bike.batteryAlert() : null,
-                    distanceKm, estimatedCost, reservationFeeApplied, depositStatus, depositAmount));
+                    distanceKm, estimatedCost, reservationFeeApplied, depositStatus, depositAmount,
+                    ride.getPricePerKm(), lockState));
         }).orElseGet(() -> ResponseEntity.noContent().build());
     }
 }

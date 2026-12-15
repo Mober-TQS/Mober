@@ -31,7 +31,9 @@ class OpenApiIT {
 				.andExpect(jsonPath("$.paths['/api/auth/refresh']").exists())
 				.andExpect(jsonPath("$.paths['/api/users/me']").exists())
 				.andExpect(jsonPath("$.paths['/api/users']").exists())
-				.andExpect(jsonPath("$.paths['/api/users/{id}']").exists());
+				.andExpect(jsonPath("$.paths['/api/users/{id}']").exists())
+				.andExpect(jsonPath("$.paths['/api/pricing'].get").exists())
+				.andExpect(jsonPath("$.paths['/api/pricing'].put").exists());
 	}
 
 	@Test

@@ -18,6 +18,7 @@ O esquema é uma proposta lógica e não uma migração executável. Os instante
 | `REPORTE_AVARIA` | Problema comunicado pelo estafeta, classificado como avaria ou acidente. |
 | `TICKET_MANUTENCAO` | Ticket de avaria, acidente, revisão preventiva ou recolha por não devolução; inclui quilómetros na abertura e dados de eventual recolha. |
 | `PAGAMENTO` | Operações financeiras simuladas ligadas à reserva e/ou utilização. |
+| `ALTERACAO_TARIFAS` | Histórico das alterações da caução e do preço por quilómetro, com quem as fez e quando. |
 
 Cada utilizador tem um único papel. O papel é representado por uma coluna de `UTILIZADOR`, sem tabela própria.
 
@@ -62,7 +63,7 @@ O diagrama não representa todas as regras. Na implementação, garantem-se pelo
 12. **Recolha por não devolução:** ao atingir 12 horas de atraso face ao prazo efetivo, a utilização é destacada para análise, sem confirmar abandono nem executar recolha ou captura automaticamente. A abertura de um ticket não altera o estado nem fecha o período. A confirmação da recolha exige responsável autorizado, local e instante; fecha o período e a utilização sem hub de devolução e encaminha a bicicleta para `MANUTENCAO`, de forma consistente. O pagamento é separado e tentativas repetidas não duplicam o fecho ou a cobrança.
 13. **Revisão preventiva:** `quilometros_abertura` guarda a leitura fiável à criação do ticket. `quilometros_ultima_revisao` regista a referência fiável à conclusão de `REVISAO_PREVENTIVA`; os outros tipos não a alteram. A referência é zero apenas quando a bicicleta é conhecida como nova sem revisão; se desconhecida, fica nula. O aviso de revisão é dado aos 1 000 km desde a referência, sem criação automática de ticket. A atualização da revisão e do ticket deve ser transacional.
 
-O desenho usa colunas tarifárias na utilização e a taxa na reserva para preservar valores aplicados; os valores correntes de configuração e a forma de os gerir devem ser acordados na implementação. O prazo aplicado e as demais regras do [domain-model.md](../domain/domain-model.md) aplicam-se, mas não ficam garantidos apenas pelas cardinalidades.
+O desenho preserva os valores aplicados em colunas da reserva (taxa e preço por quilómetro) e da utilização. A caução e o preço em vigor são os da última linha de `ALTERACAO_TARIFAS` (a de maior `id`) ou, sem linhas, os iniciais da configuração. A tabela só recebe inserções e não tem relações: `alterado_por_id` guarda o identificador da conta sem chave estrangeira. O prazo aplicado e as demais regras do [domain-model.md](../domain/domain-model.md) aplicam-se, mas não ficam garantidos apenas pelas cardinalidades.
 
 ## Integração e limites
 - A relação entre a bicicleta e a leitura exige alinhar `identificador_frota` com `fleetId`/`vehicleId` do simulador. Antes de implementar, confirmar se um identificador é único globalmente ou se é necessária a combinação dos dois.
