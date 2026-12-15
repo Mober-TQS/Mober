@@ -49,6 +49,13 @@ class SimulatedDepositService {
         }).orElseGet(() -> deposits.saveAndFlush(new DepositAuthorization(operationKey, lockedUser, amount, clock.instant())));
     }
 
+    /** Uma caução já autorizada (a da reserva), sem autorizar outra. */
+    @Transactional
+    DepositAuthorization existing(String operationKey) {
+        return deposits.findByOperationKey(operationKey)
+                .orElseThrow(() -> new IllegalStateException("Caução inexistente."));
+    }
+
     @Transactional
     void release(String operationKey) {
         DepositAuthorization deposit = deposits.findByOperationKey(operationKey)

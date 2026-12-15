@@ -1,9 +1,11 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -19,7 +21,8 @@ import pt.ua.tqs.mober.OpenApiConfig;
 @RestController
 @RequestMapping("/api/rides/pickups")
 class PickupController {
-    record StartRequest(@NotNull UUID requestId, @NotBlank @Size(max = 64) String bicycleFleetId) { }
+    record StartRequest(@NotNull UUID requestId, @NotBlank @Size(max = 64) String bicycleFleetId,
+                        @Positive BigDecimal expectedPricePerKm, @Positive BigDecimal expectedDepositAmount) { }
     private final PickupRequestService service;
 
     PickupController(PickupRequestService service) { this.service = service; }
@@ -29,12 +32,13 @@ class PickupController {
     @ApiResponse(responseCode = "202", description = "Resultado pendente; consultar novamente pelo requestId.")
     @ApiResponse(responseCode = "400", description = "Pedido inválido.")
     @ApiResponse(responseCode = "404", description = "Bicicleta inexistente.")
-    @ApiResponse(responseCode = "409", description = "Bicicleta ou utilização em conflito.")
+    @ApiResponse(responseCode = "409", description = "Bicicleta ou utilização em conflito, ou tarifas alteradas (PRICE_CHANGED).")
     @Operation(summary = "Iniciar o levantamento de uma bicicleta",
             description = "Reutiliza o mesmo requestId para repetir o pedido. PENDING indica que o resultado ainda não é conhecido. MANUAL_REVIEW indica que a bicicleta tem de ser verificada no posto.",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
     ResponseEntity<PickupRequestService.View> start(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody StartRequest request) {
-        return response(service.start(request.requestId(), Long.valueOf(jwt.getSubject()), request.bicycleFleetId()));
+        return response(service.start(request.requestId(), Long.valueOf(jwt.getSubject()), request.bicycleFleetId(),
+                request.expectedDepositAmount(), request.expectedPricePerKm()));
     }
 
     @GetMapping("/{requestId}")

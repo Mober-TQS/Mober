@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.TelemetryReading;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -187,6 +188,21 @@ class TelemetryMessageParserTest {
 	void rejectsMalformedMessageId(String id) {
 		String payload = message("fleet-01", "bike-0042").replace("7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", id);
 		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload)).isEmpty();
+	}
+
+	@Test
+	void parsesOptionalLockStateWhenPresentAndReturnsNullWhenAbsent() {
+		String topic = "fleet/fleet-01/vehicles/bike-0042/telemetry";
+		TelemetryReading locked = parser.parse(topic, message("fleet-01", "bike-0042")).orElseThrow();
+		assertThat(locked.lockState()).isEqualTo(Bicycle.LockState.LOCKED);
+
+		TelemetryReading unlocked = parser.parse(topic,
+				message("fleet-01", "bike-0042").replace("\"locked\"", "\"unlocked\"")).orElseThrow();
+		assertThat(unlocked.lockState()).isEqualTo(Bicycle.LockState.UNLOCKED);
+
+		TelemetryReading absent = parser.parse(topic,
+				message("fleet-01", "bike-0042").replace("\"lockState\": \"locked\", ", "")).orElseThrow();
+		assertThat(absent.lockState()).isNull();
 	}
 
 	static String message(String fleetId, String vehicleId) {

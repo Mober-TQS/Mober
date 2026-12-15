@@ -89,7 +89,9 @@ const Mober = (() => {
   async function errorDetails(response) {
     try {
       const body = await response.json();
-      if (body && body.detail) return { message: body.detail, code: body.code };
+      if (body && (body.detail || body.code)) {
+        return { message: body.detail || "", code: body.code || "" };
+      }
     } catch (e) {
       // resposta sem JSON: usa a mensagem por omissão
     }
@@ -105,6 +107,16 @@ const Mober = (() => {
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
     activeRide: () => request("/api/rides/me/active"),
+    lockActiveRide: () => request("/api/rides/me/lock", { method: "POST" }),
+    unlockActiveRide: () => request("/api/rides/me/unlock", { method: "POST" }),
+    reportFault: (description, latitude = null, longitude = null) => {
+      const body = { description };
+      if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+        body.latitude = latitude;
+        body.longitude = longitude;
+      }
+      return request("/api/fault-reports", { method: "POST", body: JSON.stringify(body) });
+    },
     returnRide: (hubId, idempotencyKey) => request("/api/rides/me/return", {
       method: "POST",
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
@@ -115,13 +127,19 @@ const Mober = (() => {
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
     }),
     payments: () => request("/api/payments/me"),
-    startPickup: (requestId, bicycleFleetId) => request("/api/rides/pickups", {
-      method: "POST", body: JSON.stringify({ requestId, bicycleFleetId }),
-    }),
+    pricing: () => request("/api/pricing"),
+    updatePricing: (depositAmount, pricePerKm) =>
+      request("/api/pricing", { method: "PUT", body: JSON.stringify({ depositAmount, pricePerKm }) }),
+    // expected*: os valores que o estafeta viu; se já não forem os atuais, o servidor recusa com PRICE_CHANGED
+    startPickup: (requestId, bicycleFleetId, { expectedPricePerKm, expectedDepositAmount } = {}) =>
+      request("/api/rides/pickups", {
+        method: "POST",
+        body: JSON.stringify({ requestId, bicycleFleetId, expectedPricePerKm, expectedDepositAmount }),
+      }),
     pickupStatus: (requestId) => request("/api/rides/pickups/" + encodeURIComponent(requestId)),
     activeReservation: () => request("/api/reservations/me/active"),
-    reserve: (bicycleFleetId) => request("/api/reservations", {
-      method: "POST", body: JSON.stringify({ bicycleFleetId }),
+    reserve: (bicycleFleetId, { expectedPricePerKm, expectedDepositAmount } = {}) => request("/api/reservations", {
+      method: "POST", body: JSON.stringify({ bicycleFleetId, expectedPricePerKm, expectedDepositAmount }),
     }),
     listBicycles: () => request("/api/bicycles"),
     listHubs: () => request("/api/hubs"),
@@ -185,6 +203,7 @@ const Mober = (() => {
     COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
     OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
     ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-dashboard.html", "Painel"],
+      ["admin-pricing.html", "Tarifas"],
       ["profile.html", "Perfil"]],
   };
 
