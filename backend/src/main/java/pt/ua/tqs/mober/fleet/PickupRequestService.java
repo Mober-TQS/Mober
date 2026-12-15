@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -34,9 +35,10 @@ class PickupRequestService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    View start(UUID requestId, Long userId, String bicycleFleetId) {
+    View start(UUID requestId, Long userId, String bicycleFleetId,
+            BigDecimal expectedDepositAmount, BigDecimal expectedPricePerKm) {
         try {
-            preparation.prepare(requestId, userId, bicycleFleetId);
+            preparation.prepare(requestId, userId, bicycleFleetId, expectedDepositAmount, expectedPricePerKm);
         } catch (PickupBicycleNotFound ex) {
             throw new PickupNotFound(ex.getMessage());
         } catch (PickupKeyConflict | DataIntegrityViolationException ex) {

@@ -52,10 +52,28 @@ let retryBusy = false;
 let retryMessage = "";
 let retryError = false;
 let retryPaymentKey = null;
+let pricing = null;
+let pricingLoading = true;
+let pricingRequestId = 0;
 
 const formatEur = (value) => `${Number(value ?? 0).toFixed(2).replace(".", ",")} €`;
 const formatKm = (value) => `${Number(value ?? 0).toFixed(2)} km`;
+// 3 casas: com 2, o preço mínimo (0,001) apareceria como 0,00
+const formatRate = (value) => `${Number(value ?? 0).toFixed(3).replace(".", ",")} €/km`;
 
+// Valores que o estafeta está a ver: os da reserva ativa ou, sem reserva, os em vigor
+const shownTerms = () => activeReservation
+  ? {
+    pricePerKm: activeReservation.pricePerKm,
+    depositAmount: activeReservation.depositAmount ?? pricing?.depositAmount,
+  }
+  : pricing;
+
+// Os mesmos valores, no formato em que são enviados (e guardados) para o servidor os confirmar
+const acceptedTerms = (terms) => ({
+  expectedPricePerKm: terms.pricePerKm,
+  expectedDepositAmount: terms.depositAmount,
+});
 
 const notice = (message, error = false) => {
   $("notice").textContent = message;
@@ -233,14 +251,14 @@ function showDetails() {
       const button = make("button", "", "Reservar");
       button.type = "button";
       button.setAttribute("aria-label", `Reservar bicicleta ${bike.fleetId}`);
-      button.disabled = !reservationKnown || reservationPending || !!activeReservation;
+      button.disabled = !reservationKnown || reservationPending || !!activeReservation || !pricing;
       button.addEventListener("click", () => reserve(bike.fleetId));
       item.append(button);
       if (!activeReservation) {
         const pickupButton = make("button", "ghost", "Levantar");
         pickupButton.type = "button";
         pickupButton.setAttribute("aria-label", `Levantar bicicleta ${bike.fleetId}`);
-        pickupButton.disabled = !reservationKnown || !rideKnown || !pickupStorageAvailable || !!activeRide || !!pickup || pickupBusy;
+        pickupButton.disabled = !reservationKnown || !rideKnown || !pickupStorageAvailable || !!activeRide || !!pickup || pickupBusy || !pricing;
         pickupButton.addEventListener("click", () => startPickup(bike.fleetId));
         item.append(pickupButton);
       }
@@ -249,7 +267,14 @@ function showDetails() {
   });
   box.append(list);
   if (courier) {
-    box.append(make("p", "muted", "Reserva: taxa de 5,00 € (descontada na viagem) e caução temporária de 10,00 €."));
+    const terms = shownTerms();
+    const fee = "Reserva: taxa de 5,00 € (descontada na viagem)";
+    const unknown = pricingLoading
+      ? "A obter o preço e a caução…"
+      : "Não foi possível obter o preço e a caução. Atualiza para tentar novamente.";
+    box.append(make("p", "muted", Number.isFinite(terms?.depositAmount) && Number.isFinite(terms?.pricePerKm)
+      ? `${fee}, caução temporária de ${formatEur(terms.depositAmount)} e ${formatRate(terms.pricePerKm)}.`
+      : `${fee}. ${unknown}`));
   }
 }
 
@@ -263,7 +288,10 @@ function renderReservation() {
     const depositStatus = activeReservation.depositStatus || "AUTHORIZED";
     status.append(make("p", "", `Bicicleta ${activeReservation.bicycleFleetId} · ${activeReservation.hub.name}`));
     status.append(make("p", "", `Levanta até ${date.toLocaleString("pt-PT")}.`));
-    status.append(make("p", "", `Taxa de reserva: ${formatEur(fee)} · Caução: 10,00 € (${depositStatus}).`));
+    const { depositAmount, pricePerKm } = shownTerms();
+    const deposit = Number.isFinite(depositAmount) ? `${formatEur(depositAmount)} (${depositStatus})` : depositStatus;
+    status.append(make("p", "", `Taxa de reserva: ${formatEur(fee)} · Caução: ${deposit}.`));
+    if (Number.isFinite(pricePerKm)) status.append(make("p", "", `Preço: ${formatRate(pricePerKm)}.`));
     const button = make("button", "", "Levantar bicicleta reservada");
     button.type = "button";
     button.disabled = !rideKnown || !pickupStorageAvailable || !!activeRide || !!pickup || pickupBusy || reservationPending;
@@ -320,7 +348,7 @@ function renderReturnSummary() {
   }
   panel.hidden = false;
   details.replaceChildren(
-    make("p", "", `Distância percorrida: ${formatKm(returnSummary.distanceKm)} · Tarifa: ${formatEur(returnSummary.pricePerKm)}/km`),
+    make("p", "", `Distância percorrida: ${formatKm(returnSummary.distanceKm)} · Tarifa: ${formatRate(returnSummary.pricePerKm)}`),
     make("p", "", `Taxa de atraso: ${formatEur(returnSummary.lateFeeAmount)} · Taxa de reserva aplicada: ${formatEur(returnSummary.reservationFeeApplied)}`),
     make("p", "", `Custo total: ${formatEur(returnSummary.totalCost)}`),
     make("p", "", `Valor cobrado: ${formatEur(returnSummary.chargedAmount)} · Valor reembolsado: ${formatEur(returnSummary.refundedAmount)}`),
@@ -425,7 +453,11 @@ function renderRide() {
       }
     }
     status.append(make("p", "", `Distância percorrida: ${formatKm(activeRide.distanceKm)} · Custo estimado: ${formatEur(activeRide.estimatedCost)}`));
-    status.append(make("p", "", `Caução: ${activeRide.depositStatus || "NONE"}`));
+    if (Number.isFinite(activeRide.pricePerKm)) status.append(make("p", "", `Preço: ${formatRate(activeRide.pricePerKm)}`));
+    const depositStatus = activeRide.depositStatus || "NONE";
+    status.append(make("p", "", depositStatus !== "NONE" && Number.isFinite(activeRide.depositAmount)
+      ? `Caução: ${formatEur(activeRide.depositAmount)} (${depositStatus})`
+      : `Caução: ${depositStatus}`));
   } else status.append(make("p", "", "Não tens uma utilização ativa."));
   renderRideLock();
   renderReturnControls();
@@ -443,6 +475,26 @@ function renderRide() {
   message.replaceChildren();
   if (pickupMessage) message.append(make("p", pickupError ? "msg error" : "msg", pickupMessage));
   renderReservation();
+}
+
+async function loadPricing() {
+  const current = ++pricingRequestId;
+  pricingLoading = true;
+  let result = null;
+  try {
+    result = await Mober.api.pricing();
+  } catch {
+    // Sem resposta, os valores são desconhecidos: não se aceita reserva nem levantamento direto
+  }
+  if (current !== pricingRequestId) return;
+  pricingLoading = false;
+  pricing = Number.isFinite(result?.pricePerKm) && Number.isFinite(result?.depositAmount) ? result : null;
+  renderReservation();
+}
+
+// Tudo o que um levantamento, uma devolução, uma recusa ou a expiração da reserva podem ter mudado
+async function reloadAll() {
+  await Promise.all([loadRide(), loadReservation(), loadPricing(), load()]);
 }
 
 async function loadRide() {
@@ -495,7 +547,7 @@ async function applyPickupResult(result) {
   savePickup(null);
   pickupError = result.outcome === "REJECTED";
   pickupMessage = pickupError ? "O levantamento foi recusado. Escolhe outra bicicleta ou tenta mais tarde." : "Levantamento concluído. Boa viagem!";
-  await Promise.all([loadRide(), loadReservation(), load()]);
+  await reloadAll();
 }
 
 async function checkPickup() {
@@ -510,13 +562,14 @@ async function checkPickup() {
       // O primeiro POST pode não ter chegado ao servidor; repete a mesma referência.
       if (error.status !== 404) throw error;
       try {
-        result = await Mober.api.startPickup(pickup.requestId, pickup.bicycleFleetId);
+        // Repete com os valores guardados, que foram os aceites, e não com os atuais
+        result = await Mober.api.startPickup(pickup.requestId, pickup.bicycleFleetId, pickup);
       } catch (retryError) {
         if ([400, 403, 404, 409].includes(retryError.status)) {
           savePickup(null);
           pickupError = true;
           pickupMessage = retryError.message || "Não foi possível iniciar o levantamento.";
-          await Promise.all([loadRide(), loadReservation(), load()]);
+          await reloadAll();
           return;
         }
         throw retryError;
@@ -546,7 +599,8 @@ function newPickupRequestId() {
 }
 
 async function startPickup(bicycleFleetId) {
-  if (!rideKnown || !pickupStorageAvailable || activeRide || pickup || pickupBusy || !reservationKnown) return;
+  const terms = shownTerms();
+  if (!rideKnown || !pickupStorageAvailable || activeRide || pickup || pickupBusy || !reservationKnown || !terms) return;
   try {
     const existing = window.localStorage.getItem(pickupStorageKey);
     if (existing !== null) {
@@ -559,7 +613,7 @@ async function startPickup(bicycleFleetId) {
       return;
     }
     const requestId = newPickupRequestId();
-    savePickup({ requestId, bicycleFleetId });
+    savePickup({ requestId, bicycleFleetId, ...acceptedTerms(terms) });
   } catch {
     pickupError = true;
     pickupMessage = "Não foi possível guardar a referência do levantamento. Verifica as definições do navegador.";
@@ -571,14 +625,14 @@ async function startPickup(bicycleFleetId) {
   pickupMessage = "A iniciar o levantamento…";
   renderRide();
   try {
-    await applyPickupResult(await Mober.api.startPickup(pickup.requestId, bicycleFleetId));
+    await applyPickupResult(await Mober.api.startPickup(pickup.requestId, bicycleFleetId, pickup));
   } catch (error) {
     // As respostas 4xx são definitivas. Em falhas de rede ou 5xx o resultado pode ser desconhecido.
     if ([400, 403, 404, 409].includes(error.status)) {
       savePickup(null);
       pickupMessage = error.message || "Não foi possível iniciar o levantamento.";
       pickupError = true;
-      await Promise.all([loadRide(), loadReservation(), load()]);
+      await reloadAll();
     } else {
       pickupMessage = "Não foi possível confirmar o levantamento. Vamos tentar novamente; não inicies outro pedido.";
       pickupError = true;
@@ -595,8 +649,7 @@ function scheduleExpirationCheck(reservation) {
   const delay = Date.parse(reservation.expiresAt) - Date.now();
   if (Number.isFinite(delay) && delay > 0) {
     expirationTimer = window.setTimeout(async () => {
-      await loadReservation();
-      await load();
+      await reloadAll();
       // A libertação física pode ocorrer depois do prazo, até à próxima execução periódica.
       window.setTimeout(load, 16000);
       window.setTimeout(load, 61000);
@@ -625,32 +678,36 @@ async function loadReservation() {
 }
 
 async function reserve(fleetId) {
-  if (reservationPending || !reservationKnown || activeReservation) return;
+  if (reservationPending || !reservationKnown || activeReservation || !pricing) return;
+  const accepted = acceptedTerms(pricing);
   reservationPending = true;
   reservationMessage = "A reservar bicicleta…";
   reservationError = false;
   renderReservation();
+  let refused = false;
   try {
-    const result = await Mober.api.reserve(fleetId);
+    const result = await Mober.api.reserve(fleetId, accepted);
     ++reservationRequestId;
     activeReservation = result;
     reservationKnown = true;
     reservationMessage = "Reserva confirmada.";
     scheduleExpirationCheck(result);
   } catch (error) {
+    refused = true;
     const message = error.code === "ACTIVE_RESERVATION_EXISTS"
       ? "Já tens uma reserva ativa."
       : error.code === "BICYCLE_NOT_ELIGIBLE"
         ? "Esta bicicleta deixou de estar disponível. Escolhe outra."
         : error.message || "Não foi possível reservar a bicicleta.";
     // Mesmo após erro de rede, a reserva pode ter sido criada no servidor.
-    await loadReservation();
+    await reloadAll();
     reservationMessage = message;
     reservationError = true;
   } finally {
     reservationPending = false;
     renderReservation();
-    await load();
+    // Depois de uma recusa, os postos já foram recarregados
+    if (!refused) await load();
   }
 }
 
@@ -813,7 +870,7 @@ async function returnBike(hubId) {
     retryError = false;
     returnMode = false;
     renderReturnSummary();
-    await Promise.all([loadRide(), loadReservation(), load()]);
+    await reloadAll();
   } catch (error) {
     // As respostas 4xx são definitivas. Em falhas de rede ou 5xx a chave é mantida para repetir.
     if ([400, 403, 404, 409].includes(error.status)) saveReturn(null);
@@ -871,7 +928,7 @@ $("return-mode").addEventListener("click", async () => {
 });
 
 $("refresh").addEventListener("click", async () => {
-  await Promise.all([load(), ...(courier ? [loadReservation(), loadRide(), checkPickup()] : [])]);
+  await (courier ? Promise.all([reloadAll(), checkPickup()]) : load());
 });
 
 $("location").addEventListener("click", async () => {
@@ -948,6 +1005,8 @@ if (session) {
       pickupError = true;
       rideKnown = false;
     }
+    // Sem await: os postos, a reserva e um levantamento pendente não dependem das tarifas
+    void loadPricing();
     await Promise.all([loadReservation(), loadRide()]);
     if (pickup) await checkPickup();
     window.setInterval(loadRide, 10000);

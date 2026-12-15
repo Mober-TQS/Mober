@@ -114,6 +114,7 @@ class RideControllerTest {
 		UsagePeriod period = org.mockito.Mockito.mock(UsagePeriod.class);
 		Bicycle bicycle = org.mockito.Mockito.mock(Bicycle.class);
 		when(usage.getId()).thenReturn(3L);
+		when(usage.getPricePerKm()).thenReturn(new java.math.BigDecimal("0.07"));
 		when(period.getBicycle()).thenReturn(bicycle);
 		when(period.getPickupHub()).thenReturn(new Hub("hub-forum", "Fórum", java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, 3));
 		when(bicycle.getFleetId()).thenReturn("bike-1");

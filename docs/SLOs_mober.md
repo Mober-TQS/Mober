@@ -94,7 +94,7 @@
   * **Zero duplas cobranças:** O envio repetido do mesmo pedido com a mesma chave de identificação (*Idempotency-Key*) nunca resulta em dois débitos no cartão.
   * **Tempo de pagamento:** Respostas em $\le 1{,}2\text{ s}$ ($p95$), cortando ligações pendentes ao fim de $3\text{ s}$ para evitar bloqueios.
   * **Correção automática:** Pelo menos $99{,}9\%$ dos pagamentos ou cauções interrompidos por problemas de rede são regularizados automaticamente em $\le 5\text{ min}$.
-  * **Preço por quilómetro real:** O valor da viagem baseia-se unicamente nos quilómetros medidos pela telemetria do servidor, aplicando o tarifário fixado no arranque da viagem.
+  * **Preço por quilómetro real:** O valor da viagem baseia-se unicamente nos quilómetros medidos pela telemetria do servidor, aplicando o preço por quilómetro fixado ao reservar ou, sem reserva, ao pedir o levantamento.
 * **Critério de rejeição:** Tolerância zero para faturas com quilómetros incorretos ou cobranças duplas.
 
 ---

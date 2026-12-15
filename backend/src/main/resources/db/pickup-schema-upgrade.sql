@@ -17,7 +17,7 @@ BEGIN
             'DESBLOQUEIO_CONFIRMADO', 'CONCLUIDA', 'RECUSADA'));
 
     -- Aceita CAPTURED (caução capturada, SCRUM-112) em esquemas criados antes deste estado.
-    ALTER TABLE deposit_authorization
+    ALTER TABLE IF EXISTS deposit_authorization
         DROP CONSTRAINT IF EXISTS deposit_authorization_status_check,
         ADD CONSTRAINT deposit_authorization_status_check CHECK (status IN (
             'AUTHORIZED', 'RELEASED', 'CAPTURED'));
@@ -25,6 +25,41 @@ BEGIN
     -- O ddl-auto=update tenta ADD COLUMN ... NOT NULL sem valor por omissão, o que falha com períodos já
     -- existentes. Os períodos anteriores ficam com distância 0: não há posições GPS guardadas para a calcular.
     ALTER TABLE usage_period ADD COLUMN IF NOT EXISTS distance_km numeric(10,4) NOT NULL DEFAULT 0;
+
+    -- Preço aceite na reserva (SCRUM-121). As reservas anteriores ficam com 0,07, o valor em vigor na altura.
+    ALTER TABLE IF EXISTS reservation ADD COLUMN IF NOT EXISTS price_per_km numeric(11,3) NOT NULL DEFAULT 0.07;
+
+    -- Valores aceites no pedido de levantamento. As tentativas anteriores ficam com os que estavam em vigor.
+    ALTER TABLE pickup_attempt
+        ADD COLUMN IF NOT EXISTS price_per_km numeric(11,3) NOT NULL DEFAULT 0.07,
+        ADD COLUMN IF NOT EXISTS deposit_amount numeric(10,2) NOT NULL DEFAULT 10.00;
+
+    -- Tentativas com reserva que o código anterior deixou por autorizar: ficam com a caução e o preço da
+    -- reserva, para não ser autorizada uma segunda caução. Só corre se existirem todas as colunas usadas.
+    IF (SELECT count(*) FROM pg_attribute WHERE NOT attisdropped AND (
+            (attrelid = to_regclass('pickup_attempt')
+                AND attname IN ('user_id', 'bicycle_id', 'deposit_operation_key'))
+            OR (attrelid = to_regclass('reservation')
+                AND attname IN ('status', 'user_id', 'bicycle_id', 'deposit_operation_key'))
+            OR (attrelid = to_regclass('deposit_authorization')
+                AND attname IN ('operation_key', 'amount')))) = 9 THEN
+        UPDATE pickup_attempt a SET deposit_operation_key = r.deposit_operation_key,
+               deposit_amount = d.amount, price_per_km = r.price_per_km
+          FROM reservation r JOIN deposit_authorization d ON d.operation_key = r.deposit_operation_key
+         WHERE a.status = 'PREPARADA' AND a.deposit_operation_key IS NULL
+           AND r.status = 'ATIVA' AND r.user_id = a.user_id AND r.bicycle_id = a.bicycle_id;
+    END IF;
+
+    -- O preço passa a ter 3 casas: o Hibernate não alarga a coluna e 0,001 seria gravado como 0,00 sem erro.
+    -- As viagens sem preço ficam com 0,07, o valor em vigor na altura.
+    IF EXISTS (SELECT 1 FROM pg_attribute
+               WHERE attrelid = current_usage AND attname = 'price_per_km' AND NOT attisdropped) THEN
+        IF (SELECT format_type(atttypid, atttypmod) FROM pg_attribute
+            WHERE attrelid = current_usage AND attname = 'price_per_km') <> 'numeric(11,3)' THEN
+            ALTER TABLE usage ALTER COLUMN price_per_km TYPE numeric(11,3);
+        END IF;
+        UPDATE usage SET price_per_km = 0.07 WHERE price_per_km IS NULL;
+    END IF;
 
     IF legacy_usage IS NULL THEN
         RETURN;
@@ -55,7 +90,7 @@ BEGIN
         INSERT INTO usage (id, user_id, status, started_at, return_due_at, ended_at, active_user_id,
                            price_per_km, late_fee_per_hour)
         SELECT id, user_id, status, started_at, return_due_at, ended_at, active_user_id,
-               (to_jsonb(legacy)->>'price_per_km')::numeric, (to_jsonb(legacy)->>'late_fee_per_hour')::numeric
+               coalesce((to_jsonb(legacy)->>'price_per_km')::numeric, 0.07), (to_jsonb(legacy)->>'late_fee_per_hour')::numeric
         FROM fleet_usage legacy;
     END IF;
 

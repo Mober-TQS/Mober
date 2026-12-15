@@ -6,11 +6,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
+import pt.ua.tqs.mober.pricing.Pricing;
+import pt.ua.tqs.mober.pricing.PricingService;
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 
 @SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:pickup;DB_CLOSE_DELAY=-1", "spring.datasource.driver-class-name=org.h2.Driver", "spring.jpa.hibernate.ddl-auto=create-drop"})
 @Transactional
@@ -26,6 +31,7 @@ class PickupPreparationTest {
     @Autowired PickupCompletionService completion;
     @Autowired PickupCompensationService compensation;
     @Autowired DepositAuthorizationRepository deposits;
+    @MockitoSpyBean PricingService pricing;
     private User first;
     private User second;
 
@@ -42,11 +48,11 @@ class PickupPreparationTest {
     @Test
     void directPreparationIsIdempotentAndExcludesOtherOperations() {
         UUID key = UUID.randomUUID();
-        preparation.prepare(key, first.getId(), "pickup-bike");
-        preparation.prepare(key, first.getId(), "pickup-bike");
+        preparation.prepare(key, first.getId(), "pickup-bike", null, null);
+        preparation.prepare(key, first.getId(), "pickup-bike", null, null);
         assertThat(attempts.count()).isEqualTo(1);
         assertThat(bicycles.findByFleetId("pickup-bike").orElseThrow().isEligibleForBooking(new BigDecimal("75"))).isFalse();
-        assertThatThrownBy(() -> preparation.prepare(UUID.randomUUID(), second.getId(), "pickup-bike"))
+        assertThatThrownBy(() -> preparation.prepare(UUID.randomUUID(), second.getId(), "pickup-bike", null, null))
                 .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> reservations.create(second.getId(), "pickup-bike"))
                 .isInstanceOf(ReservationConflict.class);
@@ -54,10 +60,26 @@ class PickupPreparationTest {
                 .isInstanceOf(FleetException.NotAvailable.class);
     }
 
+    /** O que é comparado é o que fica guardado: uma segunda leitura das tarifas já podia trazer outros valores. */
+    @Test
+    void directPickupKeepsTheValuesThatWereConfirmed() {
+        doReturn(new Pricing(new BigDecimal("12.50"), new BigDecimal("0.095"))).when(pricing).confirm(any(), any());
+        doReturn(new Pricing(new BigDecimal("30.00"), new BigDecimal("0.200"))).when(pricing).current();
+        UUID key = UUID.randomUUID();
+
+        PickupAttempt attempt = preparation.prepare(key, first.getId(), "pickup-bike", null, null);
+        stages.authorizeAndPrepare(key, first.getId());
+
+        assertThat(attempt.getPricePerKm()).isEqualByComparingTo("0.095");
+        assertThat(attempt.getDepositAmount()).isEqualByComparingTo("12.50");
+        assertThat(deposits.findByOperationKey(key.toString()).orElseThrow().getAmount())
+                .isEqualByComparingTo("12.50");
+    }
+
     @Test
     void allowsOwnReservationAndPreservesItDuringPendingPickup() {
         var reservation = reservations.create(first.getId(), "pickup-bike");
-        preparation.prepare(UUID.randomUUID(), first.getId(), "pickup-bike");
+        preparation.prepare(UUID.randomUUID(), first.getId(), "pickup-bike", null, null);
         reservations.expire(reservation.id());
         assertThat(bicycles.findByFleetId("pickup-bike").orElseThrow().getStatus()).isEqualTo(BicycleStatus.RESERVADA);
         assertThat(attempts.count()).isEqualTo(1);
@@ -66,7 +88,7 @@ class PickupPreparationTest {
     @Test
     void rejectsAnotherUsersReservation() {
         reservations.create(first.getId(), "pickup-bike");
-        assertThatThrownBy(() -> preparation.prepare(UUID.randomUUID(), second.getId(), "pickup-bike"))
+        assertThatThrownBy(() -> preparation.prepare(UUID.randomUUID(), second.getId(), "pickup-bike", null, null))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(attempts.count()).isZero();
     }
@@ -74,7 +96,7 @@ class PickupPreparationTest {
     @Test
     void authorizesOnceAndRetainsUnknownUnlockForReconciliation() {
         UUID key = UUID.randomUUID();
-        preparation.prepare(key, first.getId(), "pickup-bike");
+        preparation.prepare(key, first.getId(), "pickup-bike", null, null);
         var command = stages.authorizeAndPrepare(key, first.getId());
         assertThat(command.vehicleId()).isEqualTo("pickup-bike");
         assertThat(stages.authorizeAndPrepare(key, first.getId())).isNull();
@@ -94,7 +116,7 @@ class PickupPreparationTest {
     void completesConfirmedReservedPickupExactlyOnce() {
         var reservation = reservations.create(first.getId(), "pickup-bike");
         UUID key = UUID.randomUUID();
-        preparation.prepare(key, first.getId(), "pickup-bike");
+        preparation.prepare(key, first.getId(), "pickup-bike", null, null);
         var command = stages.authorizeAndPrepare(key, first.getId());
         assertThatThrownBy(() -> completion.complete(key, first.getId())).isInstanceOf(IllegalStateException.class);
         stages.recordResult(key, first.getId(), command.commandId(),
@@ -112,7 +134,7 @@ class PickupPreparationTest {
     @Test
     void confirmedRejectionReleasesDepositAndBicycleIdempotently() {
         UUID key = UUID.randomUUID();
-        preparation.prepare(key, first.getId(), "pickup-bike");
+        preparation.prepare(key, first.getId(), "pickup-bike", null, null);
         var command = stages.authorizeAndPrepare(key, first.getId());
         var result = stages.recordResult(key, first.getId(), command.commandId(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.REJECTED, "UNKNOWN_VEHICLE"));
@@ -128,7 +150,7 @@ class PickupPreparationTest {
     @Test
     void reconciliationUsesNewCommandAndIgnoresOldResponse() {
         UUID key = UUID.randomUUID();
-        preparation.prepare(key, first.getId(), "pickup-bike");
+        preparation.prepare(key, first.getId(), "pickup-bike", null, null);
         var original = stages.authorizeAndPrepare(key, first.getId());
         stages.recordResult(key, first.getId(), original.commandId(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));
@@ -149,7 +171,7 @@ class PickupPreparationTest {
     @Test
     void successfulReconciliationCanCompletePickup() {
         UUID key = UUID.randomUUID();
-        preparation.prepare(key, first.getId(), "pickup-bike");
+        preparation.prepare(key, first.getId(), "pickup-bike", null, null);
         var original = stages.authorizeAndPrepare(key, first.getId());
         stages.recordResult(key, first.getId(), original.commandId(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));
@@ -162,7 +184,7 @@ class PickupPreparationTest {
     @Test
     void automaticReconciliationWaitsUntilPreviousCommandExpires() {
         UUID key = UUID.randomUUID();
-        preparation.prepare(key, first.getId(), "pickup-bike");
+        preparation.prepare(key, first.getId(), "pickup-bike", null, null);
         var original = stages.authorizeAndPrepare(key, first.getId());
         stages.recordResult(key, first.getId(), original.commandId(),
                 new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));

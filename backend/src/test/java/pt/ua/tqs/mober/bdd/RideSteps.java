@@ -52,6 +52,8 @@ public class RideSteps {
 		jdbc.update("delete from usage");
 		jdbc.update("delete from reservation");
 		jdbc.update("delete from deposit_authorization");
+		// As tarifas alteradas num cenário não podem passar para o seguinte
+		jdbc.update("delete from pricing_change");
 		paymentGateway.reset();
 		resetDepositService();
 	}

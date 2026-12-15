@@ -24,6 +24,13 @@ erDiagram
     RESERVA o|--o{ PAGAMENTO : associado
     UTILIZACAO o|--o{ PAGAMENTO : associado
 
+    ALTERACAO_TARIFAS {
+        bigint id PK
+        decimal caucao
+        decimal preco_km
+        bigint alterado_por_id "sem FK"
+        timestamp alterado_em
+    }
     UTILIZADOR {
         bigint id PK
         varchar nome
@@ -62,6 +69,7 @@ erDiagram
         varchar estado
         varchar finalidade
         decimal taxa_inicial
+        decimal preco_km_aplicado
     }
     UTILIZACAO {
         bigint id PK
