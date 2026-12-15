@@ -3,6 +3,8 @@ package pt.ua.tqs.mober.fleet;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.List;
+import java.util.ArrayList;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +29,10 @@ public class BicycleMaintenance {
 	private static final Logger LOG = LoggerFactory.getLogger(BicycleMaintenance.class);
 
 	private final BicycleRepository bicycles;
+	private final FaultOccurrenceRepository occurrences;
+	private final org.springframework.context.ApplicationEventPublisher events;
+
+	record FaultChanged(String fleetId) {}
 	private final UsagePeriodRepository periods;
 	private final UserRepository users;
 	private final FleetService fleet;
@@ -36,7 +42,10 @@ public class BicycleMaintenance {
 
 	BicycleMaintenance(BicycleRepository bicycles, UsagePeriodRepository periods, UserRepository users,
 			FleetService fleet, ReservationRepository reservations, PaymentService payments,
-			SimulatedDepositService deposits) {
+			SimulatedDepositService deposits, FaultOccurrenceRepository occurrences,
+			org.springframework.context.ApplicationEventPublisher events) {
+		this.events = events;
+		this.occurrences = occurrences;
 		this.bicycles = bicycles;
 		this.periods = periods;
 		this.users = users;
@@ -71,30 +80,80 @@ public class BicycleMaintenance {
 		});
 	}
 
-	/** A última avaria comunicada pela bicicleta que já foi tratada. */
-	public Optional<String> reportedFault(String fleetId) {
-		return bicycles.findReportedFault(fleetId);
+	public record Finding(DetectedFault detected, String code) {}
+
+	/** A fila é persistida sob o bloqueio da bicicleta e drenada no fim do levantamento. */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public List<Finding> applyFault(String fleetId, VehicleFault incoming, Instant now) {
+		Optional<Long> courier = findCourierWith(fleetId);
+		courier.ifPresent(users::findByIdForUpdate);
+		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId).orElse(null);
+		if (bicycle == null) return List.of();
+		// BR-TEL-09: a retirada é definitiva. Nem uma leitura saudável deve alterar o histórico.
+		if (bicycle.getStatus() == BicycleStatus.RETIRADA) {
+			if (incoming != null && incoming.code() != null) {
+				LOG.info("Avaria {} na bicicleta {}, que já foi retirada da frota", incoming.code(), fleetId);
+			}
+			return List.of();
+		}
+		Long id = bicycle.getId();
+		boolean deferred = bicycle.hasPendingPickup() || !findCourierWith(fleetId).equals(courier);
+		FaultOccurrence known = incoming == null || incoming.faultId() == null ? null
+				: occurrences.findByBicycleIdAndFaultId(id, incoming.faultId()).orElse(null);
+		if (deferred) {
+			if (incoming != null && known == null && incoming.code() != null) {
+				occurrences.save(new FaultOccurrence(id, incoming));
+			}
+			return List.of();
+		}
+		List<Finding> findings = new ArrayList<>();
+		for (FaultOccurrence entry : occurrences.findByBicycleIdAndPendingTrueOrderByObservedAtAscIdAsc(id)) {
+			process(bicycle, entry.reading(fleetId), entry, now, findings);
+			entry.processed();
+		}
+		if (incoming == null) return findings;
+		if (known == null) {
+			FaultOccurrence entry = new FaultOccurrence(id, incoming);
+			process(bicycle, incoming, entry, now, findings);
+			if (incoming.faultId() != null) {
+				entry.processed();
+				occurrences.save(entry);
+			}
+		} else if (incoming.faultId().equals(bicycle.reportedFaultId())) {
+			bicycle.registerFault(incoming.code(), timestamp(incoming, now), incoming.faultId());
+		} else if (known.awaitsConfirmationOf(incoming) && bicycle.getStatus() == BicycleStatus.EM_USO) {
+			confirmDelayedFault(bicycle, known, incoming, now);
+		}
+		return findings;
 	}
 
-	/**
-	 * Aplica o que a bicicleta diz sobre as suas avarias. Uma avaria nova impede reservas; se for crítica, também
-	 * termina a viagem em curso; e cancela a reserva, se houver uma. O estafeta não paga nada por isso. Devolve a
-	 * bicicleta se a avaria precisar de um ticket.
-	 *
-	 * <p>Bloqueia o estafeta e depois a bicicleta, pela mesma ordem da reserva e do levantamento. Se entretanto a
-	 * bicicleta mudou de mãos, ou se está a ser levantada, não faz nada: a leitura seguinte volta a dar a avaria.
-	 */
-	@Transactional(propagation = Propagation.MANDATORY)
-	public Optional<DetectedFault> applyFault(VehicleFault fault, Instant now) {
-		Optional<Long> courierId = findCourierWith(fault.fleetId());
-		courierId.ifPresent(users::findByIdForUpdate);
-		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fault.fleetId()).orElse(null);
-		// Um relógio adiantado não pode fazer com que as notícias seguintes pareçam antigas
-		Instant at = fault.timestamp().isAfter(now) ? now : fault.timestamp();
-		if (bicycle == null || bicycle.hasPendingPickup() || !findCourierWith(fault.fleetId()).equals(courierId)
-				|| !bicycle.registerFault(fault.code(), at) || fault.code() == null) {
-			return Optional.empty();
-		}
+	/** O ticket já existe. Só uma leitura mais recente pode terminar a viagem original. */
+	private void confirmDelayedFault(Bicycle bicycle, FaultOccurrence entry, VehicleFault fault, Instant now) {
+		periods.findByActiveBicycleIdForUpdate(bicycle.getId()).filter(entry::matches).ifPresent(period -> {
+			if (bicycle.registerFault(fault.code(), timestamp(fault, now), fault.faultId())) {
+				endRideForFree(bicycle, period, now);
+				entry.clearConfirmation();
+			}
+		});
+	}
+
+	private static Instant timestamp(VehicleFault fault, Instant now) {
+		return fault.timestamp().isAfter(now) ? now : fault.timestamp();
+	}
+
+	private void process(Bicycle bicycle, VehicleFault fault, FaultOccurrence entry, Instant now, List<Finding> findings) {
+		boolean changed = bicycle.registerFault(fault.code(), timestamp(fault, now), fault.faultId());
+		if (fault.code() == null || (!changed && fault.faultId() == null)) return;
+		// Uma ocorrência inédita atrasada merece ticket, sem substituir a leitura mais recente.
+		detect(bicycle, fault, now, changed).ifPresent(d -> {
+			if (!changed && fault.critical() && d.period() != null) {
+				entry.awaitConfirmation(d.period().getId());
+			}
+			findings.add(new Finding(d, fault.code()));
+		});
+	}
+
+	private Optional<DetectedFault> detect(Bicycle bicycle, VehicleFault fault, Instant now, boolean current) {
 		return switch (bicycle.getStatus()) {
 			// Também fora de serviço: sem ticket, a avaria seria dada como reparada no regresso ao serviço
 			case DISPONIVEL, SUSPEITA_AVARIA, MANUTENCAO -> {
@@ -108,16 +167,13 @@ public class BicycleMaintenance {
 			}
 			case EM_USO -> {
 				UsagePeriod period = periods.findByActiveBicycleIdForUpdate(bicycle.getId()).orElse(null);
-				if (fault.critical() && period != null) {
+				if (current && fault.critical() && period != null) {
 					endRideForFree(bicycle, period, now);
 				}
 				blockForFault(bicycle);
 				yield Optional.of(new DetectedFault(bicycle, period));
 			}
-			case RETIRADA -> {
-				LOG.info("Avaria {} na bicicleta {}, que já foi retirada da frota", fault.code(), fault.fleetId());
-				yield Optional.empty();
-			}
+			case RETIRADA -> Optional.empty();
 		};
 	}
 
@@ -166,7 +222,10 @@ public class BicycleMaintenance {
 	 * estado e o hub, para o operador saber onde a encontrar.
 	 */
 	public void blockForFault(Bicycle bicycle) {
-		bicycle.setFaultBlocked(true);
+		if (!bicycle.isFaultBlocked()) {
+			bicycle.setFaultBlocked(true);
+			events.publishEvent(new FaultChanged(bicycle.getFleetId()));
+		}
 	}
 
 	/**
@@ -179,7 +238,12 @@ public class BicycleMaintenance {
 	@Transactional(propagation = Propagation.MANDATORY)
 	public void returnToService(Bicycle bicycle, String hubIdentifier) {
 		switch (bicycle.getStatus()) {
-			case DISPONIVEL, EM_USO -> bicycle.setFaultBlocked(false);
+			case DISPONIVEL -> bicycle.setFaultBlocked(false);
+			case EM_USO -> {
+				occurrences.findByBicycleIdAndAwaitingPeriodIdIsNotNull(bicycle.getId())
+						.forEach(FaultOccurrence::clearConfirmation);
+				bicycle.setFaultBlocked(false);
+			}
 			case MANUTENCAO, SUSPEITA_AVARIA -> {
 				if (hubIdentifier == null || hubIdentifier.isBlank()) {
 					throw new FleetException.InvalidRequest("É obrigatório indicar o hub onde a bicicleta fica");
@@ -192,8 +256,11 @@ public class BicycleMaintenance {
 				bicycle.setStatus(BicycleStatus.DISPONIVEL);
 			}
 			default -> {
-				// RESERVADA ou RETIRADA: o fecho não mexe na bicicleta
+				return;
 			}
+		}
+		if (bicycle.repairPending()) {
+			events.publishEvent(new FaultChanged(bicycle.getFleetId()));
 		}
 	}
 }

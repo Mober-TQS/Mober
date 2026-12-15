@@ -91,7 +91,7 @@ class UsageRepositoryTest {
 		Instant reportedAt = NOW.plusSeconds(600);
 
 		new BicycleMaintenance(bicycles, periods, users, null, reservations, mock(PaymentService.class),
-				new SimulatedDepositService(deposits, Clock.fixed(reportedAt, ZoneOffset.UTC), users))
+				new SimulatedDepositService(deposits, Clock.fixed(reportedAt, ZoneOffset.UTC), users), mock(FaultOccurrenceRepository.class), event -> {})
 				.endRideForFault(courier.getId(), reportedAt);
 		entityManager.flush();
 		entityManager.clear();
@@ -124,10 +124,10 @@ class UsageRepositoryTest {
         var stages = new PickupStages(attempts, new SimulatedDepositService(deposits, clock, users), users,
                 commands, clock, Duration.ofSeconds(10), 3);
         var completion = new PickupCompletionService(users, bicycles, attempts, reservations, deposits,
-                usages, periods, clock, properties, new BigDecimal("2.00"));
+                usages, periods, clock, properties, new BigDecimal("2.00"), event -> {});
         var coordinator = new PickupUnlockCoordinator(stages, new PickupMqttTestConfig().confirmedUnlocks(),
                 completion, new PickupCompensationService(users, bicycles, attempts,
-                        new SimulatedDepositService(deposits, clock, users)));
+                        new SimulatedDepositService(deposits, clock, users), reservations, event -> {}));
         new RideService(new PickupRequestService(preparation, coordinator, stages), periods).pickUp(courier.getId());
 		entityManager.flush();
 		entityManager.clear();

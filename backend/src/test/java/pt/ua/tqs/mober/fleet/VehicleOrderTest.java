@@ -52,24 +52,24 @@ class VehicleOrderTest {
 
 	@Test
 	void aReturnedBicycleThatIsStillRidingIsParkedInTheHubOfTheReturn() {
-		assertThat(VehicleOrder.missing(bicycle, riding())).containsExactly(VehicleOrder.parkAt(hub));
+		assertThat(VehicleOrder.missing(bicycle, riding())).containsExactly(VehicleOrder.parkAt(hub, 0));
 	}
 
 	@Test
 	void aBicycleReturnedWhilePausedIsParkedToo() {
 		assertThat(VehicleOrder.missing(bicycle, reading(Bicycle.LockState.LOCKED, null, true)))
-				.containsExactly(VehicleOrder.parkAt(hub));
+				.containsExactly(VehicleOrder.parkAt(hub, 0));
 	}
 
 	@Test
 	void aBicycleMovedByTheAdministratorIsParkedInTheNewHub() {
-		assertThat(VehicleOrder.missing(bicycle, parkedAt("hub-estacao"))).containsExactly(VehicleOrder.parkAt(hub));
+		assertThat(VehicleOrder.missing(bicycle, parkedAt("hub-estacao"))).containsExactly(VehicleOrder.parkAt(hub, 0));
 	}
 
 	@Test
 	void anUnlockedBicycleAtItsOwnHubIsLockedThere() {
 		assertThat(VehicleOrder.missing(bicycle, reading(Bicycle.LockState.UNLOCKED, HUB, true)))
-				.containsExactly(VehicleOrder.parkAt(hub));
+				.containsExactly(VehicleOrder.parkAt(hub, 0));
 	}
 
 	/** A viagem é do estafeta: nem o sítio, nem o cadeado, nem o carregamento se corrigem a meio. */
@@ -124,19 +124,21 @@ class VehicleOrderTest {
 
 	// ---- reparação ----
 
+	private final UUID faultId = UUID.randomUUID();
+
 	private TelemetryReading parkedWith(String faultCode) {
 		return new TelemetryReading("bike-1", BigDecimal.valueOf(80), Instant.parse("2026-12-15T10:00:00Z"),
-				UUID.randomUUID(), null, null, Bicycle.LockState.LOCKED, HUB, null, faultCode);
+				UUID.randomUUID(), null, null, Bicycle.LockState.LOCKED, HUB, null, faultCode, faultCode == null ? null : faultId);
 	}
 
 	@Test
 	void afterTheOperatorClosesTheTicketTheBicycleIsToldItWasRepaired() {
-		bicycle.registerFault("BRAKE_WEAR", Instant.parse("2026-12-15T09:00:00Z"));
+		bicycle.registerFault("BRAKE_WEAR", Instant.parse("2026-12-15T09:00:00Z"), faultId);
 		bicycle.setFaultBlocked(true);
 		assertThat(VehicleOrder.missing(bicycle, parkedWith("BRAKE_WEAR"))).as("ticket por fechar").isEmpty();
 
 		bicycle.setFaultBlocked(false);
-		assertThat(VehicleOrder.missing(bicycle, parkedWith("BRAKE_WEAR"))).containsExactly(VehicleOrder.CLEAR_FAULT);
+		assertThat(VehicleOrder.missing(bicycle, parkedWith("BRAKE_WEAR"))).containsExactly(VehicleOrder.clearFault(faultId));
 		assertThat(VehicleOrder.missing(bicycle, parkedWith(null))).isEmpty();
 	}
 

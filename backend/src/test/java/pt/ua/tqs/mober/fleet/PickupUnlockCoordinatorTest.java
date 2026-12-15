@@ -18,15 +18,15 @@ class PickupUnlockCoordinatorTest {
         Instant expires = Instant.parse("2030-01-01T00:00:00Z");
         var result = new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null);
         var snapshot = new PickupStages.Snapshot(PickupAttempt.Status.DESBLOQUEIO_CONFIRMADO, command.toString());
-        when(stages.authorizeAndPrepare(key, 1L)).thenReturn(new PickupStages.Command(command, "bike-1", expires));
-        when(mqtt.unlock("bike-1", command, expires)).thenReturn(result);
+        when(stages.authorizeAndPrepare(key, 1L)).thenReturn(new PickupStages.Command(command, "bike-1", expires, 1L));
+        when(mqtt.unlock("bike-1", command, expires, 1L)).thenReturn(result);
         when(stages.recordResult(key, 1L, command, result)).thenReturn(snapshot);
         var completed = new PickupStages.Snapshot(PickupAttempt.Status.CONCLUIDA, command.toString());
         when(stages.status(key, 1L)).thenReturn(completed);
         assertThat(new PickupUnlockCoordinator(stages, mqtt, completion, compensation).start(key, 1L)).isEqualTo(completed);
         var order = inOrder(stages, mqtt);
         order.verify(stages).authorizeAndPrepare(key, 1L);
-        order.verify(mqtt).unlock("bike-1", command, expires);
+        order.verify(mqtt).unlock("bike-1", command, expires, 1L);
         order.verify(stages).recordResult(key, 1L, command, result);
         verify(completion).complete(key, 1L);
     }

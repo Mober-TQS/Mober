@@ -57,6 +57,10 @@ class MqttUnlockAdapter {
         return sendCommand(COMMAND_UNLOCK, Map.of(), vehicleId, commandId, expiresAt);
     }
 
+    Result unlock(String vehicleId, UUID commandId, Instant expiresAt, long version) {
+        return sendCommand(COMMAND_UNLOCK, Map.of("movementVersion", version), vehicleId, commandId, expiresAt);
+    }
+
     Result lock(String vehicleId, UUID commandId) {
         return lock(vehicleId, commandId, clock.instant().plus(timeout));
     }

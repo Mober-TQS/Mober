@@ -13,6 +13,8 @@ import pt.ua.tqs.mober.user.UserRepository;
 /** Conclusão local atómica depois do desbloqueio confirmado. */
 @Service
 class PickupCompletionService {
+    private final org.springframework.context.ApplicationEventPublisher events;
+
     private final UserRepository users;
     private final BicycleRepository bicycles;
     private final PickupAttemptRepository attempts;
@@ -27,7 +29,9 @@ class PickupCompletionService {
     PickupCompletionService(UserRepository users, BicycleRepository bicycles, PickupAttemptRepository attempts,
             ReservationRepository reservations, DepositAuthorizationRepository deposits, UsageRepository rides,
             UsagePeriodRepository periods, Clock clock, UsageProperties usageProperties,
-            @Value("${mober.pricing.late-fee-per-hour:2.00}") BigDecimal lateFee) {
+            @Value("${mober.pricing.late-fee-per-hour:2.00}") BigDecimal lateFee,
+            org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         if (lateFee.signum() < 0 || lateFee.scale() > 2) {
             throw new IllegalArgumentException("Tarifas inválidas.");
         }
@@ -53,7 +57,7 @@ class PickupCompletionService {
         if (deposit.getStatus() != DepositAuthorization.Status.AUTHORIZED) {
             throw new IllegalStateException("A caução não está autorizada.");
         }
-        if (rides.findByActiveUserId(userId).isPresent() || bicycle.isFaultBlocked()
+        if (rides.findByActiveUserId(userId).isPresent() || bicycle.isUseBlocked()
                 || bicycle.getCurrentHub() == null
                 || (bicycle.getStatus() != BicycleStatus.DISPONIVEL && bicycle.getStatus() != BicycleStatus.RESERVADA)) {
             throw new IllegalStateException("Levantamento confirmado requer reconciliação do estado da bicicleta.");
@@ -79,6 +83,7 @@ class PickupCompletionService {
         bicycle.setStatus(BicycleStatus.EM_USO);
         bicycle.setLockState(Bicycle.LockState.UNLOCKED);
         attempt.complete(ride);
+        events.publishEvent(new PickupReleased(bicycle.getFleetId()));
         return ride.getId();
     }
 }

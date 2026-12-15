@@ -7,11 +7,14 @@ import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -184,13 +187,40 @@ class TelemetryFaultServiceTest {
 		assertThat(bicycle().isFaultBlocked()).isFalse();
 	}
 
-	@Test
-	void aRetiredBicycleNeverReturnsSoItDoesNotGetATicket() {
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	@ExtendWith(OutputCaptureExtension.class)
+	void retiredBicycleOnlyLogsFaults(boolean withId, CapturedOutput output) {
 		FleetTestData.putInStateOfAnotherFlow(bicycles, BIKE, BicycleStatus.RETIRADA);
+		var id = withId ? java.util.UUID.randomUUID() : null;
+		var before = faultState();
 
-		theBicycleReports(CRITICAL);
+		faults.handle(new VehicleFault(BIKE, CRITICAL, true, clock, id));
+		faults.handle(new VehicleFault(BIKE, CRITICAL, true, clock.plusSeconds(1), id));
 
+		assertThat(output.getAll()).contains("Avaria " + CRITICAL + " na bicicleta " + BIKE);
 		assertThat(tickets.count()).isZero();
+		assertThat(jdbc.queryForObject("select count(*) from fault_occurrence where bicycle_id = ?",
+				Integer.class, bicycle().getId())).isZero();
+		assertThat(faultState()).isEqualTo(before);
+	}
+
+	@Test
+	void retiredBicyclePreservesFaultHistoryOnHealthyReading() {
+		FleetTestData.putInStateOfAnotherFlow(bicycles, BIKE, BicycleStatus.RETIRADA);
+		jdbc.update("update bicycle set reported_fault = ?, reported_fault_id = ?, reported_fault_at = ?",
+				WARNING, java.util.UUID.randomUUID(), Timestamp.from(clock));
+		var before = faultState();
+
+		theBicycleReports(null);
+
+		assertThat(faultState()).isEqualTo(before);
+		assertThat(tickets.count()).isZero();
+	}
+
+	private java.util.Map<String, Object> faultState() {
+		return jdbc.queryForMap("select status, fault_blocked, reported_fault, reported_fault_id, reported_fault_at "
+				+ "from bicycle where fleet_id = ?", BIKE);
 	}
 
 	@Test
@@ -322,6 +352,108 @@ class TelemetryFaultServiceTest {
 		jdbc.update("update bicycle set pending_pickup_key = null");
 		theBicycleReports(WARNING);
 		assertThat(tickets.count()).isEqualTo(1);
+	}
+
+	@Test
+	void outdatedClosureMustBeConfirmedAgain() {
+		theBicycleReports(WARNING);
+		Long id = tickets.findAll().getFirst().getId();
+		ticketService.claim(id, operatorId);
+		theBicycleReports(CRITICAL);
+		org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+				ticketService.close(id, operatorId, "Reparada", null, 0))
+				.isInstanceOf(TicketException.Conflict.class);
+		assertThat(bicycle().isFaultBlocked()).isTrue();
+		ticketService.close(id, operatorId, "Ambas reparadas", null, 1);
+		assertThat(bicycle().isFaultBlocked()).isFalse();
+	}
+
+	@Test
+	void aSecondTicketIsReusedWhenTheFirstIsFull() {
+		ticketService.create(BIKE, TicketType.AVARIA, "x".repeat(1000));
+		theBicycleReports(WARNING);
+		theBicycleReports(CRITICAL);
+		assertThat(tickets.findAll()).hasSize(2).anySatisfy(ticket ->
+				assertThat(ticket.getDescription()).contains(WARNING, CRITICAL));
+	}
+
+	@Test
+	void newOccurrenceOfSameCodeNeedsAnotherRepairEvenWithoutHealthyReading() {
+		var first = java.util.UUID.randomUUID();
+		faults.handle(new VehicleFault(BIKE, WARNING, false, clock, first));
+		theOperatorClosesTheTicket();
+		faults.handle(new VehicleFault(BIKE, WARNING, false, clock.plusSeconds(1), java.util.UUID.randomUUID()));
+		assertThat(tickets.count()).isEqualTo(2);
+		assertThat(bicycle().isFaultBlocked()).isTrue();
+		faults.handle(new VehicleFault(BIKE, WARNING, false, clock.plusSeconds(2), first));
+		assertThat(tickets.count()).isEqualTo(2);
+	}
+
+	@Test
+	void delayedCriticalFaultNeedsFreshConfirmationAndSettlesOnlyOnce() {
+		FleetTestData.startRide(context, courierId, BIKE);
+		var id = java.util.UUID.randomUUID();
+		faults.handle(new VehicleFault(BIKE, null, false, clock.plusSeconds(2)));
+		var delayed = new VehicleFault(BIKE, CRITICAL, true, clock, id);
+		faults.handle(delayed);
+		Ticket original = tickets.findAll().getFirst();
+		faults.handle(delayed);
+		faults.handle(new VehicleFault(BIKE, CRITICAL, true, clock.plusSeconds(1), id));
+		assertThat(bicycle().getStatus()).isEqualTo(BicycleStatus.EM_USO);
+		assertThat(text("select reported_fault from bicycle")).isNull();
+		assertThat(refunds()).isEmpty();
+
+		var fresh = new VehicleFault(BIKE, CRITICAL, true, clock.plusSeconds(3), id);
+		faults.handle(fresh);
+		assertTheRideEndedForFree();
+		faults.handle(fresh);
+		faults.handle(new VehicleFault(BIKE, CRITICAL, true, clock.plusSeconds(4), id));
+		assertTheRideEndedForFree();
+		assertThat(text("select reported_fault from bicycle")).isEqualTo(CRITICAL);
+		assertThat(jdbc.queryForObject("select reported_fault_id from bicycle", java.util.UUID.class)).isEqualTo(id);
+		assertThat(tickets.findAll()).singleElement().satisfies(ticket -> {
+			assertThat(ticket.getId()).isEqualTo(original.getId());
+			assertThat(ticket.descriptionVersion()).isEqualTo(original.descriptionVersion());
+			assertThat(ticket.getDescription()).containsOnlyOnce(CRITICAL);
+		});
+	}
+
+	@Test
+	void delayedCriticalFaultCannotInterruptRideAfterRepair() {
+		FleetTestData.startRide(context, courierId, BIKE);
+		var id = java.util.UUID.randomUUID();
+		faults.handle(new VehicleFault(BIKE, null, false, clock.plusSeconds(1)));
+		faults.handle(new VehicleFault(BIKE, CRITICAL, true, clock, id));
+		theOperatorClosesTheTicket();
+		faults.handle(new VehicleFault(BIKE, WARNING, false, clock.plusSeconds(2)));
+		faults.handle(new VehicleFault(BIKE, CRITICAL, true, clock.plusSeconds(4), id));
+		assertThat(bicycle().getStatus()).isEqualTo(BicycleStatus.EM_USO);
+		assertThat(refunds()).isEmpty();
+		assertThat(tickets.count()).isEqualTo(2);
+	}
+
+	@Test
+	void lateCriticalEventIsLoggedWithoutReplacingNewerReading() {
+		var id = java.util.UUID.randomUUID();
+		faults.handle(new VehicleFault(BIKE, WARNING, false, clock, id));
+		faults.handle(new VehicleFault(BIKE, WARNING, false, clock.plusSeconds(3), id));
+		faults.handle(new VehicleFault(BIKE, CRITICAL, true, clock.plusSeconds(1), java.util.UUID.randomUUID()));
+		assertThat(text("select reported_fault from bicycle")).isEqualTo(WARNING);
+		assertThat(tickets.findAll().getFirst().getDescription()).contains(CRITICAL);
+	}
+
+	@Test
+	void releaseDrainsPendingFaultsWithoutAnotherReading() {
+		jdbc.update("update bicycle set pending_pickup_key = 'pedido-1'");
+		theBicycleReports(WARNING);
+		theBicycleReports(CRITICAL);
+		assertThat(tickets.count()).isZero();
+		jdbc.update("update bicycle set pending_pickup_key = null");
+		new org.springframework.transaction.support.TransactionTemplate(
+				context.getBean(org.springframework.transaction.PlatformTransactionManager.class))
+				.executeWithoutResult(status -> context.publishEvent(new pt.ua.tqs.mober.fleet.PickupReleased(BIKE)));
+		assertThat(tickets.findAll()).singleElement().satisfies(ticket ->
+				assertThat(ticket.getDescription()).contains(WARNING, CRITICAL));
 	}
 
 	private void assertTheRideEndedForFree() {

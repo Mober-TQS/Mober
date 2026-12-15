@@ -32,6 +32,11 @@ public class TelemetryFaultSteps {
 				UUID.randomUUID(), null, null, null, null, null, code)));
 	}
 
+	@Quando("a bicicleta {string} confirma a ausência de avarias")
+	public void healthyReading(String fleetId) {
+		faults.handle(new VehicleFault(fleetId, null, false, clock.instant()));
+	}
+
 	@Então("há um só ticket aberto da bicicleta {string}, com origem na telemetria")
 	public void thereIsATelemetryTicket(String fleetId) {
 		assertThat(context.<Integer>read("$.length()")).isEqualTo(1);

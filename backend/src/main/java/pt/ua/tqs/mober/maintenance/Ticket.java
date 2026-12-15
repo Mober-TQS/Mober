@@ -56,6 +56,18 @@ public class Ticket {
 	@Column(nullable = false, length = MAX_DESCRIPTION)
 	private String description;
 
+	@Column(nullable = false, columnDefinition = "integer default 0")
+	private int descriptionVersion;
+
+	/** Uma nova ocorrência do mesmo problema também exige confirmação do operador. */
+	void confirmAgain() {
+		descriptionVersion++;
+	}
+
+	int descriptionVersion() {
+		return descriptionVersion;
+	}
+
 	@Column(nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -120,6 +132,7 @@ public class Ticket {
 			return false;
 		}
 		this.description = extended;
+		descriptionVersion++;
 		return true;
 	}
 

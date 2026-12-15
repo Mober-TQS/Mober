@@ -12,20 +12,19 @@ import pt.ua.tqs.mober.user.UserRepository;
 class PickupCompensationService {
     private record LockedAttempt(Bicycle bicycle, PickupAttempt attempt) { }
 
+    private final org.springframework.context.ApplicationEventPublisher events;
+
     private final UserRepository users;
     private final BicycleRepository bicycles;
     private final PickupAttemptRepository attempts;
     private final SimulatedDepositService deposits;
     private final ReservationRepository reservations;
 
-    PickupCompensationService(UserRepository users, BicycleRepository bicycles,
-            PickupAttemptRepository attempts, SimulatedDepositService deposits) {
-        this(users, bicycles, attempts, deposits, null);
-    }
-
     @Autowired
     PickupCompensationService(UserRepository users, BicycleRepository bicycles,
-            PickupAttemptRepository attempts, SimulatedDepositService deposits, ReservationRepository reservations) {
+            PickupAttemptRepository attempts, SimulatedDepositService deposits, ReservationRepository reservations,
+            org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.users = users; this.bicycles = bicycles; this.attempts = attempts; this.deposits = deposits;
         this.reservations = reservations;
     }
@@ -52,6 +51,7 @@ class PickupCompensationService {
         }
         locked.bicycle().releasePickup(key.toString());
         attempt.expirePreparation();
+        events.publishEvent(new PickupReleased(locked.bicycle().getFleetId()));
     }
 
     private void compensate(UUID key, Long userId, boolean confirmedOnSite) {
@@ -76,6 +76,7 @@ class PickupCompensationService {
         }
         bicycle.releasePickup(key.toString());
         attempt.refuseAfterCompensation();
+        events.publishEvent(new PickupReleased(bicycle.getFleetId()));
     }
 
     private boolean heldByActiveReservation(Long userId, String depositKey) {

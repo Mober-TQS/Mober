@@ -31,10 +31,6 @@ public interface BicycleRepository extends JpaRepository<Bicycle, Long> {
 	@Query("select b from Bicycle b where b.fleetId = :fleetId")
 	Optional<Bicycle> findByFleetIdForUpdate(@Param("fleetId") String fleetId);
 
-	/** Só o código, sem bloquear nem carregar a bicicleta: é consultado em cada leitura de telemetria. */
-	@Query("select b.reportedFault from Bicycle b where b.fleetId = :fleetId")
-	Optional<String> findReportedFault(@Param("fleetId") String fleetId);
-
 	boolean existsByFleetId(String fleetId);
 
 	/** Lugares ocupados: só contam as bicicletas cujo hub atual é este. */

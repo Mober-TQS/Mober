@@ -57,6 +57,20 @@ class TelemetryMessageParser {
 		return valid ? Optional.of(message) : Optional.empty();
 	}
 
+	private static long batteryVersion(JsonNode data) {
+		JsonNode version = data.get("batteryVersion");
+		if (version == null) return 0;
+		if (!version.isIntegralNumber() || !version.canConvertToLong() || version.asLong() < 1) {
+			throw new IllegalArgumentException("Versão da bateria inválida");
+		}
+		return version.asLong();
+	}
+
+	private static UUID faultId(JsonNode data) {
+		String id = data.path("faultId").asString("");
+		return id.matches("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}") ? UUID.fromString(id) : null;
+	}
+
 	/** Só uma avaria que acabou de aparecer; vazio para os outros eventos e para mensagens inválidas. */
 	Optional<VehicleFault> parseFault(String topic, String payload) {
 		try {
@@ -71,7 +85,7 @@ class TelemetryMessageParser {
 			}
 			return Optional.of(new VehicleFault(message.path("vehicleId").asString(""), code,
 					"CRITICAL".equals(data.path("severity").asString("")),
-					Instant.parse(message.path("timestamp").asString(""))));
+					Instant.parse(message.path("timestamp").asString("")), faultId(data)));
 		} catch (JacksonException | DateTimeParseException e) {
 			return Optional.empty();
 		}
@@ -129,7 +143,7 @@ class TelemetryMessageParser {
 			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp, parsedMessageId, lat, lon,
 					lockState, textMatching(data.path("hubId"), IDENTIFIER),
 					charging.isBoolean() ? charging.booleanValue() : null,
-					textMatching(data.path("faultCode"), CODE)));
+					textMatching(data.path("faultCode"), CODE), faultId(data), batteryVersion(data)));
 		} catch (JacksonException | DateTimeParseException | IllegalArgumentException e) {
 			return Optional.empty();
 		}

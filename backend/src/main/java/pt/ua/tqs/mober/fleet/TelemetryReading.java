@@ -21,7 +21,21 @@ public record TelemetryReading(
 		Bicycle.LockState lockState,
 		String hubId,
 		Boolean chargingEnabled,
-		String faultCode) {
+		String faultCode,
+		UUID faultId,
+		long batteryVersion) {
+
+	public TelemetryReading(String fleetId, BigDecimal batteryPercent, Instant timestamp, UUID messageId,
+			Double lat, Double lon, Bicycle.LockState lockState, String hubId, Boolean chargingEnabled,
+			String faultCode, UUID faultId) {
+		this(fleetId, batteryPercent, timestamp, messageId, lat, lon, lockState, hubId, chargingEnabled, faultCode,
+				faultId, 0);
+	}
+
+	public TelemetryReading(String fleetId, BigDecimal batteryPercent, Instant timestamp, UUID messageId,
+			Double lat, Double lon, Bicycle.LockState lockState, String hubId, Boolean chargingEnabled, String faultCode) {
+		this(fleetId, batteryPercent, timestamp, messageId, lat, lon, lockState, hubId, chargingEnabled, faultCode, null);
+	}
 
 	public TelemetryReading(String fleetId, BigDecimal batteryPercent, Instant timestamp, UUID messageId,
 			Double lat, Double lon, Bicycle.LockState lockState) {

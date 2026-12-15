@@ -41,6 +41,9 @@ class BicycleMaintenanceTest {
 	BicycleRepository bicycles;
 
 	@Mock
+	FaultOccurrenceRepository occurrences;
+
+	@Mock
 	UsagePeriodRepository periods;
 
 	@Mock
@@ -57,6 +60,9 @@ class BicycleMaintenanceTest {
 
 	@Mock
 	SimulatedDepositService deposits;
+
+	@Mock
+	private org.springframework.context.ApplicationEventPublisher events;
 
 	@InjectMocks
 	BicycleMaintenance maintenance;
@@ -158,6 +164,21 @@ class BicycleMaintenanceTest {
 		assertThat(bicycle.isFaultBlocked()).isFalse();
 		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.EM_USO);
 		verifyNoInteractions(fleet);
+	}
+
+	@Test
+	void delayedCriticalFaultStopsAwaitingConfirmationAfterRepair() {
+		Bicycle bicycle = blockedBicycle(BicycleStatus.EM_USO);
+		var fault = new VehicleFault(BIKE, "BATTERY_OVERHEAT", true, REPORTED_AT, java.util.UUID.randomUUID());
+		var entry = new FaultOccurrence(1L, fault);
+		entry.awaitConfirmation(2L);
+		when(occurrences.findByBicycleIdAndAwaitingPeriodIdIsNotNull(bicycle.getId()))
+				.thenReturn(java.util.List.of(entry));
+
+		maintenance.returnToService(bicycle, "hub-forum");
+
+		assertThat(entry.awaitsConfirmationOf(fault)).isFalse();
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.EM_USO);
 	}
 
 	/** Uma bicicleta com impedimento por avaria; fora de um hub, a não ser que esteja DISPONIVEL. */

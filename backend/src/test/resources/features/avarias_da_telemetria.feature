@@ -65,4 +65,7 @@ Funcionalidade: Tratar as avarias comunicadas pela bicicleta
     E o utilizador "carlos@mober.test" fecha o ticket "AVARIA" da bicicleta "bike-1" com as notas "Pastilhas substituídas"
     Quando a bicicleta "bike-1" comunica a avaria "BRAKE_WEAR"
     E o administrador consulta a bicicleta "bike-1"
+    Então a bicicleta "bike-1" não é elegível para reserva
+    Quando a bicicleta "bike-1" confirma a ausência de avarias
+    E o administrador consulta a bicicleta "bike-1"
     Então a bicicleta "bike-1" é elegível para reserva

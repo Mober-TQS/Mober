@@ -33,22 +33,29 @@ public class TelemetryFaultService {
 	 */
 	@Transactional
 	public void handle(VehicleFault fault) {
-		// Quase todas as leituras repetem o que já se sabe: não vale a pena bloquear a bicicleta
-		if (bicycles.reportedFault(fault.fleetId()).orElse("").equals(fault.code() == null ? "" : fault.code())) {
-			return;
-		}
+		apply(fault.fleetId(), fault);
+	}
+
+	@org.springframework.context.event.EventListener
+	@Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+	public void released(pt.ua.tqs.mober.fleet.PickupReleased event) {
+		apply(event.fleetId(), null);
+	}
+
+	private void apply(String fleetId, VehicleFault fault) {
 		Instant now = clock.instant();
-		bicycles.applyFault(fault, now).ifPresent(detected -> {
-			String problem = describe(fault.code());
-			// A bicicleta já está bloqueada; o ticket vem depois, pela mesma ordem do fecho
-			boolean added = tickets.findUnfinishedId(detected.bicycle(), TicketType.AVARIA)
-					.flatMap(tickets::findByIdForUpdate)
-					.map(ticket -> ticket.addToDescription(problem))
-					.orElse(false);
-			if (!added) {
+		for (var finding : bicycles.applyFault(fleetId, fault, now)) {
+			var detected = finding.detected();
+			String problem = describe(finding.code());
+			var open = tickets.findUnfinishedIds(detected.bicycle(), TicketType.AVARIA).stream()
+					.flatMap(id -> tickets.findByIdForUpdate(id).stream()).toList();
+			var previous = open.stream().filter(ticket -> ticket.getDescription().contains(problem)).findFirst();
+			if (previous.isPresent()) {
+				previous.get().confirmAgain();
+			} else if (open.stream().noneMatch(ticket -> ticket.addToDescription(problem))) {
 				tickets.save(Ticket.detected(detected.bicycle(), detected.period(), problem, now, properties.sla()));
 			}
-		});
+		}
 	}
 
 	private static String describe(String code) {

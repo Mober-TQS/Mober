@@ -57,7 +57,7 @@ class FleetServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")), CLOCK);
+		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")), CLOCK, event -> {});
 		hub = new Hub("hub-forum", "Forum Aveiro", LAT, LON, 3);
 	}
 
@@ -561,7 +561,7 @@ class FleetServiceTest {
 	@ParameterizedTest(name = "bateria {0} % com mínimo configurado de 80 % elegível: {1}")
 	@CsvSource({ "79.99, false", "80, true" })
 	void eligibilityInTheViewUsesTheConfiguredMinimumBattery(String battery, boolean expected) {
-		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")), CLOCK);
+		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")), CLOCK, event -> {});
 		Bicycle bicycle = new Bicycle(FLEET_ID, hub);
 		bicycle.setBatteryPercent(new BigDecimal(battery));
 		when(bicycles.findByFleetId(FLEET_ID)).thenReturn(Optional.of(bicycle));
