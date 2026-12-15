@@ -110,6 +110,18 @@ class VehicleOrderTest {
 				.containsExactly(VehicleOrder.CHARGE_ON);
 	}
 
+	/** Uma bateria sobreaquecida não pode continuar a carregar enquanto espera pelo operador. */
+	@Test
+	void aBicycleBlockedByAFaultStopsChargingUntilTheRepair() {
+		bicycle.setFaultBlocked(true);
+		assertThat(VehicleOrder.missing(bicycle, parkedAt(HUB))).containsExactly(VehicleOrder.CHARGE_OFF);
+		assertThat(VehicleOrder.missing(bicycle, reading(Bicycle.LockState.LOCKED, HUB, false))).isEmpty();
+
+		bicycle.setFaultBlocked(false);
+		assertThat(VehicleOrder.missing(bicycle, reading(Bicycle.LockState.LOCKED, HUB, false)))
+				.containsExactly(VehicleOrder.CHARGE_ON);
+	}
+
 	// ---- reparação ----
 
 	private TelemetryReading parkedWith(String faultCode) {

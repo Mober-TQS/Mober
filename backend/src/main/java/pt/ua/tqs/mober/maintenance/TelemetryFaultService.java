@@ -27,8 +27,8 @@ public class TelemetryFaultService {
 	}
 
 	/**
-	 * Impede a bicicleta de ser usada, acerta a viagem ou a reserva e abre um ticket, se ainda não houver um por
-	 * concluir. Pode receber a mesma avaria várias vezes. O fim da avaria não fecha o ticket: quem confirma a
+	 * Impede a bicicleta de ser usada, acerta a viagem ou a reserva e abre um ticket. Se já houver um por concluir,
+	 * junta-lhe a avaria, para o operador saber tudo o que tem de reparar. Pode receber a mesma avaria várias vezes. O fim da avaria não fecha o ticket: quem confirma a
 	 * reparação é o operador.
 	 */
 	@Transactional
@@ -39,10 +39,14 @@ public class TelemetryFaultService {
 		}
 		Instant now = clock.instant();
 		bicycles.applyFault(fault, now).ifPresent(detected -> {
-			if (!tickets.existsByBicycleAndTypeAndStatusNot(detected.bicycle(), TicketType.AVARIA,
-					TicketStatus.CONCLUIDO)) {
-				tickets.save(Ticket.detected(detected.bicycle(), detected.period(), describe(fault.code()), now,
-						properties.sla()));
+			String problem = describe(fault.code());
+			// A bicicleta já está bloqueada; o ticket vem depois, pela mesma ordem do fecho
+			boolean added = tickets.findUnfinishedId(detected.bicycle(), TicketType.AVARIA)
+					.flatMap(tickets::findByIdForUpdate)
+					.map(ticket -> ticket.addToDescription(problem))
+					.orElse(false);
+			if (!added) {
+				tickets.save(Ticket.detected(detected.bicycle(), detected.period(), problem, now, properties.sla()));
 			}
 		});
 	}

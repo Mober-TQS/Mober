@@ -96,12 +96,13 @@ public class BicycleMaintenance {
 			return Optional.empty();
 		}
 		return switch (bicycle.getStatus()) {
-			case DISPONIVEL -> {
+			// Também fora de serviço: sem ticket, a avaria seria dada como reparada no regresso ao serviço
+			case DISPONIVEL, SUSPEITA_AVARIA, MANUTENCAO -> {
 				blockForFault(bicycle);
 				yield Optional.of(new DetectedFault(bicycle, null));
 			}
 			case RESERVADA -> {
-				reservations.findByActiveBicycleId(bicycle.getId()).ifPresent(this::cancelForFree);
+				reservations.findByActiveBicycleId(bicycle.getId()).ifPresent(reservation -> cancelForFree(reservation, now));
 				blockForFault(bicycle);
 				yield Optional.of(new DetectedFault(bicycle, null));
 			}
@@ -113,8 +114,8 @@ public class BicycleMaintenance {
 				blockForFault(bicycle);
 				yield Optional.of(new DetectedFault(bicycle, period));
 			}
-			case SUSPEITA_AVARIA, MANUTENCAO, RETIRADA -> {
-				LOG.info("Avaria {} na bicicleta {}, que já está fora de serviço", fault.code(), fault.fleetId());
+			case RETIRADA -> {
+				LOG.info("Avaria {} na bicicleta {}, que já foi retirada da frota", fault.code(), fault.fleetId());
 				yield Optional.empty();
 			}
 		};
@@ -139,12 +140,18 @@ public class BicycleMaintenance {
 		}
 	}
 
-	private void cancelForFree(Reservation reservation) {
-		reservation.cancel();
+	/** Se o prazo já passou, é só uma expiração que a tarefa automática ainda não tratou: a taxa não se devolve. */
+	private void cancelForFree(Reservation reservation, Instant now) {
+		boolean overdue = !now.isBefore(reservation.getExpiresAt());
+		if (overdue) {
+			reservation.expire(now);
+		} else {
+			reservation.cancel();
+		}
 		if (reservation.getDepositOperationKey() != null) {
 			deposits.release(reservation.getDepositOperationKey());
 		}
-		if (isPositive(reservation.getReservationFeeAmount())) {
+		if (!overdue && isPositive(reservation.getReservationFeeAmount())) {
 			payments.refundReservationFee(reservation.getUser(), reservation, reservation.getReservationFeeAmount(),
 					"fault-refund:res-" + reservation.getId());
 		}

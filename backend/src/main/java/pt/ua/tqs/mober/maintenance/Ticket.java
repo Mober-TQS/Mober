@@ -110,6 +110,19 @@ public class Ticket {
 		return ticket;
 	}
 
+	/** Junta outra avaria à descrição, se ainda não estiver lá. Falso se não couber. */
+	boolean addToDescription(String problem) {
+		if (description.contains(problem)) {
+			return true;
+		}
+		String extended = description + "\nTambém: " + problem;
+		if (extended.length() > MAX_DESCRIPTION) {
+			return false;
+		}
+		this.description = extended;
+		return true;
+	}
+
 	/** Atribui ou reatribui: um ticket em curso tem sempre exatamente um responsável. */
 	void assignTo(User operator) {
 		if (isClosed()) {

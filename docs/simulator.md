@@ -31,7 +31,7 @@ O cenário modela a operação em **Aveiro**, com:
 * **6 Hubs estratégicos:** Glicínias Plaza, Fórum Aveiro, Estação, Universidade de Aveiro, Hospital e Cais da Fonte Nova.
 * **20 Bicicletas Elétricas (`mober-bike-0001` a `mober-bike-0020`):**
   * Níveis de bateria para validar as regras de negócio: 75 % ou mais para reservar ou levantar, aviso a 15 %, corte do motor a 5 % e troca de bateria abaixo de 20 %.
-  * A andar, a bateria gasta 2 %/min. Parada num hub, carrega 0,2 %/min, mas só se estiver em serviço (`DISPONIVEL` ou `RESERVADA`).
+  * A andar, a bateria gasta 2 %/min. Parada num hub, carrega 0,2 %/min, mas só se estiver em serviço (`DISPONIVEL` ou `RESERVADA`) e sem impedimento por avaria.
 * **Avarias programadas** (não há avarias aleatórias), que se repetem a cada arranque do simulador:
   * `mober-bike-0004`: desgaste de travões (`BRAKE_WEAR`) aos 40 s; a avaria desaparece aos 160 s, mas o ticket fica.
   * `mober-bike-0016`: sobreaquecimento (`BATTERY_OVERHEAT`) aos 80 s, até o ticket ser fechado.

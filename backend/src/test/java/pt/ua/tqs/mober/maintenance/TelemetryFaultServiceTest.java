@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.maintenance;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 
@@ -33,7 +34,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(properties = {
 		"spring.datasource.url=jdbc:h2:mem:telemetryfault;DB_CLOSE_DELAY=-1",
 		"spring.datasource.driver-class-name=org.h2.Driver",
-		"spring.jpa.hibernate.ddl-auto=create-drop" })
+		"spring.jpa.hibernate.ddl-auto=create-drop",
+		// Para a tarefa automática não expirar a reserva antes do teste
+		"mober.reservations.expiration-interval-ms=3600000" })
 @Import(PickupMqttTestConfig.class)
 class TelemetryFaultServiceTest {
 
@@ -163,15 +166,55 @@ class TelemetryFaultServiceTest {
 		assertThat(tickets.count()).isEqualTo(2);
 	}
 
+	/** Sem ticket ninguém saberia da avaria, e ela seria dada como reparada no regresso ao serviço (BR-TEL-08). */
 	@ParameterizedTest
-	@EnumSource(names = { "SUSPEITA_AVARIA", "MANUTENCAO", "RETIRADA" })
-	void aBicycleAlreadyOutOfServiceDoesNotGetATicket(BicycleStatus status) {
+	@EnumSource(names = { "SUSPEITA_AVARIA", "MANUTENCAO" })
+	void aFaultOutOfServiceAlsoNeedsATicketBeforeTheBicycleReturns(BicycleStatus status) {
 		FleetTestData.putInStateOfAnotherFlow(bicycles, BIKE, status);
 
 		theBicycleReports(CRITICAL);
 
-		assertThat(tickets.count()).isZero();
 		assertThat(bicycle().getStatus()).isEqualTo(status);
+		assertThat(bicycle().isFaultBlocked()).isTrue();
+		assertThat(tickets.findAll()).singleElement()
+				.satisfies(ticket -> assertThat(ticket.getDescription()).contains(CRITICAL));
+
+		theOperatorClosesTheTicket();
+		assertThat(bicycle().getStatus()).isEqualTo(BicycleStatus.DISPONIVEL);
+		assertThat(bicycle().isFaultBlocked()).isFalse();
+	}
+
+	@Test
+	void aRetiredBicycleNeverReturnsSoItDoesNotGetATicket() {
+		FleetTestData.putInStateOfAnotherFlow(bicycles, BIKE, BicycleStatus.RETIRADA);
+
+		theBicycleReports(CRITICAL);
+
+		assertThat(tickets.count()).isZero();
+	}
+
+	@Test
+	void aFaultAfterTheCourierReportIsAddedToTheSameTicket() {
+		FleetTestData.startRide(context, courierId, BIKE);
+		context.getBean(FaultReportService.class).report(courierId, "Pneu furado", null, null);
+
+		theBicycleReports(CRITICAL);
+		theBicycleReports(null);
+		theBicycleReports(CRITICAL);
+
+		assertThat(tickets.findAll()).singleElement().satisfies(ticket -> assertThat(ticket.getDescription())
+				.startsWith("Pneu furado").containsOnlyOnce(CRITICAL));
+	}
+
+	/** Uma descrição cheia não pode esconder a avaria nem fazer falhar a gravação. */
+	@Test
+	void aFaultThatDoesNotFitInTheOpenTicketGetsItsOwn() {
+		ticketService.create(BIKE, TicketType.AVARIA, "x".repeat(Ticket.MAX_DESCRIPTION));
+
+		theBicycleReports(CRITICAL);
+
+		assertThat(tickets.findAll()).hasSize(2)
+				.anySatisfy(ticket -> assertThat(ticket.getDescription()).contains(CRITICAL));
 	}
 
 	@Test
@@ -203,6 +246,22 @@ class TelemetryFaultServiceTest {
 		FleetTestData.reserve(context, courierId, "bike-2");
 	}
 
+	/** A reserva já tinha acabado sem levantamento: a taxa não se devolve, como em qualquer expiração. */
+	@Test
+	void aFaultOnAnOverdueReservationOnlyExpiresIt() {
+		FleetTestData.charge(context, BIKE);
+		FleetTestData.reserve(context, courierId, BIKE);
+		jdbc.update("update reservation set expires_at = ?", Timestamp.from(Instant.now().minusSeconds(5)));
+
+		theBicycleReports(CRITICAL);
+
+		assertThat(text("select status from reservation")).isEqualTo("EXPIRADA");
+		assertThat(text("select status from deposit_authorization")).isEqualTo("RELEASED");
+		assertThat(refunds()).isEmpty();
+		assertThat(bicycle().getStatus()).isEqualTo(BicycleStatus.DISPONIVEL);
+		assertThat(bicycle().isFaultBlocked()).isTrue();
+	}
+
 	// ---- bicicleta em viagem ----
 
 	@Test
@@ -224,7 +283,8 @@ class TelemetryFaultServiceTest {
 		theBicycleReports(CRITICAL);
 
 		assertTheRideEndedForFree();
-		assertThat(tickets.count()).isEqualTo(1);
+		assertThat(tickets.findAll()).singleElement()
+				.satisfies(ticket -> assertThat(ticket.getDescription()).contains(WARNING, CRITICAL));
 	}
 
 	@Test

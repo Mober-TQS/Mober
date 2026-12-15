@@ -43,8 +43,9 @@ record VehicleOrder(String command, Map<String, Object> data) {
 				|| !hub.getIdentifier().equals(reading.hubId()))) {
 			orders.add(parkAt(hub));
 		}
-		if (Boolean.FALSE.equals(reading.chargingEnabled())) {
-			orders.add(CHARGE_ON);
+		boolean shouldCharge = !bicycle.isFaultBlocked();
+		if (reading.chargingEnabled() != null && reading.chargingEnabled() != shouldCharge) {
+			orders.add(shouldCharge ? CHARGE_ON : CHARGE_OFF);
 		}
 		orders.addAll(missingRepair(bicycle, reading));
 		return orders;

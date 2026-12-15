@@ -37,6 +37,11 @@ public interface TicketRepository extends JpaRepository<Ticket, Long> {
 
 	boolean existsByBicycleAndTypeAndStatusNot(Bicycle bicycle, TicketType type, TicketStatus status);
 
+	/** Só o identificador do mais antigo: para o alterar é preciso carregá-lo com {@link #findByIdForUpdate}. */
+	@Query("select min(t.id) from Ticket t where t.bicycle = :bicycle and t.type = :type "
+			+ "and t.status <> pt.ua.tqs.mober.maintenance.TicketStatus.CONCLUIDO")
+	Optional<Long> findUnfinishedId(@Param("bicycle") Bicycle bicycle, @Param("type") TicketType type);
+
 	/**
 	 * Só a bicicleta do ticket, sem o carregar: no fecho, a bicicleta é bloqueada antes do ticket, e um ticket lido
 	 * antes do bloqueio podia ficar desatualizado.
