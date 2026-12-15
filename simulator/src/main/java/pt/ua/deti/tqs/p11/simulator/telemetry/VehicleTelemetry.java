@@ -23,16 +23,9 @@ public final class VehicleTelemetry {
   private final String hubId;
   private final String faultCode;
   private final Double speedKmh;
+  private final Boolean chargingEnabled;
 
-  /**
-   * Creates the state of a vehicle.
-   *
-   * @param position the position, or {@code null} if unknown
-   * @param hubId the hub where the vehicle is parked, or {@code null} if it is not in a hub; at
-   *     least one of position and hubId is required
-   * @param faultCode the active fault in UPPER_SNAKE_CASE, or {@code null} if none
-   * @param speedKmh the current speed, or {@code null} if not reported
-   */
+  /** The state of a vehicle that does not report whether it charges. */
   public VehicleTelemetry(
       String fleetId,
       String vehicleId,
@@ -42,6 +35,30 @@ public final class VehicleTelemetry {
       String hubId,
       String faultCode,
       Double speedKmh) {
+    this(fleetId, vehicleId, batteryPercent, lockState, position, hubId, faultCode, speedKmh, null);
+  }
+
+  /**
+   * Creates the state of a vehicle.
+   *
+   * @param position the position, or {@code null} if unknown
+   * @param hubId the hub where the vehicle is parked, or {@code null} if it is not in a hub; at
+   *     least one of position and hubId is required
+   * @param faultCode the active fault in UPPER_SNAKE_CASE, or {@code null} if none
+   * @param speedKmh the current speed, or {@code null} if not reported
+   * @param chargingEnabled whether the vehicle charges while parked at a hub, or {@code null} if
+   *     not reported
+   */
+  public VehicleTelemetry(
+      String fleetId,
+      String vehicleId,
+      double batteryPercent,
+      LockState lockState,
+      Position position,
+      String hubId,
+      String faultCode,
+      Double speedKmh,
+      Boolean chargingEnabled) {
     this.fleetId = requireIdentifier("fleetId", fleetId);
     this.vehicleId = requireIdentifier("vehicleId", vehicleId);
     if (!(batteryPercent >= 0 && batteryPercent <= 100)) {
@@ -62,6 +79,7 @@ public final class VehicleTelemetry {
       throw new IllegalArgumentException("Speed cannot be negative: " + speedKmh);
     }
     this.speedKmh = speedKmh;
+    this.chargingEnabled = chargingEnabled;
   }
 
   private static String requireIdentifier(String name, String value) {
@@ -101,5 +119,9 @@ public final class VehicleTelemetry {
 
   public Optional<Double> speedKmh() {
     return Optional.ofNullable(speedKmh);
+  }
+
+  public Optional<Boolean> chargingEnabled() {
+    return Optional.ofNullable(chargingEnabled);
   }
 }

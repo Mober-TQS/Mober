@@ -155,6 +155,43 @@ class CommandServiceTest {
   }
 
   @Test
+  void park_isCompleted_andTheNextTelemetryShowsTheVehicleAtThatHub() {
+    submitAndRun(command(CommandName.UNLOCK, "bike-0001"));
+    engine.tick();
+
+    submitAndRun(
+        new VehicleCommand(
+            "fleet-01",
+            "bike-0001",
+            CommandName.PARK,
+            new UUID(1, 1),
+            DEADLINE,
+            new ParkingSpot("hub-02", null)));
+    engine.tick();
+
+    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.completed());
+    assertThat(lastTelemetry().hubId()).contains("hub-02");
+  }
+
+  @Test
+  void chargeOffAndChargeOn_areCompleted_andShowInTheTelemetry() {
+    submitAndRun(command(CommandName.CHARGE_OFF, "bike-0001"));
+    engine.tick();
+    assertThat(lastTelemetry().chargingEnabled()).contains(false);
+
+    submitAndRun(command(CommandName.CHARGE_ON, "bike-0001"));
+    engine.tick();
+    assertThat(lastTelemetry().chargingEnabled()).contains(true);
+  }
+
+  @Test
+  void clearFault_isCompleted() {
+    submitAndRun(command(CommandName.CLEAR_FAULT, "bike-0001"));
+
+    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.completed());
+  }
+
+  @Test
   void commandToAnUnknownVehicle_isRejectedWithUnknownVehicle() {
     submitAndRun(command(CommandName.UNLOCK, "bike-9999"));
 

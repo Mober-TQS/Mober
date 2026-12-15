@@ -582,17 +582,16 @@ class SimulationEngineTest {
 
   @Test
   void unlock_vehicleAlreadyWaitingAtAHub_isCompleted_andItKeepsWaitingThere() {
-    SimulationEngine engine = commandedBike(TWO_HUBS);
-    engine.tick();
+    // With a single hub there is nowhere to ride to, so the bike waits unlocked.
+    SimulationEngine engine = commandedBike(List.of(TWO_HUBS.get(0)));
     engine.unlock(BIKE);
-    tick(engine, 40);
+    engine.tick();
 
-    // Starting a new trip here would take the bike away from hub-02.
     assertThat(engine.unlock(BIKE)).isEqualTo(COMPLETED);
     tick(engine, 2);
 
     assertThat(lastReading().lockState()).isEqualTo(LockState.UNLOCKED);
-    assertThat(lastReading().hubId()).contains("hub-02");
+    assertThat(lastReading().hubId()).contains("hub-01");
     assertThat(lastReading().speedKmh()).contains(0.0);
   }
 
@@ -615,36 +614,51 @@ class SimulationEngineTest {
   }
 
   @Test
-  void platformTrip_onArrival_waitsUnlockedAtTheDestinationHubUntilLocked() {
+  void platformTrip_onArrival_ridesOnToAnotherHubWithoutStoppingOrJumping() {
     SimulationEngine engine = commandedBike(TWO_HUBS);
-    engine.tick();
+    engine.unlock(BIKE);
+
+    // A leg between these two hubs takes 13 readings, so 40 readings cover three legs.
+    tick(engine, 40);
+
+    assertThat(published)
+        .hasSize(40)
+        .allSatisfy(t -> {
+          assertThat(t.lockState()).isEqualTo(LockState.UNLOCKED);
+          assertThat(t.hubId()).isEmpty();
+          assertThat(t.speedKmh()).contains(RIDE_SPEED_KMH);
+        });
+    assertThat(published).extracting(t -> t.position().orElseThrow()).contains(HUB_01, HUB_02);
+    double kmPerReading = RIDE_SPEED_KMH * TRIP_INTERVAL_SECONDS / 3600;
+    for (int i = 1; i < published.size(); i++) {
+      Position before = published.get(i - 1).position().orElseThrow();
+      Position now = published.get(i).position().orElseThrow();
+      assertThat(Trip.distanceKm(before, now))
+          .as("reading %d", i)
+          .isPositive()
+          .isLessThanOrEqualTo(kmPerReading + 1e-6);
+    }
+  }
+
+  @Test
+  void platformTrip_keepsDrainingTheBatteryAfterTheFirstHub() {
+    SimulationEngine engine = commandedBike(TWO_HUBS);
     engine.unlock(BIKE);
 
     tick(engine, 40);
 
-    // The trip takes 13 readings; the last 10 of 41 are all after the arrival.
-    assertThat(published.subList(31, 41))
-        .allSatisfy(t -> {
-          assertThat(t.lockState()).isEqualTo(LockState.UNLOCKED);
-          assertThat(t.hubId()).contains("hub-02");
-          assertThat(t.position()).contains(HUB_02);
-          assertThat(t.speedKmh()).contains(0.0);
-        });
+    // Riding drains exactly 1 % per reading.
+    assertThat(lastReading().batteryPercent()).isCloseTo(90.0 - 39, within(1e-9));
   }
 
   @Test
   void waitingUnlockedAtAHub_theBatteryDoesNotChange() {
-    SimulationEngine engine = commandedBike(TWO_HUBS);
-    engine.tick();
+    SimulationEngine engine = commandedBike(List.of(TWO_HUBS.get(0)));
     engine.unlock(BIKE);
 
-    tick(engine, 40);
+    tick(engine, 10);
 
-    // Riding drained 1 % per reading; waiting neither drains nor charges.
-    assertThat(published.subList(31, 41))
-        .extracting(VehicleTelemetry::batteryPercent)
-        .containsOnly(published.get(31).batteryPercent());
-    assertThat(published.get(31).batteryPercent()).isLessThan(90.0);
+    assertThat(batteryReadings(BIKE)).hasSize(10).containsOnly(90.0);
   }
 
   @Test
@@ -695,7 +709,7 @@ class SimulationEngineTest {
   }
 
   @Test
-  void unlock_vehicleOnAnAutomaticTrip_isCompleted_andItWaitsForALockOnArrival() {
+  void unlock_vehicleOnAnAutomaticTrip_isCompleted_andItNoLongerLocksOnArrival() {
     SimulationEngine engine = engine(tripScenario(1, 0, TWO_HUBS, List.of(BIKE_AT_HUB_01)));
     tick(engine, 3);
     assertThat(lastReading().lockState()).isEqualTo(LockState.UNLOCKED);
@@ -703,29 +717,41 @@ class SimulationEngineTest {
     assertThat(engine.unlock(BIKE)).isEqualTo(COMPLETED);
     tick(engine, 40);
 
-    // An automatic trip would lock at hub-02; handed over to the platform, it waits unlocked.
-    assertThat(published.subList(published.size() - 10, published.size()))
-        .allSatisfy(t -> {
-          assertThat(t.lockState()).isEqualTo(LockState.UNLOCKED);
-          assertThat(t.hubId()).contains("hub-02");
-        });
+    // An automatic trip would lock at hub-02; handed over to the platform, it rides on.
+    assertThat(published.subList(3, published.size()))
+        .allSatisfy(t -> assertThat(t.lockState()).isEqualTo(LockState.UNLOCKED));
   }
 
   @Test
   void lock_vehicleWaitingAtAHub_isCompleted_andLocksItAtThatHub() {
-    SimulationEngine engine = commandedBike(TWO_HUBS);
-    engine.tick();
+    SimulationEngine engine = commandedBike(List.of(TWO_HUBS.get(0)));
     engine.unlock(BIKE);
-    tick(engine, 40);
+    tick(engine, 2);
 
     assertThat(engine.lock(BIKE)).isEqualTo(COMPLETED);
     engine.tick();
 
     VehicleTelemetry locked = lastReading();
     assertThat(locked.lockState()).isEqualTo(LockState.LOCKED);
-    assertThat(locked.hubId()).contains("hub-02");
-    assertThat(locked.position()).contains(HUB_02);
+    assertThat(locked.hubId()).contains("hub-01");
+    assertThat(locked.position()).contains(HUB_01);
     assertThat(locked.speedKmh()).contains(0.0);
+  }
+
+  /** Passing a hub mid-ride is not the end of the ride: a short stop there must not park it. */
+  @Test
+  void lock_whilePassingAHubMidRide_pausesTheRideInsteadOfParking() {
+    SimulationEngine engine = commandedBike(TWO_HUBS);
+    engine.unlock(BIKE);
+    // The 13th interval ends the first leg: the next reading is exactly at hub-02.
+    tick(engine, 13);
+
+    assertThat(engine.lock(BIKE)).isEqualTo(COMPLETED);
+    engine.tick();
+
+    assertThat(lastReading().position()).contains(HUB_02);
+    assertThat(lastReading().lockState()).isEqualTo(LockState.LOCKED);
+    assertThat(lastReading().hubId()).isEmpty();
   }
 
   @Test
@@ -794,21 +820,28 @@ class SimulationEngineTest {
     assertThat(lastReading().position()).isNotEqualTo(pausedReading.position());
   }
 
-  @Test
-  void unlock_whenPausedWithFault_isRejectedWithVehicleFault_andStaysPaused() {
+  /** The bike at hub-01, paused mid-trip, with {@code faultCode} raised after it left the hub. */
+  private SimulationEngine pausedBikeWithFault(String faultCode) {
     ScenarioConfig scenario =
         new ScenarioConfig(
             "fleet-01",
             tripScenario(0, 0, TWO_HUBS, List.of(BIKE_AT_HUB_01)).simulation(),
             TWO_HUBS,
             List.of(BIKE_AT_HUB_01),
-            List.of(new ScriptedFault(BIKE, "FLAT_TIRE", 10.0, OptionalDouble.empty())));
+            List.of(new ScriptedFault(BIKE, faultCode, 10.0, OptionalDouble.empty())));
     SimulationEngine engine = engineWithLockEvents(scenario);
     engine.tick();
     engine.unlock(BIKE);
     engine.tick();
     assertThat(engine.lock(BIKE)).isEqualTo(COMPLETED);
     engine.tick();
+    assertThat(lastReading().faultCode()).contains(faultCode);
+    return engine;
+  }
+
+  @Test
+  void unlock_whenPausedWithACriticalFault_isRejectedWithVehicleFault_andStaysPaused() {
+    SimulationEngine engine = pausedBikeWithFault("BATTERY_OVERHEAT");
 
     assertThat(engine.unlock(BIKE))
         .isEqualTo(CommandOutcome.rejected(CommandOutcome.VEHICLE_FAULT));
@@ -816,6 +849,17 @@ class SimulationEngineTest {
         .containsExactly(new LockChangedEvent("fleet-01", BIKE, LockState.LOCKED));
     engine.tick();
     assertThat(lastReading().lockState()).isEqualTo(LockState.LOCKED);
+  }
+
+  /** A warning does not strand the rider: the trip already started can be finished. */
+  @Test
+  void unlock_whenPausedWithAWarningFault_resumesTheTrip() {
+    SimulationEngine engine = pausedBikeWithFault("FLAT_TIRE");
+
+    assertThat(engine.unlock(BIKE)).isEqualTo(COMPLETED);
+    engine.tick();
+
+    assertThat(lastReading().lockState()).isEqualTo(LockState.UNLOCKED);
     assertThat(lastReading().faultCode()).contains("FLAT_TIRE");
   }
 
@@ -851,6 +895,9 @@ class SimulationEngineTest {
     assertThat(engine.unlock("bike-9999")).isEqualTo(unknown);
     assertThat(engine.lock("bike-9999")).isEqualTo(unknown);
     assertThat(engine.ping("bike-9999")).isEqualTo(unknown);
+    assertThat(engine.park("bike-9999", "hub-01", null)).isEqualTo(unknown);
+    assertThat(engine.setCharging("bike-9999", false)).isEqualTo(unknown);
+    assertThat(engine.clearFault("bike-9999")).isEqualTo(unknown);
   }
 
   @Test
@@ -869,5 +916,128 @@ class SimulationEngineTest {
     var bike = published.stream().filter(t -> t.vehicleId().equals(BIKE)).toList();
     assertThat(bike.get(2).lockState()).isEqualTo(LockState.UNLOCKED);
     assertThat(bike.get(2).position()).isPresent().isNotEqualTo(bike.get(1).position());
+  }
+
+  // ---- park: the platform says where the vehicle was returned ----
+
+  @Test
+  void park_vehicleRidingBetweenHubs_locksItAtTheGivenHub_whateverItsDestination() {
+    SimulationEngine engine = commandedBike(FOUR_HUBS);
+    engine.unlock(BIKE);
+    tick(engine, 3);
+
+    assertThat(engine.park(BIKE, "hub-03", null)).isEqualTo(COMPLETED);
+    engine.tick();
+
+    VehicleTelemetry parked = lastReading();
+    assertThat(parked.lockState()).isEqualTo(LockState.LOCKED);
+    assertThat(parked.hubId()).contains("hub-03");
+    assertThat(parked.position()).contains(HUB_03);
+    assertThat(parked.speedKmh()).contains(0.0);
+  }
+
+  @Test
+  void park_pausedVehicle_endsItsTrip_andTheNextUnlockLeavesFromTheNewHub() {
+    SimulationEngine engine = commandedBike(FOUR_HUBS);
+    engine.unlock(BIKE);
+    tick(engine, 3);
+    engine.lock(BIKE);
+
+    engine.park(BIKE, "hub-04", null);
+    engine.unlock(BIKE);
+    engine.tick();
+
+    assertThat(lastReading().lockState()).isEqualTo(LockState.UNLOCKED);
+    assertThat(lastReading().position()).contains(HUB_04);
+  }
+
+  @Test
+  void park_twiceAtTheSameHub_isIdempotent() {
+    SimulationEngine engine = commandedBike(TWO_HUBS);
+
+    assertThat(engine.park(BIKE, "hub-02", null)).isEqualTo(COMPLETED);
+    assertThat(engine.park(BIKE, "hub-02", null)).isEqualTo(COMPLETED);
+    tick(engine, 2);
+
+    assertThat(published).extracting(t -> t.hubId().orElseThrow()).containsOnly("hub-02");
+  }
+
+  /** The platform may have hubs that the scenario does not: then it has to say where they are. */
+  @Test
+  void park_atAHubOutsideTheScenario_needsItsPosition() {
+    SimulationEngine engine = commandedBike(TWO_HUBS);
+    Position newHub = new Position(40.6300, -8.6500);
+
+    assertThat(engine.park(BIKE, "hub-new", null))
+        .isEqualTo(CommandOutcome.rejected("UNKNOWN_HUB"));
+    engine.tick();
+    assertThat(lastReading().hubId()).contains("hub-01");
+
+    assertThat(engine.park(BIKE, "hub-new", newHub)).isEqualTo(COMPLETED);
+    engine.tick();
+    assertThat(lastReading().hubId()).contains("hub-new");
+    assertThat(lastReading().position()).contains(newHub);
+  }
+
+  // ---- charge_on and charge_off: the platform says who may charge ----
+
+  @Test
+  void chargingOff_aParkedVehicleKeepsItsBattery_untilChargingIsOnAgain() {
+    SimulationEngine engine = engine(scenarioWithRates(1, 0, 0.5, 1.0));
+    engine.tick();
+
+    assertThat(engine.setCharging("bike-0002", false)).isEqualTo(COMPLETED);
+    tick(engine, 2);
+    assertThat(engine.setCharging("bike-0002", true)).isEqualTo(COMPLETED);
+    tick(engine, 2);
+
+    // The first tick charged before the command; each reading shows the battery before its tick.
+    assertThat(batteryReadings("bike-0002")).containsExactly(19.0, 20.0, 20.0, 20.0, 21.0);
+    assertThat(batteryReadings("scooter-0001")).containsExactly(20.0, 21.0, 22.0, 23.0, 24.0);
+  }
+
+  @Test
+  void telemetry_reportsWhetherChargingIsEnabled() {
+    SimulationEngine engine = commandedBike(TWO_HUBS);
+    engine.tick();
+    assertThat(lastReading().chargingEnabled()).contains(true);
+
+    engine.setCharging(BIKE, false);
+    engine.unlock(BIKE);
+    engine.tick();
+
+    assertThat(lastReading().chargingEnabled()).contains(false);
+  }
+
+  // ---- clear_fault: the vehicle was repaired ----
+
+  @Test
+  void clearFault_faultyVehicle_isHealthyAgainAndCanBeUnlocked() {
+    ScenarioConfig base = tripScenario(0, 0, TWO_HUBS, List.of(BIKE_AT_HUB_01));
+    SimulationEngine engine =
+        engine(
+            new ScenarioConfig(
+                base.fleetId(),
+                base.simulation(),
+                base.hubs(),
+                base.vehicles(),
+                List.of(new ScriptedFault(BIKE, "BATTERY_OVERHEAT", 0.0, OptionalDouble.empty()))));
+    engine.tick();
+    assertThat(lastReading().faultCode()).contains("BATTERY_OVERHEAT");
+
+    assertThat(engine.clearFault(BIKE)).isEqualTo(COMPLETED);
+    engine.tick();
+
+    assertThat(lastReading().faultCode()).isEmpty();
+    assertThat(engine.unlock(BIKE)).isEqualTo(COMPLETED);
+  }
+
+  @Test
+  void clearFault_healthyVehicle_isCompleted_andChangesNothing() {
+    List<VehicleTelemetry> without = commandedRun(engine -> {}, 4);
+    List<VehicleTelemetry> with =
+        commandedRun(engine -> assertThat(engine.clearFault(BIKE)).isEqualTo(COMPLETED), 4);
+
+    assertThat(with).hasSize(5).usingRecursiveFieldByFieldElementComparator().isEqualTo(without);
   }
 }

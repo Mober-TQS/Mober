@@ -6,7 +6,9 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import pt.ua.deti.tqs.p11.simulator.command.CommandName;
+import pt.ua.deti.tqs.p11.simulator.command.ParkingSpot;
 import pt.ua.deti.tqs.p11.simulator.command.VehicleCommand;
+import pt.ua.deti.tqs.p11.simulator.telemetry.Position;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -31,6 +33,9 @@ public class CommandMessageMapper {
   private static final Pattern UUID_TEXT =
       Pattern.compile(
           "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+  /** Identifiers of the contract: safe inside an MQTT topic. */
+  private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
   /** Semantic version whose MAJOR is 1, the only major version this simulator supports. */
   private static final Pattern VERSION_1 = Pattern.compile("1\\.\\d+\\.\\d+");
@@ -75,7 +80,29 @@ public class CommandMessageMapper {
         || !vehicleId.equals(text(message, "vehicleId"))) {
       throw invalid("fleetId and vehicleId must match the topic " + topic);
     }
-    return new VehicleCommand(fleetId, vehicleId, name, commandId, expiresAt);
+    ParkingSpot parking = name == CommandName.PARK ? parkingSpot(data) : null;
+    return new VehicleCommand(fleetId, vehicleId, name, commandId, expiresAt, parking);
+  }
+
+  private static ParkingSpot parkingSpot(JsonNode data) {
+    String hubId = text(data, "hubId");
+    if (hubId == null || !IDENTIFIER.matcher(hubId).matches()) {
+      throw invalid("data.hubId must be a hub identifier (was " + hubId + ")");
+    }
+    JsonNode position = data.get("position");
+    if (position == null || position.isNull()) {
+      return new ParkingSpot(hubId, null);
+    }
+    JsonNode lat = position.get("lat");
+    JsonNode lon = position.get("lon");
+    if (lat == null || !lat.isNumber() || lon == null || !lon.isNumber()) {
+      throw invalid("data.position must have the numbers lat and lon (was " + position + ")");
+    }
+    try {
+      return new ParkingSpot(hubId, new Position(lat.doubleValue(), lon.doubleValue()));
+    } catch (IllegalArgumentException e) {
+      throw invalid("data.position is not valid: " + e.getMessage());
+    }
   }
 
   private JsonNode parseObject(String payload) {

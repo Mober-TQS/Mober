@@ -44,7 +44,7 @@ class EventMessageMapperTest {
   void envelope_carriesVersionIdTypeTimestampAndTheIdentifiersOfTheEvent() {
     JsonNode message = jsonMapper.readTree(mapper.toJson(RAISED));
 
-    assertThat(message.get("schemaVersion").asString()).isEqualTo("1.0.0");
+    assertThat(message.get("schemaVersion").asString()).isEqualTo("1.1.0");
     assertThat(message.get("messageId").asString()).isEqualTo(MESSAGE_ID.toString());
     assertThat(message.get("type").asString()).isEqualTo("event");
     assertThat(message.get("timestamp").asString()).isEqualTo("2026-11-10T10:05:12.987Z");

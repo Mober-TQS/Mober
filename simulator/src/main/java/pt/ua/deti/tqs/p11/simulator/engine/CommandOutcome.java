@@ -32,8 +32,11 @@ public record CommandOutcome(Status status, String reason) {
   /** A lock while the vehicle is between hubs: it can only be locked at a hub. */
   public static final String NOT_AT_HUB = "NOT_AT_HUB";
 
-  /** An unlock of a vehicle with an active fault: it must not be ridden. */
+  /** An unlock of a vehicle whose active fault does not let it be ridden. */
   public static final String VEHICLE_FAULT = "VEHICLE_FAULT";
+
+  /** A park at a hub that is not in the scenario, without saying where it is. */
+  public static final String UNKNOWN_HUB = "UNKNOWN_HUB";
 
   private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9_]*");
 

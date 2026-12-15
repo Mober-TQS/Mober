@@ -18,7 +18,9 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import pt.ua.deti.tqs.p11.simulator.command.CommandName;
+import pt.ua.deti.tqs.p11.simulator.command.ParkingSpot;
 import pt.ua.deti.tqs.p11.simulator.command.VehicleCommand;
+import pt.ua.deti.tqs.p11.simulator.telemetry.Position;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -82,7 +84,8 @@ class CommandMessageMapperTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"lock", "unlock", "ping"})
+  @ValueSource(
+      strings = {"lock", "unlock", "ping", "park", "charge_on", "charge_off", "clear_fault"})
   void read_everyValidExampleOfTheContract_isAccepted(String name) throws IOException {
     String example = Files.readString(VALID_EXAMPLES.resolve("command-" + name + ".json"));
 
@@ -90,6 +93,57 @@ class CommandMessageMapperTest {
         mapper.read("fleet/fleet-01/vehicles/bike-0042/commands/" + name, example);
 
     assertThat(command.name().wireName()).isEqualTo(name);
+  }
+
+  private static final String PARK_TOPIC = "fleet/fleet-01/vehicles/bike-0042/commands/park";
+
+  @Test
+  void read_parkWithPosition_returnsTheHubAndWhereItIs() {
+    VehicleCommand command =
+        mapper.read(
+            PARK_TOPIC,
+            json(m -> {
+              dataOf(m).put("hubId", "hub-03");
+              dataOf(m).put("position", Map.of("lat", 40.6405, "lon", -8.6538));
+            }));
+
+    assertThat(command.parking())
+        .isEqualTo(new ParkingSpot("hub-03", new Position(40.6405, -8.6538)));
+  }
+
+  @Test
+  void read_parkWithoutPosition_returnsOnlyTheHub() {
+    VehicleCommand command = mapper.read(PARK_TOPIC, json(m -> dataOf(m).put("hubId", "hub-03")));
+
+    assertThat(command.parking()).isEqualTo(new ParkingSpot("hub-03", null));
+  }
+
+  static Stream<Arguments> invalidParkMessages() {
+    return Stream.of(
+        Arguments.of("no hubId", json(m -> {}), "hubId"),
+        Arguments.of("hubId not text", json(m -> dataOf(m).put("hubId", 3)), "hubId"),
+        Arguments.of("hubId with a slash", json(m -> dataOf(m).put("hubId", "hub/3")), "hubId"),
+        Arguments.of("position without lon", parkAt(Map.of("lat", 40.6)), "position"),
+        Arguments.of(
+            "latitude not a number", parkAt(Map.of("lat", "40.6", "lon", -8.6)), "position"),
+        Arguments.of(
+            "latitude out of range", parkAt(Map.of("lat", 90.1, "lon", -8.6)), "position"));
+  }
+
+  private static String parkAt(Map<String, Object> position) {
+    return json(m -> {
+      dataOf(m).put("hubId", "hub-03");
+      dataOf(m).put("position", position);
+    });
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("invalidParkMessages")
+  void read_invalidPark_isRefusedWithTheReason(
+      String description, String payload, String reasonMentions) {
+    assertThatThrownBy(() -> mapper.read(PARK_TOPIC, payload))
+        .isInstanceOf(InvalidCommandMessageException.class)
+        .hasMessageContaining(reasonMentions);
   }
 
   @Test

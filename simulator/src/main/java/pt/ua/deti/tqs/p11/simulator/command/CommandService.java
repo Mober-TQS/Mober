@@ -50,6 +50,11 @@ public class CommandService {
       case UNLOCK -> engine.unlock(command.vehicleId());
       case LOCK -> engine.lock(command.vehicleId());
       case PING -> engine.ping(command.vehicleId());
+      case PARK ->
+          engine.park(command.vehicleId(), command.parking().hubId(), command.parking().position());
+      case CHARGE_ON -> engine.setCharging(command.vehicleId(), true);
+      case CHARGE_OFF -> engine.setCharging(command.vehicleId(), false);
+      case CLEAR_FAULT -> engine.clearFault(command.vehicleId());
     };
   }
 }

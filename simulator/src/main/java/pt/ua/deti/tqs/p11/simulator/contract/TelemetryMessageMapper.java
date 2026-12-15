@@ -40,6 +40,7 @@ public class TelemetryMessageMapper {
     data.put("hubId", telemetry.hubId().orElse(null));
     data.put("faultCode", telemetry.faultCode().orElse(null));
     telemetry.speedKmh().ifPresent(speed -> data.put("speedKmh", speed));
+    telemetry.chargingEnabled().ifPresent(enabled -> data.put("chargingEnabled", enabled));
 
     return jsonMapper.writeValueAsString(
         envelope.wrap("telemetry", telemetry.fleetId(), telemetry.vehicleId(), data));

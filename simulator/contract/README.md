@@ -1,6 +1,6 @@
 # Fleet Telemetry Simulator Contract
 
-**Contract version: 1.0.0** (see [CHANGELOG.md](CHANGELOG.md) and the [change policy](#versioning-and-change-policy))
+**Contract version: 1.1.0** (see [CHANGELOG.md](CHANGELOG.md) and the [change policy](#versioning-and-change-policy))
 
 This contract is the interface between a fleet telemetry simulator and any platform that consumes it.
 It lets each team write its own adapter independently, and lets a platform swap one simulator for
@@ -44,6 +44,10 @@ They never contain `/`, `+` or `#`, so they are always safe inside a topic.
 | `fleet/{fleetId}/vehicles/{vehicleId}/commands/lock` | platform to simulator | [lock command](#commands-and-responses) | 1 | no |
 | `fleet/{fleetId}/vehicles/{vehicleId}/commands/unlock` | platform to simulator | [unlock command](#commands-and-responses) | 1 | no |
 | `fleet/{fleetId}/vehicles/{vehicleId}/commands/ping` | platform to simulator | [ping command](#commands-and-responses) | 1 | no |
+| `fleet/{fleetId}/vehicles/{vehicleId}/commands/park` | platform to simulator | [park command](#commands-and-responses) | 1 | no |
+| `fleet/{fleetId}/vehicles/{vehicleId}/commands/charge_on` | platform to simulator | [charge_on command](#commands-and-responses) | 1 | no |
+| `fleet/{fleetId}/vehicles/{vehicleId}/commands/charge_off` | platform to simulator | [charge_off command](#commands-and-responses) | 1 | no |
+| `fleet/{fleetId}/vehicles/{vehicleId}/commands/clear_fault` | platform to simulator | [clear_fault command](#commands-and-responses) | 1 | no |
 | `fleet/{fleetId}/vehicles/{vehicleId}/responses` | simulator to platform | [response](#response) | 1 | no |
 
 Useful subscriptions (`+` matches exactly one level):
@@ -96,6 +100,7 @@ The current state of a vehicle. It is state, not history: each message replaces 
 | `hubId` | string or `null` | yes | Hub where the vehicle is parked, or `null` if it is not in a hub |
 | `faultCode` | string or `null` | yes | Current active fault, or `null` if none |
 | `speedKmh` | number or absent | no | Current speed |
+| `chargingEnabled` | boolean or absent | no | Whether the vehicle charges while parked at a hub (since 1.1.0) |
 
 At least one of `position` and `hubId` must be non-null: a vehicle is either in a known hub or at
 a known position (or both).
@@ -174,8 +179,10 @@ Command `data` fields:
 | --- | --- | --- | --- |
 | `commandId` | string (UUID) | yes | Chosen by the platform, echoed in the response |
 | `expiresAt` | string (UTC) or absent | no | If the simulator receives the command after this time, it must reject it |
+| `hubId` | string | only for `park` | Hub where the vehicle is parked |
+| `position` | object or absent | no | Only for `park`: `{ "lat": number, "lon": number }` of the hub, needed if the simulator does not know it |
 
-The command name comes from the topic (`lock`, `unlock`, `ping`) and is also repeated in the response.
+The command name comes from the topic (`lock`, `unlock`, `ping`...) and is also repeated in the response.
 
 Commands in version 1:
 
@@ -184,6 +191,9 @@ Commands in version 1:
 | `lock` | Lock the vehicle |
 | `unlock` | Unlock the vehicle |
 | `ping` | Do nothing, only answer. Lets a platform check that the vehicle is reachable |
+| `park` | Lock the vehicle at the hub `hubId`, wherever it was. Rejected with `UNKNOWN_HUB` if the simulator does not know the hub and the command has no `position` (since 1.1.0) |
+| `charge_on` / `charge_off` | Let the vehicle charge, or not, while it is parked at a hub (since 1.1.0) |
+| `clear_fault` | The vehicle was repaired: clear its active fault (since 1.1.0) |
 
 Commands are **idempotent**: sending `lock` to an already locked vehicle changes nothing and is
 answered `COMPLETED`. This makes a retry after a timeout safe.
@@ -193,7 +203,7 @@ Response `data` fields:
 | `data` field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `commandId` | string (UUID) | yes | The command being answered |
-| `command` | `lock`, `unlock` or `ping` | yes | The command being answered |
+| `command` | string, a command name | yes | The command being answered |
 | `status` | string | yes | `COMPLETED`, `REJECTED` or `FAILED` |
 | `reason` | string or `null` | yes | Why it was not `COMPLETED`, `null` otherwise |
 

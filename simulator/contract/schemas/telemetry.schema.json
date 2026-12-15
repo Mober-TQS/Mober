@@ -43,7 +43,11 @@
                 { "$ref": "envelope.schema.json#/$defs/code" }
               ]
             },
-            "speedKmh": { "type": "number", "minimum": 0 }
+            "speedKmh": { "type": "number", "minimum": 0 },
+            "chargingEnabled": {
+              "description": "Whether the vehicle charges while parked at a hub. Absent if not reported.",
+              "type": "boolean"
+            }
           },
           "anyOf": [
             { "properties": { "position": { "type": "object" } } },

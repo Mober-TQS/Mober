@@ -47,6 +47,14 @@ class VehicleCommandTest {
         .isInstanceOf(NullPointerException.class);
   }
 
+  @Test
+  void constructor_parkWithoutASpot_isRefused() {
+    assertThatThrownBy(
+            () -> new VehicleCommand("fleet-01", "bike-0042", CommandName.PARK, COMMAND_ID, null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("parking");
+  }
+
   @ParameterizedTest
   @EnumSource(CommandName.class)
   void commandName_roundTripsThroughItsWireName(CommandName name) {
@@ -58,6 +66,10 @@ class VehicleCommandTest {
     assertThat(CommandName.LOCK.wireName()).isEqualTo("lock");
     assertThat(CommandName.UNLOCK.wireName()).isEqualTo("unlock");
     assertThat(CommandName.PING.wireName()).isEqualTo("ping");
+    assertThat(CommandName.PARK.wireName()).isEqualTo("park");
+    assertThat(CommandName.CHARGE_ON.wireName()).isEqualTo("charge_on");
+    assertThat(CommandName.CHARGE_OFF.wireName()).isEqualTo("charge_off");
+    assertThat(CommandName.CLEAR_FAULT.wireName()).isEqualTo("clear_fault");
   }
 
   @Test
