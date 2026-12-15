@@ -89,6 +89,20 @@ class MqttUnlockAdapterIT {
         assertThat(rejection.reason()).isEqualTo("UNKNOWN_VEHICLE");
     }
 
+    /** Os comandos do contrato 1.1.0, aceites pelo simulador real (SCRUM-300). */
+    @Test
+    void theSimulatorAcceptsEveryOrderTheBackendSends() {
+        var client = adapter("mober-fleet-01", Duration.ofSeconds(10));
+        // Um hub que o cenário de teste não tem: só é aceite porque a ordem leva a posição
+        var hub = new Hub("hub-do-admin", "Hub novo", new java.math.BigDecimal("40.6300000"),
+                new java.math.BigDecimal("-8.6500000"), 4);
+
+        assertThat(java.util.List.of(VehicleOrder.parkAt(hub), VehicleOrder.LOCK, VehicleOrder.CHARGE_OFF,
+                VehicleOrder.CHARGE_ON, VehicleOrder.CLEAR_FAULT)).allSatisfy(order ->
+                assertThat(client.send("test-bike-1", order))
+                        .isEqualTo(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null)));
+    }
+
     @Test
     void fleetWithoutSubscriberReturnsUnknownOnTimeout() {
         var result = adapter("no-simulator", Duration.ofSeconds(2)).unlock("test-bike-1", UUID.randomUUID());

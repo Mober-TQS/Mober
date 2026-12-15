@@ -28,6 +28,10 @@ class TelemetryMessageParser {
 	private static final Pattern TOPIC_PATTERN = Pattern
 			.compile("fleet/([A-Za-z0-9_-]{1,64})/vehicles/([A-Za-z0-9_-]{1,64})/telemetry");
 
+	/** Formatos do contrato para identificadores e códigos de avaria ({@code envelope.schema.json}). */
+	private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+	private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9_]*");
+
 	private final JsonMapper json;
 
 	TelemetryMessageParser(JsonMapper json) {
@@ -101,11 +105,19 @@ class TelemetryMessageParser {
 				}
 			}
 			Bicycle.LockState lockState = parseLockState(data);
+			JsonNode charging = data.path("chargingEnabled");
 			return Optional.of(new TelemetryReading(vehicleId, percent, timestamp, parsedMessageId, lat, lon,
-					lockState));
+					lockState, textMatching(data.path("hubId"), IDENTIFIER),
+					charging.isBoolean() ? charging.booleanValue() : null,
+					textMatching(data.path("faultCode"), CODE)));
 		} catch (JacksonException | DateTimeParseException | IllegalArgumentException e) {
 			return Optional.empty();
 		}
+	}
+
+	/** O texto do campo, ou {@code null} se não for texto ou não tiver o formato do contrato. */
+	private static String textMatching(JsonNode node, Pattern format) {
+		return node.isString() && format.matcher(node.asString("")).matches() ? node.asString("") : null;
 	}
 
 	private static Bicycle.LockState parseLockState(JsonNode data) {

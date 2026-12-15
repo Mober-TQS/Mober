@@ -4,6 +4,13 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * Uma leitura da bicicleta. Só a bateria e a hora são certas: o resto é {@code null} se a mensagem não o disser.
+ *
+ * @param hubId hub onde a bicicleta diz estar; {@code null} se estiver fora de um hub
+ * @param chargingEnabled se carrega quando está parada num hub (contrato 1.1.0)
+ * @param faultCode avaria ativa
+ */
 public record TelemetryReading(
 		String fleetId,
 		BigDecimal batteryPercent,
@@ -11,7 +18,15 @@ public record TelemetryReading(
 		UUID messageId,
 		Double lat,
 		Double lon,
-		Bicycle.LockState lockState) {
+		Bicycle.LockState lockState,
+		String hubId,
+		Boolean chargingEnabled,
+		String faultCode) {
+
+	public TelemetryReading(String fleetId, BigDecimal batteryPercent, Instant timestamp, UUID messageId,
+			Double lat, Double lon, Bicycle.LockState lockState) {
+		this(fleetId, batteryPercent, timestamp, messageId, lat, lon, lockState, null, null, null);
+	}
 
 	public TelemetryReading(String fleetId, BigDecimal batteryPercent, Instant timestamp) {
 		this(fleetId, batteryPercent, timestamp, UUID.randomUUID(), null, null, null);

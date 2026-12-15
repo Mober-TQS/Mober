@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -53,7 +54,7 @@ class MqttUnlockAdapter {
     }
 
     Result unlock(String vehicleId, UUID commandId, Instant expiresAt) {
-        return sendCommand(COMMAND_UNLOCK, vehicleId, commandId, expiresAt);
+        return sendCommand(COMMAND_UNLOCK, Map.of(), vehicleId, commandId, expiresAt);
     }
 
     Result lock(String vehicleId, UUID commandId) {
@@ -61,10 +62,15 @@ class MqttUnlockAdapter {
     }
 
     Result lock(String vehicleId, UUID commandId, Instant expiresAt) {
-        return sendCommand(COMMAND_LOCK, vehicleId, commandId, expiresAt);
+        return sendCommand(COMMAND_LOCK, Map.of(), vehicleId, commandId, expiresAt);
     }
 
-    private Result sendCommand(String command, String vehicleId, UUID commandId, Instant expiresAt) {
+    Result send(String vehicleId, VehicleOrder order) {
+        return sendCommand(order.command(), order.data(), vehicleId, UUID.randomUUID(), clock.instant().plus(timeout));
+    }
+
+    private Result sendCommand(String command, Map<String, Object> arguments, String vehicleId, UUID commandId,
+            Instant expiresAt) {
         if (!validIdentifier(vehicleId) || commandId == null) {
             throw new IllegalArgumentException("Identificador de bicicleta ou comando inválido.");
         }
@@ -87,11 +93,13 @@ class MqttUnlockAdapter {
                 return new Result(Status.UNKNOWN, "SUBSCRIPTION_FAILED");
             }
             Instant now = clock.instant();
+            Map<String, Object> data = new LinkedHashMap<>(arguments);
+            data.put("commandId", commandId.toString());
+            data.put("expiresAt", expiresAt.toString());
             String payload = json.writeValueAsString(Map.of(
-                    "schemaVersion", "1.0.0", "messageId", UUID.randomUUID().toString(),
+                    "schemaVersion", "1.1.0", "messageId", UUID.randomUUID().toString(),
                     "type", "command", "timestamp", now.toString(), "fleetId", fleetId,
-                    "vehicleId", vehicleId, "data", Map.of("commandId", commandId.toString(),
-                            "expiresAt", expiresAt.toString())));
+                    "vehicleId", vehicleId, "data", data));
             await(client.publishWith().topic(base + "/commands/" + command).qos(MqttQos.AT_LEAST_ONCE)
                     .payload(payload.getBytes(StandardCharsets.UTF_8)).send(), deadline);
             return await(response, deadline);

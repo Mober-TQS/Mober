@@ -18,6 +18,8 @@ import com.hivemq.client.mqtt.mqtt5.lifecycle.Mqtt5ClientDisconnectedContext;
 import jakarta.annotation.PreDestroy;
 import tools.jackson.databind.json.JsonMapper;
 import pt.ua.tqs.mober.fleet.FleetTelemetry;
+import pt.ua.tqs.mober.fleet.TelemetryReading;
+import pt.ua.tqs.mober.fleet.VehicleSync;
 
 /**
  * Adaptador MQTT: o único sítio que conhece o broker e o formato das mensagens do simulador. Subscreve a telemetria
@@ -35,12 +37,14 @@ class MqttTelemetryAdapter implements BrokerConnection {
 	private final TelemetryProperties properties;
 	private final TelemetryMessageParser parser;
 	private final FleetTelemetry telemetry;
+	private final VehicleSync sync;
 	private final Mqtt5AsyncClient client;
 
-	MqttTelemetryAdapter(TelemetryProperties properties, JsonMapper json, FleetTelemetry telemetry) {
+	MqttTelemetryAdapter(TelemetryProperties properties, JsonMapper json, FleetTelemetry telemetry, VehicleSync sync) {
 		this.properties = properties;
 		this.parser = new TelemetryMessageParser(json);
 		this.telemetry = telemetry;
+		this.sync = sync;
 		this.client = Mqtt5Client.builder()
 				.identifier(properties.clientId() != null ? properties.clientId() : "mober-backend-" + UUID.randomUUID())
 				.serverHost(properties.host())
@@ -96,15 +100,19 @@ class MqttTelemetryAdapter implements BrokerConnection {
 		}
 		try {
 			parser.parse(topic, new String(payload, StandardCharsets.UTF_8)).ifPresentOrElse(
-					reading -> {
-						if (!telemetry.record(reading)) {
-							LOG.debug("Leitura de {} ignorada (bicicleta desconhecida, leitura antiga ou com data no futuro)",
-									reading.fleetId());
-						}
-					},
+					this::apply,
 					() -> LOG.warn("Mensagem de telemetria inválida ignorada"));
 		} catch (RuntimeException e) {
 			LOG.error("Erro ao aplicar uma leitura de telemetria", e);
+		}
+	}
+
+	private void apply(TelemetryReading reading) {
+		if (telemetry.record(reading)) {
+			sync.reconcile(reading);
+		} else {
+			LOG.debug("Leitura de {} ignorada (bicicleta desconhecida, leitura antiga ou com data no futuro)",
+					reading.fleetId());
 		}
 	}
 }

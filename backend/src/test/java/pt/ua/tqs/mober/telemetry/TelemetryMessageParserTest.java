@@ -191,6 +191,34 @@ class TelemetryMessageParserTest {
 	}
 
 	@Test
+	void readsWhereTheBicycleIsAndWhetherItChargesAndItsFault() throws IOException {
+		TelemetryReading parked = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				Files.readString(EXAMPLES.resolve("valid").resolve("telemetry-in-hub-not-charging.json"))).orElseThrow();
+		assertThat(parked.hubId()).isEqualTo("hub-03");
+		assertThat(parked.chargingEnabled()).isFalse();
+		assertThat(parked.faultCode()).isNull();
+
+		TelemetryReading faulty = parser.parse("fleet/fleet-01/vehicles/scooter-0007/telemetry",
+				Files.readString(EXAMPLES.resolve("valid").resolve("telemetry-hub-only-with-fault.json"))).orElseThrow();
+		assertThat(faulty.faultCode()).isEqualTo("BRAKE_WEAR");
+		assertThat(faulty.chargingEnabled()).as("campo do contrato 1.1.0, ausente numa mensagem 1.0.0").isNull();
+	}
+
+	/** Um campo secundário estragado não deita fora a leitura da bateria. */
+	@Test
+	void malformedOptionalFieldsAreReadAsUnknown() {
+		String payload = message("fleet-01", "bike-0042").replace("\"hubId\": \"hub-forum\"", "\"hubId\": 3")
+				.replace("\"faultCode\": null", "\"faultCode\": \"não é um código\", \"chargingEnabled\": \"sim\"");
+
+		TelemetryReading reading = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload).orElseThrow();
+
+		assertThat(reading.batteryPercent()).isEqualByComparingTo("78.5");
+		assertThat(reading.hubId()).isNull();
+		assertThat(reading.faultCode()).isNull();
+		assertThat(reading.chargingEnabled()).isNull();
+	}
+
+	@Test
 	void parsesOptionalLockStateWhenPresentAndReturnsNullWhenAbsent() {
 		String topic = "fleet/fleet-01/vehicles/bike-0042/telemetry";
 		TelemetryReading locked = parser.parse(topic, message("fleet-01", "bike-0042")).orElseThrow();
