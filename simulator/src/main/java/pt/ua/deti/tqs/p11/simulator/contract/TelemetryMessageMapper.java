@@ -33,11 +33,13 @@ public class TelemetryMessageMapper {
     // Required fields are always written, as null when unknown; optional ones are left out.
     Map<String, Object> data = new LinkedHashMap<>();
     data.put("batteryPercent", telemetry.batteryPercent());
+    if (telemetry.batteryVersion() > 0) data.put("batteryVersion", telemetry.batteryVersion());
     data.put("lockState", telemetry.lockState().name().toLowerCase(Locale.ROOT));
     data.put(
         "position",
         telemetry.position().map(p -> Map.of("lat", p.lat(), "lon", p.lon())).orElse(null));
     data.put("hubId", telemetry.hubId().orElse(null));
+    if (telemetry.faultId() != null) data.put("faultId", telemetry.faultId().toString());
     data.put("faultCode", telemetry.faultCode().orElse(null));
     telemetry.speedKmh().ifPresent(speed -> data.put("speedKmh", speed));
     telemetry.chargingEnabled().ifPresent(enabled -> data.put("chargingEnabled", enabled));

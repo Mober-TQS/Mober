@@ -18,6 +18,7 @@
               "$ref": "envelope.schema.json#/$defs/code"
             },
             "severity": { "type": "string", "enum": ["INFO", "WARNING", "CRITICAL"] },
+            "faultId": { "type": "string", "format": "uuid" },
             "faultCode": {
               "oneOf": [
                 { "type": "null" },

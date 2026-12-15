@@ -88,6 +88,9 @@ public class SimulationEngine {
   /** Simulated time since the start of the run: the number of ticks done times the interval. */
   private double elapsedSeconds;
 
+  private final long runId;
+  private long faultSequence;
+
   /** An engine that publishes telemetry only: its faults are not reported as events. */
   public SimulationEngine(
       ScenarioConfig scenario, TelemetryPublisher publisher, RandomGenerator random) {
@@ -103,6 +106,16 @@ public class SimulationEngine {
       TelemetryPublisher publisher,
       EventPublisher eventPublisher,
       RandomGenerator random) {
+    this(scenario, publisher, eventPublisher, random, scenario.simulation().seed());
+  }
+
+  SimulationEngine(
+      ScenarioConfig scenario,
+      TelemetryPublisher publisher,
+      EventPublisher eventPublisher,
+      RandomGenerator random,
+      long runId) {
+    this.runId = runId;
     this.fleetId = scenario.fleetId();
     SimulationParams params = scenario.simulation();
     this.faultProbability = params.faultProbability();
@@ -238,6 +251,19 @@ public class SimulationEngine {
     return CommandOutcome.completed();
   }
 
+  /** A retry must not undo the charge or drain since the original replacement. */
+  public CommandOutcome setBattery(
+      String vehicleId, pt.ua.deti.tqs.p11.simulator.command.BatteryReplacement battery) {
+    SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
+    if (vehicle == null) return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
+    if (battery.version() < vehicle.batteryVersion) return CommandOutcome.rejected("STALE_BATTERY");
+    if (battery.version() > vehicle.batteryVersion) {
+      vehicle.batteryPercent = battery.percent();
+      vehicle.batteryVersion = battery.version();
+    }
+    return CommandOutcome.completed();
+  }
+
   /**
    * Says whether a vehicle charges while it is parked at a hub.
    *
@@ -247,6 +273,9 @@ public class SimulationEngine {
     SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
     if (vehicle == null) {
       return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
+    }
+    if (enabled && vehicle.faultCode != null) {
+      return CommandOutcome.rejected(CommandOutcome.VEHICLE_FAULT);
     }
     vehicle.chargingEnabled = enabled;
     return CommandOutcome.completed();
@@ -258,12 +287,15 @@ public class SimulationEngine {
    *
    * @return completed, or rejected with {@code UNKNOWN_VEHICLE}
    */
-  public CommandOutcome clearFault(String vehicleId) {
+  public CommandOutcome clearFault(String vehicleId, java.util.UUID expectedId) {
     SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
     if (vehicle == null) {
       return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
     }
     if (vehicle.faultCode != null) {
+      if (!vehicle.faultId.equals(expectedId)) {
+        return CommandOutcome.rejected("STALE_FAULT");
+      }
       clearFault(vehicle);
     }
     return CommandOutcome.completed();
@@ -316,14 +348,20 @@ public class SimulationEngine {
 
   /** The vehicle starts reporting the fault, and the platform is told the moment it appeared. */
   private void raiseFault(SimulatedVehicle vehicle, String faultCode) {
+    vehicle.chargingEnabled = false;
     vehicle.faultCode = faultCode;
+    vehicle.faultId =
+        java.util.UUID.nameUUIDFromBytes(
+            (fleetId + ":" + runId + ":" + (++faultSequence))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     eventPublisher.publish(
         new FaultEvent(
             fleetId,
             vehicle.id,
             FaultEventType.FAULT_RAISED,
             faultCode,
-            FaultCatalog.severityOf(faultCode)));
+            FaultCatalog.severityOf(faultCode),
+            vehicle.faultId));
   }
 
   /** The vehicle reports healthy again, and the platform is told the moment the fault went. */
@@ -337,7 +375,8 @@ public class SimulationEngine {
             vehicle.id,
             FaultEventType.FAULT_CLEARED,
             faultCode,
-            FaultCatalog.severityOf(faultCode)));
+            FaultCatalog.severityOf(faultCode),
+            vehicle.faultId));
   }
 
   /** Moves the vehicle one interval forward: battery, then trip progress or a new trip. */
@@ -427,7 +466,9 @@ public class SimulationEngine {
               vehicle.hubId,
               vehicle.faultCode,
               STOPPED_SPEED_KMH,
-              vehicle.chargingEnabled);
+              vehicle.chargingEnabled,
+              vehicle.faultCode == null ? null : vehicle.faultId,
+              vehicle.batteryVersion);
       case WAITING_AT_HUB ->
           new VehicleTelemetry(
               fleetId,
@@ -438,7 +479,9 @@ public class SimulationEngine {
               vehicle.hubId,
               vehicle.faultCode,
               STOPPED_SPEED_KMH,
-              vehicle.chargingEnabled);
+              vehicle.chargingEnabled,
+              vehicle.faultCode == null ? null : vehicle.faultId,
+              vehicle.batteryVersion);
       case RIDING ->
           new VehicleTelemetry(
               fleetId,
@@ -449,7 +492,9 @@ public class SimulationEngine {
               null,
               vehicle.faultCode,
               rideSpeedKmh,
-              vehicle.chargingEnabled);
+              vehicle.chargingEnabled,
+              vehicle.faultCode == null ? null : vehicle.faultId,
+              vehicle.batteryVersion);
       case PAUSED ->
           new VehicleTelemetry(
               fleetId,
@@ -460,7 +505,9 @@ public class SimulationEngine {
               null,
               vehicle.faultCode,
               STOPPED_SPEED_KMH,
-              vehicle.chargingEnabled);
+              vehicle.chargingEnabled,
+              vehicle.faultCode == null ? null : vehicle.faultId,
+              vehicle.batteryVersion);
     };
   }
 
@@ -489,7 +536,9 @@ public class SimulationEngine {
 
     private Position hubPosition;
     private double batteryPercent;
+    private long batteryVersion;
     private String faultCode;
+    private java.util.UUID faultId;
 
     /** When a scripted fault goes away, or {@code null} if the fault stays (or there is none). */
     private Double faultClearsAtSeconds;

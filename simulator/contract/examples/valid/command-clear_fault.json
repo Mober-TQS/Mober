@@ -6,6 +6,7 @@
   "fleetId": "fleet-01",
   "vehicleId": "bike-0042",
   "data": {
+    "faultId": "cc48f63a-85a3-4ba7-980d-fb7aa65b815a",
     "commandId": "11111111-2222-4333-8444-555555555533",
     "expiresAt": "2026-11-10T10:10:30Z"
   }

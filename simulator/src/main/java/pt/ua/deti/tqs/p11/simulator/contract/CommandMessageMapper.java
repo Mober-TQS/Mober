@@ -5,6 +5,7 @@ import java.time.format.DateTimeParseException;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import pt.ua.deti.tqs.p11.simulator.command.BatteryReplacement;
 import pt.ua.deti.tqs.p11.simulator.command.CommandName;
 import pt.ua.deti.tqs.p11.simulator.command.ParkingSpot;
 import pt.ua.deti.tqs.p11.simulator.command.VehicleCommand;
@@ -81,7 +82,40 @@ public class CommandMessageMapper {
       throw invalid("fleetId and vehicleId must match the topic " + topic);
     }
     ParkingSpot parking = name == CommandName.PARK ? parkingSpot(data) : null;
-    return new VehicleCommand(fleetId, vehicleId, name, commandId, expiresAt, parking);
+    String faultId = text(data, "faultId");
+    if (data.has("faultId") && (faultId == null || !UUID_TEXT.matcher(faultId).matches())) {
+      throw invalid("data.faultId must be a UUID");
+    }
+    JsonNode movementVersion = data.get("movementVersion");
+    if (movementVersion != null
+        && (!movementVersion.isIntegralNumber()
+            || !movementVersion.canConvertToLong()
+            || movementVersion.asLong() < 0)) {
+      throw invalid("data.movementVersion must be a non-negative integer");
+    }
+    return new VehicleCommand(
+        fleetId,
+        vehicleId,
+        name,
+        commandId,
+        expiresAt,
+        parking,
+        faultId == null ? null : UUID.fromString(faultId),
+        movementVersion == null ? null : movementVersion.asLong(),
+        name == CommandName.SET_BATTERY ? replacement(data) : null);
+  }
+
+  private static BatteryReplacement replacement(JsonNode data) {
+    JsonNode percent = data.path("batteryPercent");
+    JsonNode version = data.path("batteryVersion");
+    if (!percent.isNumber()
+        || !(percent.asDouble() >= 0 && percent.asDouble() <= 100)
+        || !version.isIntegralNumber()
+        || !version.canConvertToLong()
+        || version.asLong() < 1) {
+      throw invalid("set_battery requires batteryPercent in [0,100] and a positive batteryVersion");
+    }
+    return new BatteryReplacement(percent.asDouble(), version.asLong());
   }
 
   private static ParkingSpot parkingSpot(JsonNode data) {

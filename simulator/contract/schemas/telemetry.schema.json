@@ -36,6 +36,8 @@
                 { "$ref": "envelope.schema.json#/$defs/identifier" }
               ]
             },
+            "batteryVersion": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
+            "faultId": { "type": "string", "format": "uuid" },
             "faultCode": {
               "description": "Current active fault, or null if none.",
               "oneOf": [

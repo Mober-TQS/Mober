@@ -18,12 +18,23 @@ public final class VehicleTelemetry {
   private final String fleetId;
   private final String vehicleId;
   private final double batteryPercent;
+  private final long batteryVersion;
+
+  public long batteryVersion() {
+    return batteryVersion;
+  }
+
   private final LockState lockState;
   private final Position position;
   private final String hubId;
   private final String faultCode;
   private final Double speedKmh;
   private final Boolean chargingEnabled;
+  private final java.util.UUID faultId;
+
+  public java.util.UUID faultId() {
+    return faultId;
+  }
 
   /** The state of a vehicle that does not report whether it charges. */
   public VehicleTelemetry(
@@ -59,6 +70,34 @@ public final class VehicleTelemetry {
       String faultCode,
       Double speedKmh,
       Boolean chargingEnabled) {
+    this(
+        fleetId,
+        vehicleId,
+        batteryPercent,
+        lockState,
+        position,
+        hubId,
+        faultCode,
+        speedKmh,
+        chargingEnabled,
+        null,
+        0);
+  }
+
+  public VehicleTelemetry(
+      String fleetId,
+      String vehicleId,
+      double batteryPercent,
+      LockState lockState,
+      Position position,
+      String hubId,
+      String faultCode,
+      Double speedKmh,
+      Boolean chargingEnabled,
+      java.util.UUID faultId,
+      long batteryVersion) {
+    this.batteryVersion = batteryVersion;
+    this.faultId = faultId;
     this.fleetId = requireIdentifier("fleetId", fleetId);
     this.vehicleId = requireIdentifier("vehicleId", vehicleId);
     if (!(batteryPercent >= 0 && batteryPercent <= 100)) {

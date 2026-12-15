@@ -897,7 +897,7 @@ class SimulationEngineTest {
     assertThat(engine.ping("bike-9999")).isEqualTo(unknown);
     assertThat(engine.park("bike-9999", "hub-01", null)).isEqualTo(unknown);
     assertThat(engine.setCharging("bike-9999", false)).isEqualTo(unknown);
-    assertThat(engine.clearFault("bike-9999")).isEqualTo(unknown);
+    assertThat(engine.clearFault("bike-9999", null)).isEqualTo(unknown);
   }
 
   @Test
@@ -1009,6 +1009,61 @@ class SimulationEngineTest {
     assertThat(lastReading().chargingEnabled()).contains(false);
   }
 
+  @Test
+  void aFaultStopsChargingImmediatelyAndRejectsLateChargeCommands() {
+    for (String code : List.of("BRAKE_WEAR", "FLAT_TIRE", "BATTERY_OVERHEAT")) {
+      ScenarioConfig base = tripScenario(0, 0, TWO_HUBS, List.of(BIKE_AT_HUB_01));
+      SimulationEngine engine =
+          engine(
+              new ScenarioConfig(
+                  base.fleetId(),
+                  new SimulationParams(60, 42, 0, 0.5, 1.0),
+                  base.hubs(),
+                  base.vehicles(),
+                  List.of(new ScriptedFault(BIKE, code, 0.0, OptionalDouble.empty()))));
+      engine.tick();
+      assertThat(lastReading().chargingEnabled()).contains(false);
+      assertThat(engine.setCharging(BIKE, true).reason()).isEqualTo("VEHICLE_FAULT");
+      engine.tick();
+      assertThat(lastReading().batteryPercent()).isEqualTo(90);
+      assertThat(engine.clearFault(BIKE, lastReading().faultId())).isEqualTo(COMPLETED);
+      engine.tick();
+      assertThat(lastReading().batteryPercent()).isEqualTo(90);
+      assertThat(engine.setCharging(BIKE, true)).isEqualTo(COMPLETED);
+      engine.tick();
+      assertThat(lastReading().chargingEnabled()).contains(true);
+      assertThat(lastReading().batteryPercent()).isEqualTo(90);
+      engine.tick();
+      assertThat(lastReading().batteryPercent()).isEqualTo(91);
+    }
+  }
+
+  @Test
+  void repeatedBatteryReplacementPreservesSubsequentCharge() {
+    var base = tripScenario(0, 0, TWO_HUBS, List.of(BIKE_AT_HUB_01));
+    var engine =
+        engine(
+            new ScenarioConfig(
+                base.fleetId(),
+                new SimulationParams(60, 42, 0, 0.5, 1),
+                base.hubs(),
+                base.vehicles(),
+                List.of()));
+    var swap = new pt.ua.deti.tqs.p11.simulator.command.BatteryReplacement(80, 2);
+    assertThat(engine.setBattery(BIKE, swap)).isEqualTo(COMPLETED);
+    engine.tick();
+    assertThat(lastReading().batteryPercent()).isEqualTo(80);
+    assertThat(lastReading().batteryVersion()).isEqualTo(2);
+    assertThat(engine.setBattery(BIKE, swap)).isEqualTo(COMPLETED);
+    assertThat(
+            engine
+                .setBattery(BIKE, new pt.ua.deti.tqs.p11.simulator.command.BatteryReplacement(5, 1))
+                .reason())
+        .isEqualTo("STALE_BATTERY");
+    engine.tick();
+    assertThat(lastReading().batteryPercent()).isEqualTo(81);
+  }
+
   // ---- clear_fault: the vehicle was repaired ----
 
   @Test
@@ -1025,7 +1080,13 @@ class SimulationEngineTest {
     engine.tick();
     assertThat(lastReading().faultCode()).contains("BATTERY_OVERHEAT");
 
-    assertThat(engine.clearFault(BIKE)).isEqualTo(COMPLETED);
+    var id = lastReading().faultId();
+    assertThat(id).isNotNull();
+    assertThat(engine.clearFault(BIKE, java.util.UUID.randomUUID()).reason())
+        .isEqualTo("STALE_FAULT");
+    engine.tick();
+    assertThat(lastReading().faultId()).isEqualTo(id);
+    assertThat(engine.clearFault(BIKE, id)).isEqualTo(COMPLETED);
     engine.tick();
 
     assertThat(lastReading().faultCode()).isEmpty();
@@ -1036,7 +1097,7 @@ class SimulationEngineTest {
   void clearFault_healthyVehicle_isCompleted_andChangesNothing() {
     List<VehicleTelemetry> without = commandedRun(engine -> {}, 4);
     List<VehicleTelemetry> with =
-        commandedRun(engine -> assertThat(engine.clearFault(BIKE)).isEqualTo(COMPLETED), 4);
+        commandedRun(engine -> assertThat(engine.clearFault(BIKE, null)).isEqualTo(COMPLETED), 4);
 
     assertThat(with).hasSize(5).usingRecursiveFieldByFieldElementComparator().isEqualTo(without);
   }

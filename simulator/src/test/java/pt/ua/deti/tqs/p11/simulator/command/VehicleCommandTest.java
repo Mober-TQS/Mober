@@ -13,6 +13,16 @@ class VehicleCommandTest {
   private static final UUID COMMAND_ID = UUID.fromString("e5b2a9c1-0d3f-4a8e-8b77-1c2d3e4f5a04");
   private static final Instant EXPIRES_AT = Instant.parse("2026-11-10T10:10:30Z");
 
+  @Test
+  void batteryReplacementRequiresAValidLevelAndPositiveVersion() {
+    for (double invalid : new double[] {-1, 101, Double.NaN}) {
+      assertThatThrownBy(() -> new BatteryReplacement(invalid, 1))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    assertThatThrownBy(() -> new BatteryReplacement(100, 0))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
   private static VehicleCommand unlockExpiringAt(Instant expiresAt) {
     return new VehicleCommand("fleet-01", "bike-0042", CommandName.UNLOCK, COMMAND_ID, expiresAt);
   }

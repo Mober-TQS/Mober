@@ -85,7 +85,16 @@ class CommandMessageMapperTest {
 
   @ParameterizedTest(name = "{0}")
   @ValueSource(
-      strings = {"lock", "unlock", "ping", "park", "charge_on", "charge_off", "clear_fault"})
+      strings = {
+        "lock",
+        "unlock",
+        "ping",
+        "park",
+        "charge_on",
+        "charge_off",
+        "clear_fault",
+        "set_battery"
+      })
   void read_everyValidExampleOfTheContract_isAccepted(String name) throws IOException {
     String example = Files.readString(VALID_EXAMPLES.resolve("command-" + name + ".json"));
 
@@ -93,6 +102,57 @@ class CommandMessageMapperTest {
         mapper.read("fleet/fleet-01/vehicles/bike-0042/commands/" + name, example);
 
     assertThat(command.name().wireName()).isEqualTo(name);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"bad", "1.5", "-1", "9223372036854775808"})
+  void rejectsInvalidMovementVersions(String raw) {
+    Object version = raw.equals("bad") ? raw : new java.math.BigDecimal(raw);
+    assertThatThrownBy(
+            () -> mapper.read(UNLOCK_TOPIC, json(m -> dataOf(m).put("movementVersion", version))))
+        .isInstanceOf(InvalidCommandMessageException.class);
+  }
+
+  @Test
+  void preservesMovementVersionAndRejectsBadFaultIdentifiers() {
+    assertThat(
+            mapper
+                .read(UNLOCK_TOPIC, json(m -> dataOf(m).put("movementVersion", 4)))
+                .movementVersion())
+        .isEqualTo(4L);
+    for (Object bad : java.util.List.of(42, "not-an-id")) {
+      assertThatThrownBy(() ->
+              mapper.read(
+                  UNLOCK_TOPIC.replace("/unlock", "/clear_fault"),
+                  json(m -> dataOf(m).put("faultId", bad))))
+          .isInstanceOf(InvalidCommandMessageException.class);
+    }
+  }
+
+  @Test
+  void rejectsInvalidReplacements() {
+    String topic = UNLOCK_TOPIC.replace("/unlock", "/set_battery");
+    for (Object invalid : java.util.List.of("50", -1, 101)) {
+      assertThatThrownBy(() ->
+              mapper.read(
+                  topic,
+                  json(m -> {
+                    dataOf(m).put("batteryPercent", invalid);
+                    dataOf(m).put("batteryVersion", 1);
+                  })))
+          .isInstanceOf(InvalidCommandMessageException.class);
+    }
+    for (Object invalid :
+        java.util.List.of(0, 1.5, new java.math.BigInteger("9223372036854775808"))) {
+      assertThatThrownBy(() ->
+              mapper.read(
+                  topic,
+                  json(m -> {
+                    dataOf(m).put("batteryPercent", 100);
+                    dataOf(m).put("batteryVersion", invalid);
+                  })))
+          .isInstanceOf(InvalidCommandMessageException.class);
+    }
   }
 
   private static final String PARK_TOPIC = "fleet/fleet-01/vehicles/bike-0042/commands/park";

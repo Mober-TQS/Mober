@@ -4,10 +4,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 
-/**
- * Commands of contract version 1 (1.1 added the last four). The name is the last level of the
- * command topic.
- */
+/** Commands of contract version 1. The name is the last level of the command topic. */
 public enum CommandName {
   LOCK,
   UNLOCK,
@@ -15,7 +12,8 @@ public enum CommandName {
   PARK,
   CHARGE_ON,
   CHARGE_OFF,
-  CLEAR_FAULT;
+  CLEAR_FAULT,
+  SET_BATTERY;
 
   /** The name in topics and responses, such as {@code lock} or {@code charge_on}. */
   public String wireName() {

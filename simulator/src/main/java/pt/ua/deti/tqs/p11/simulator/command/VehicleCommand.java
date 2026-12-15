@@ -18,13 +18,41 @@ public record VehicleCommand(
     CommandName name,
     UUID commandId,
     Instant expiresAt,
-    ParkingSpot parking) {
+    ParkingSpot parking,
+    UUID faultId,
+    Long movementVersion,
+    BatteryReplacement battery) {
+
+  public VehicleCommand(
+      String fleetId,
+      String vehicleId,
+      CommandName name,
+      UUID commandId,
+      Instant expiresAt,
+      ParkingSpot parking,
+      UUID faultId,
+      Long movementVersion) {
+    this(fleetId, vehicleId, name, commandId, expiresAt, parking, faultId, movementVersion, null);
+  }
+
+  public VehicleCommand(
+      String fleetId,
+      String vehicleId,
+      CommandName name,
+      UUID commandId,
+      Instant expiresAt,
+      ParkingSpot parking) {
+    this(fleetId, vehicleId, name, commandId, expiresAt, parking, null, null);
+  }
 
   public VehicleCommand {
     Objects.requireNonNull(fleetId, "fleetId");
     Objects.requireNonNull(vehicleId, "vehicleId");
     Objects.requireNonNull(name, "name");
     Objects.requireNonNull(commandId, "commandId");
+    if (name == CommandName.SET_BATTERY) {
+      Objects.requireNonNull(battery, "battery");
+    }
     if (name == CommandName.PARK) {
       Objects.requireNonNull(parking, "parking");
     }
