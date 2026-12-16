@@ -51,8 +51,9 @@ class FleetWebIT extends BrowserSupport {
 
 	@AfterEach
 	void cleanUp() {
-		bicycles.deleteAll();
-		hubs.deleteAll();
+		// Só os dados deste teste: a base de dados é partilhada com as outras classes
+		bicycles.deleteAll(bicycles.findAll().stream().filter(bike -> bike.getFleetId().endsWith(unique)).toList());
+		hubs.deleteAll(hubs.findAll().stream().filter(hub -> hub.getIdentifier().endsWith(unique)).toList());
 		if (account != null) users.delete(account);
 	}
 

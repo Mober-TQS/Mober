@@ -59,7 +59,7 @@ Para experimentar a consulta com dados fictícios **persistidos**, existe `backe
 docker compose exec -T database psql -v ON_ERROR_STOP=1 -U mober -d mober < backend/examples/availability-demo.sql
 ```
 
-Se configuraste outro utilizador ou outra base de dados, ajusta o comando. Os postos carregados têm nomes começados por `Demo` e não são dados operacionais. Esta carga não implementa a criação e gestão de hubs e bicicletas por administradores.
+Se configuraste outro utilizador ou outra base de dados, ajusta o comando. Os postos carregados têm nomes começados por `Demo` e não são dados operacionais. Para criar e gerir hubs e bicicletas usa a página **Frota**.
 
 O workflow `frontend-ci.yml` instala as dependências e executa os testes JavaScript em pushes e pull requests.
 

@@ -145,13 +145,8 @@ tr.sla-ATRASADO { background: #fef3f2; }
 /* ---------- Mensagens (iguais em todas as páginas) ---------- */
 .msg { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; border-left: 4px solid var(--navy); background: var(--info-soft); font-size: 14px; }
 .msg:empty { display: none; }
-/* Frota: continua visível ao gerir uma bicicleta do fim da lista */
-#bikes-msg { position: sticky; top: 8px; z-index: 1; }
 .msg.ok { border-left-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
 .msg.error { border-left-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
-
-/* ---------- Painel de gestão de uma bicicleta ---------- */
-.manage-action { max-width: 520px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 
 /* ---------- Perfil ---------- */
 .kv { display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; margin: 0; }
