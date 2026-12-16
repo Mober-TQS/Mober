@@ -121,3 +121,52 @@ test("pesquisa por identificador e filtra por estado e por hub", async () => {
   assert.match(rows("bikes-body")[0], /Nenhuma bicicleta encontrada/);
   assert.equal($("count").textContent, "0");
 });
+
+// ---------- Registar hubs e bicicletas ----------
+
+test("o administrador regista um hub e vê-o logo na lista", async () => {
+  const created = hub("novo", { name: "Novo" });
+  const { $, rows, type, fleet, writes } = await setup({
+    write: () => { fleet.hubs = [...fleet.hubs, created]; return response(201, created); },
+  });
+  type("hub-identifier", "novo");
+  type("hub-name", "Novo");
+  type("hub-latitude", "40.6412");
+  type("hub-longitude", "-8.6501");
+  type("hub-capacity", "3");
+  $("hub-submit").click();
+  await flush();
+
+  assert.deepEqual(writes(), [{ method: "POST", url: "/api/hubs",
+    body: { identifier: "novo", name: "Novo", latitude: 40.6412, longitude: -8.6501, capacity: 3 } }]);
+  assert.match($("hub-msg").textContent, /Hub Novo registado/);
+  assert.match($("hub-msg").className, /\bok\b/);
+  assert.equal(rows("hubs-body").length, 3);
+  assert.equal($("hub-identifier").value, "");
+  // Já pode receber bicicletas, sem recarregar a página
+  assert.ok([...$("bike-hub").options].some((item) => item.value === "novo"));
+});
+
+test("o administrador regista uma bicicleta num hub e vê-a logo na lista", async () => {
+  const { $, rows, type, fleet, writes } = await setup({
+    write: () => { fleet.bikes = [...fleet.bikes, bike("bike-2")]; return response(201, bike("bike-2")); },
+  });
+  type("bike-identifier", "bike-2");
+  type("bike-hub", "forum", "change");
+  $("bike-submit").click();
+  await flush();
+
+  assert.deepEqual(writes(), [{ method: "POST", url: "/api/bicycles",
+    body: { fleetId: "bike-2", hubIdentifier: "forum" } }]);
+  assert.match($("bike-msg").textContent, /Bicicleta bike-2 registada/);
+  assert.equal(rows("bikes-body").length, 2);
+  assert.equal($("bike-identifier").value, "");
+});
+
+test("só o administrador vê os formulários de registo", async () => {
+  for (const [role, hidden] of [["ADMIN", false], ["OPERATOR", true]]) {
+    const { $ } = await setup({ role });
+    assert.equal($("bike-card").hidden, hidden, role);
+    assert.equal($("hub-card").hidden, hidden, role);
+  }
+});

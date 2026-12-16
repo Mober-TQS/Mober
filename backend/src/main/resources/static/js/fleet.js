@@ -34,6 +34,13 @@ function setOptions(select, options) {
   select.value = options.some((item) => item.value === current) ? current : "";
 }
 
+/** Só os hubs que podem receber uma bicicleta. A primeira opção não tem valor: é preciso escolher. */
+function setDestinations(select) {
+  const options = hubs.filter((hub) => hub.active && hub.freeSlots > 0)
+    .map((hub) => option(hub.identifier, `${hub.name} (vagas livres: ${hub.freeSlots})`));
+  setOptions(select, [option("", options.length ? "Escolher hub" : "Nenhum hub ativo com vagas"), ...options]);
+}
+
 function fillTable(id, rows, emptyText) {
   $(id).replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 5, class: "muted" }, emptyText))]));
 }
@@ -72,12 +79,52 @@ async function reload() {
     hubs = newHubs.sort((a, b) => compare(a.name, b.name));
     bikes = newBikes.sort((a, b) => compare(a.fleetId, b.fleetId));
     setOptions($("f-hub"), [option("", "Todos"), ...hubs.map((hub) => option(hub.identifier, hub.name))]);
+    setDestinations($("bike-hub"));
     fillTable("hubs-body", hubs.map(hubRow), "Ainda não há hubs registados.");
     renderBikes();
     showMsg("load-msg", "");
   } catch (e) {
     showMsg("load-msg", `Não foi possível carregar a frota: ${e.message}`);
   }
+}
+
+// ---------- Registo (ADMIN) ----------
+
+/** Envia o formulário uma vez de cada vez. Numa recusa mantém o que foi escrito. */
+async function register(event, messageId, send, success) {
+  event.preventDefault();
+  const form = event.target;
+  const button = form.querySelector("button");
+  button.disabled = true;
+  showMsg(messageId, "");
+  try {
+    await send();
+    showMsg(messageId, success, true);
+    form.reset();
+    await reload();
+  } catch (e) {
+    showMsg(messageId, e.message);
+    if (e.status === 409) await reload(); // a lista mostrada já não corresponde ao servidor
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function registerBike(event) {
+  const fleetId = $("bike-identifier").value;
+  return register(event, "bike-msg", () => api.registerBicycle(fleetId, $("bike-hub").value),
+    `Bicicleta ${fleetId} registada.`);
+}
+
+function registerHub(event) {
+  const hub = {
+    identifier: $("hub-identifier").value,
+    name: $("hub-name").value,
+    latitude: Number($("hub-latitude").value),
+    longitude: Number($("hub-longitude").value),
+    capacity: Number($("hub-capacity").value),
+  };
+  return register(event, "hub-msg", () => api.createHub(hub), `Hub ${hub.name} registado.`);
 }
 
 // ---------- Arranque ----------
@@ -90,5 +137,11 @@ if (session) {
   $("f-status").addEventListener("change", renderBikes);
   $("f-hub").addEventListener("change", renderBikes);
   $("reload-btn").addEventListener("click", reload);
+  if (session.user.role === "ADMIN") {
+    $("bike-card").hidden = false;
+    $("hub-card").hidden = false;
+    $("bike-form").addEventListener("submit", registerBike);
+    $("hub-form").addEventListener("submit", registerHub);
+  }
   void reload();
 }

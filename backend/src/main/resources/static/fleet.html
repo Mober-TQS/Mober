@@ -35,6 +35,26 @@
     </div>
   </div>
 
+  <div class="card" id="bike-card" hidden>
+    <h2 id="bike-title">Registar bicicleta</h2>
+    <div id="bike-msg" class="msg" role="status" aria-live="polite"></div>
+    <form id="bike-form" aria-labelledby="bike-title">
+      <div class="form-row">
+        <div>
+          <label for="bike-identifier">Identificador</label>
+          <input id="bike-identifier" required pattern="[A-Za-z0-9_\-]{1,64}" autocomplete="off" aria-describedby="bike-identifier-hint"
+            title="Letras sem acentos, números, hífen e _, até 64 caracteres">
+          <p class="muted" id="bike-identifier-hint">Letras sem acentos, números, hífen e _, até 64 caracteres. Não pode ser alterado.</p>
+        </div>
+        <div>
+          <label for="bike-hub">Hub</label>
+          <select id="bike-hub" required></select>
+        </div>
+      </div>
+      <div class="actions"><button type="submit" id="bike-submit">Registar bicicleta</button></div>
+    </form>
+  </div>
+
   <div class="card">
     <h2>Hubs</h2>
     <div class="table-scroll">
@@ -45,6 +65,26 @@
         <tbody id="hubs-body"><tr><td colspan="5" class="muted">A carregar…</td></tr></tbody>
       </table>
     </div>
+  </div>
+
+  <div class="card" id="hub-card" hidden>
+    <h2 id="hub-title">Registar hub</h2>
+    <div id="hub-msg" class="msg" role="status" aria-live="polite"></div>
+    <form id="hub-form" aria-labelledby="hub-title">
+      <div class="form-row">
+        <div>
+          <label for="hub-identifier">Identificador</label>
+          <input id="hub-identifier" required pattern="[A-Za-z0-9_\-]{1,64}" autocomplete="off" aria-describedby="hub-identifier-hint"
+            title="Letras sem acentos, números, hífen e _, até 64 caracteres">
+          <p class="muted" id="hub-identifier-hint">Letras sem acentos, números, hífen e _, até 64 caracteres.</p>
+        </div>
+        <div><label for="hub-name">Nome</label><input id="hub-name" required maxlength="100" autocomplete="off"></div>
+        <div><label for="hub-capacity">Capacidade (bicicletas)</label><input id="hub-capacity" type="number" required min="1" step="1"></div>
+        <div><label for="hub-latitude">Latitude</label><input id="hub-latitude" type="number" required min="-90" max="90" step="any"></div>
+        <div><label for="hub-longitude">Longitude</label><input id="hub-longitude" type="number" required min="-180" max="180" step="any"></div>
+      </div>
+      <div class="actions"><button type="submit" id="hub-submit">Registar hub</button></div>
+    </form>
   </div>
 </main>
 

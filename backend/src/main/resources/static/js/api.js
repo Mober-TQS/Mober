@@ -143,6 +143,9 @@ const Mober = (() => {
     }),
     listBicycles: () => request("/api/bicycles"),
     listHubs: () => request("/api/hubs"),
+    createHub: (hub) => request("/api/hubs", { method: "POST", body: JSON.stringify(hub) }),
+    registerBicycle: (fleetId, hubIdentifier) =>
+      request("/api/bicycles", { method: "POST", body: JSON.stringify({ fleetId, hubIdentifier }) }),
     listTickets: () => request("/api/tickets"),
     createTicket: (fleetId, type, description) =>
       request("/api/tickets", { method: "POST", body: JSON.stringify({ fleetId, type, description }) }),

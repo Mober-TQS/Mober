@@ -1,0 +1,124 @@
+package pt.ua.tqs.mober.fleet;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
+
+import pt.ua.tqs.mober.TestDatabaseConfig;
+import pt.ua.tqs.mober.support.web.Accessibility;
+import pt.ua.tqs.mober.support.web.BrowserSupport;
+import pt.ua.tqs.mober.support.web.LoginPage;
+import pt.ua.tqs.mober.user.Role;
+import pt.ua.tqs.mober.user.User;
+import pt.ua.tqs.mober.user.UserRepository;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * A página da frota no browser (SCRUM-352): os fluxos principais, confirmados no ecrã e na base de dados. As regras e
+ * os limites são testados mais abaixo ({@code FleetServiceTest}, {@code FleetControllersTest}, {@code fleet.test.js}).
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestDatabaseConfig.class)
+class FleetWebIT extends BrowserSupport {
+
+	@Autowired
+	BicycleRepository bicycles;
+
+	@Autowired
+	HubRepository hubs;
+
+	@Autowired
+	UserRepository users;
+
+	@Autowired
+	PasswordEncoder encoder;
+
+	private final String unique = UUID.randomUUID().toString().substring(0, 8);
+	private User account;
+
+	@AfterEach
+	void cleanUp() {
+		bicycles.deleteAll();
+		hubs.deleteAll();
+		if (account != null) users.delete(account);
+	}
+
+	@Test
+	void theAdministratorRegistersAHubAndABicycleInIt() {
+		openFleetAs(Role.ADMIN);
+		Locator hubForm = form("Registar hub");
+		hubForm.getByLabel("Identificador").fill("hub-" + unique);
+		hubForm.getByLabel("Nome").fill("Fórum " + unique);
+		hubForm.getByLabel("Latitude").fill("40.6412");
+		hubForm.getByLabel("Longitude").fill("-8.6501");
+		hubForm.getByLabel("Capacidade").fill("3");
+		press("Registar hub");
+
+		assertThat(hubRow("Fórum " + unique)).containsText("0 / 3");
+		Hub hub = hubs.findByIdentifier("hub-" + unique).orElseThrow();
+		assertThat(hub.getName()).isEqualTo("Fórum " + unique);
+		assertThat(hub.getLatitude()).isEqualByComparingTo("40.6412");
+		assertThat(hub.getLongitude()).isEqualByComparingTo("-8.6501");
+		assertThat(hub.getCapacity()).isEqualTo(3);
+
+		Locator bikeForm = form("Registar bicicleta");
+		bikeForm.getByLabel("Identificador").fill("bike-" + unique);
+		bikeForm.getByLabel("Hub").selectOption("hub-" + unique);
+		press("Registar bicicleta");
+
+		assertThat(bikeRow()).containsText("Disponível");
+		assertThat(bikeRow()).containsText("Fórum " + unique);
+		assertThat(hubRow("Fórum " + unique)).containsText("1 / 3");
+		assertBicycleIs(BicycleStatus.DISPONIVEL, "hub-" + unique);
+		Accessibility.check(page);
+	}
+
+	// ---- utilitários ----
+
+	/** Entra com uma conta do perfil dado e abre a frota pelo menu, como um utilizador. */
+	private void openFleetAs(Role role) {
+		account = users.save(new User("Conta " + unique, unique + "@mober.test", encoder.encode(unique), role));
+		new LoginPage(page).login(account.getEmail(), unique);
+		page.waitForURL(Pattern.compile(".*/(admin-users|operator-tickets)\\.html"));
+		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Frota").setExact(true)).click();
+		assertThat(page.getByRole(AriaRole.HEADING, new Page.GetByRoleOptions().setName("Frota").setExact(true)))
+				.isVisible();
+	}
+
+	private Locator form(String name) {
+		return page.getByRole(AriaRole.FORM, new Page.GetByRoleOptions().setName(name).setExact(true));
+	}
+
+	private void press(String button) {
+		page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName(button).setExact(true)).click();
+	}
+
+	private Locator bikeRow() {
+		return page.locator("#bikes-body tr").filter(new Locator.FilterOptions().setHasText("bike-" + unique));
+	}
+
+	private Locator hubRow(String name) {
+		return page.locator("#hubs-body tr").filter(new Locator.FilterOptions().setHasText(name));
+	}
+
+	/** O que ficou gravado; o hub é {@code null} se a bicicleta tiver de estar fora de um hub. */
+	private void assertBicycleIs(BicycleStatus status, String hubIdentifier) {
+		Bicycle stored = bicycles.findByFleetId("bike-" + unique).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(status);
+		Long hubId = hubIdentifier == null ? null : hubs.findByIdentifier(hubIdentifier).orElseThrow().getId();
+		assertThat(stored.getCurrentHub() == null ? null : stored.getCurrentHub().getId()).isEqualTo(hubId);
+	}
+}
