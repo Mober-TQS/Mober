@@ -129,7 +129,7 @@
             title="Letras sem acentos, números, hífen e _, até 64 caracteres">
           <p class="muted" id="hub-identifier-hint">Letras sem acentos, números, hífen e _, até 64 caracteres.</p>
         </div>
-        <div><label for="hub-name">Nome</label><input id="hub-name" required maxlength="100" autocomplete="off"></div>
+        <div><label for="hub-name">Nome</label><input id="hub-name" required maxlength="100" pattern=".*\S.*" title="Pelo menos uma letra ou número" autocomplete="off"></div>
         <div><label for="hub-capacity">Capacidade (bicicletas)</label><input id="hub-capacity" type="number" required min="1" step="1"></div>
         <div><label for="hub-latitude">Latitude</label><input id="hub-latitude" type="number" required min="-90" max="90" step="any"></div>
         <div><label for="hub-longitude">Longitude</label><input id="hub-longitude" type="number" required min="-180" max="180" step="any"></div>

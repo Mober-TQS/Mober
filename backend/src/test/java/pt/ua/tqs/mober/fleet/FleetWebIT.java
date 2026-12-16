@@ -140,7 +140,41 @@ class FleetWebIT extends BrowserSupport {
 		assertBicycleIs(BicycleStatus.DISPONIVEL, destination.getIdentifier());
 	}
 
+	/** Outra pessoa ocupa a última vaga depois de a página abrir: a recusa do servidor chega ao operador. */
+	@Test
+	void movingToAHubThatMeanwhileFilledUpIsExplainedAndChangesNothing() {
+		Hub origin = hub("Origem", 2);
+		Hub destination = hub("Destino", 1);
+		bicycles.save(new Bicycle("bike-" + unique, origin));
+		openFleetAs(Role.OPERATOR);
+		manageBicycle();
+		page.getByLabel("Hub de destino").selectOption(destination.getIdentifier());
+
+		bicycles.save(new Bicycle("outra-" + unique, destination));
+		press("Mover");
+
+		assertThat(page.locator("#manage-msg")).hasText("O hub não tem vagas livres");
+		assertThat(hubRow(destination.getName())).containsText("1 / 1");
+		assertThat(page.getByLabel("Hub de destino")).hasValue("");
+		assertBicycleIs(BicycleStatus.DISPONIVEL, origin.getIdentifier());
+	}
+
+	@Test
+	void theCourierCannotOpenThePage() {
+		account = account(Role.COURIER);
+		new LoginPage(page).login(account.getEmail(), unique);
+		page.waitForURL(Pattern.compile(".*/map\\.html"));
+
+		page.navigate("/fleet.html");
+
+		assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
+	}
+
 	// ---- utilitários ----
+
+	private User account(Role role) {
+		return users.save(new User("Conta " + unique, unique + "@mober.test", encoder.encode(unique), role));
+	}
 
 	private Hub hub(String name, int capacity) {
 		return hubs.save(new Hub(name.toLowerCase() + "-" + unique, name + " " + unique, new BigDecimal("40.6"),
@@ -153,7 +187,7 @@ class FleetWebIT extends BrowserSupport {
 
 	/** Entra com uma conta do perfil dado e abre a frota pelo menu, como um utilizador. */
 	private void openFleetAs(Role role) {
-		account = users.save(new User("Conta " + unique, unique + "@mober.test", encoder.encode(unique), role));
+		account = account(role);
 		new LoginPage(page).login(account.getEmail(), unique);
 		page.waitForURL(Pattern.compile(".*/(admin-users|operator-tickets)\\.html"));
 		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Frota").setExact(true)).click();

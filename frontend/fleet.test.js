@@ -268,3 +268,189 @@ test("registar a bateria envia a percentagem escrita", async () => {
   assert.match($("bikes-msg").textContent, /bike-1 com a bateria a 95 %/);
   assert.match(rows("bikes-body")[0], /95 %/);
 });
+
+// ---------- Limites e recusas ----------
+
+const refuse = (detail, status = 409) => () => response(status, { detail });
+const optionValues = ($, id) => [...$(id).options].map((item) => item.value);
+
+test("os campos aceitam os mesmos limites que o servidor", async () => {
+  const id64 = "a".repeat(64);
+  const registerHub = { "hub-identifier": "novo", "hub-name": "Novo", "hub-latitude": "40.6", "hub-longitude": "-8.6", "hub-capacity": "3" };
+  const registerBike = { "bike-identifier": "bike-2", "bike-hub": "forum" };
+  for (const [fields, submit, id, accepted, refused] of [
+    [registerHub, "hub-submit", "hub-identifier", [id64, "Hub_1-a"], ["", `${id64}a`, "hub/a", "hub a", "fórum"]],
+    [registerHub, "hub-submit", "hub-name", ["N"], ["", "   "]],
+    [registerHub, "hub-submit", "hub-latitude", ["-90", "90", "0"], ["", "-90.0001", "90.0001"]],
+    [registerHub, "hub-submit", "hub-longitude", ["-180", "180", "0"], ["", "-180.0001", "180.0001"]],
+    [registerHub, "hub-submit", "hub-capacity", ["1"], ["", "0", "-1", "1.5"]],
+    [registerBike, "bike-submit", "bike-identifier", [id64], ["", `${id64}a`, "mober/bike-1"]],
+    [registerBike, "bike-submit", "bike-hub", ["estacao"], [""]],
+    [{}, "battery-submit", "battery-percent", ["0", "100"], ["", "-1", "101", "80.5"]],
+  ])
+    for (const value of [...accepted, ...refused]) {
+      const { $, writes } = await setup();
+      manageButton($, "bike-1").click();
+      Object.entries({ ...fields, [id]: value }).forEach(([field, text]) => { $(field).value = text; });
+      $(submit).click();
+      await flush();
+      assert.equal(writes().length, accepted.includes(value) ? 1 : 0, `${id} = "${value}"`);
+    }
+
+  const { $ } = await setup();
+  assert.equal($("hub-name").maxLength, 100); // o jsdom não aplica este limite a valores postos por código
+});
+
+test("só se escolhem hubs ativos com vagas e, ao mover, diferentes do atual", async () => {
+  const { $ } = await setup({
+    hubs: [hub("forum"), hub("ultima-vaga", { freeSlots: 1 }), hub("cheio", { freeSlots: 0 }), hub("inativo", { active: false })],
+    bikes: [bike("bike-1"), bike("bike-2", { status: "MANUTENCAO", hubIdentifier: null })],
+  });
+
+  assert.deepEqual(optionValues($, "bike-hub"), ["", "forum", "ultima-vaga"]);
+  manageButton($, "bike-1").click();
+  assert.deepEqual(optionValues($, "move-hub"), ["", "ultima-vaga"]);
+  manageButton($, "bike-2").click();
+  assert.deepEqual(optionValues($, "activate-hub"), ["", "forum", "ultima-vaga"]);
+});
+
+test("sem hubs com vagas explica porquê e não deixa registar uma bicicleta", async () => {
+  const { $, type, writes } = await setup({ hubs: [hub("forum", { freeSlots: 0 })] });
+  type("bike-identifier", "bike-2");
+  $("bike-submit").click();
+  await flush();
+
+  assert.equal($("bike-hub").options[0].textContent, "Nenhum hub ativo com vagas");
+  assert.equal(writes().length, 0);
+});
+
+test("sem hubs nem bicicletas as listas dizem que estão vazias", async () => {
+  const { rows } = await setup({ hubs: [], bikes: [] });
+
+  assert.deepEqual(rows("hubs-body"), ["Ainda não há hubs registados."]);
+  assert.deepEqual(rows("bikes-body"), ["Nenhuma bicicleta encontrada."]);
+});
+
+test("uma bateria a 0 % não aparece como desconhecida", async () => {
+  const { rows } = await setup({ bikes: [bike("bike-1", { batteryPercent: 0 })] });
+
+  assert.match(rows("bikes-body")[0], /[^\d]0 %/);
+});
+
+test("uma recusa por dados desatualizados mostra o motivo e o estado real da bicicleta", async () => {
+  const page = await setup({
+    write: () => {
+      page.fleet.bikes = [bike("bike-1", { status: "RESERVADA" })];
+      return refuse("Só se movem bicicletas DISPONIVEL; esta está RESERVADA")();
+    },
+  });
+  const { $, rows, type } = page;
+  manageButton($, "bike-1").click();
+  type("move-hub", "estacao", "change");
+  $("move-submit").click();
+  await flush();
+
+  assert.match($("manage-msg").textContent, /esta está RESERVADA/);
+  assert.match($("manage-msg").className, /\berror\b/);
+  assert.match(rows("bikes-body")[0], /Reservada/);
+  assert.equal($("manage-card").hidden, false);
+  assert.deepEqual(visibleActions($), []);
+  assert.equal($("manage-none").hidden, false);
+  assert.equal($("manage-close").disabled, false);
+});
+
+test("uma falha do servidor mantém o painel e o que foi escrito, para tentar de novo", async () => {
+  const { $, type, calls } = await setup({ write: refuse("Serviço indisponível", 503) });
+  manageButton($, "bike-1").click();
+  type("battery-percent", "95");
+  $("battery-submit").click();
+  await flush();
+
+  assert.match($("manage-msg").textContent, /Serviço indisponível/);
+  assert.equal($("battery-percent").value, "95");
+  assert.equal($("battery-submit").disabled, false);
+  assert.equal(calls.filter((call) => call.method === "GET").length, 2); // não voltou a pedir as listas
+});
+
+test("um registo recusado não apaga o que foi escrito", async () => {
+  const { $, type } = await setup({ write: refuse("Já existe uma bicicleta com este identificador") });
+  type("bike-identifier", "bike-1");
+  type("bike-hub", "estacao", "change");
+  $("bike-submit").click();
+  await flush();
+
+  assert.match($("bike-msg").textContent, /Já existe uma bicicleta/);
+  assert.equal($("bike-identifier").value, "bike-1");
+  assert.equal($("bike-hub").value, "estacao");
+  assert.equal($("bike-submit").disabled, false);
+});
+
+test("enquanto espera pela resposta não envia outro pedido nem abre outra bicicleta", async () => {
+  let answer;
+  const { $, writes } = await setup({
+    bikes: [bike("bike-1"), bike("bike-2")],
+    write: () => new Promise((resolve) => { answer = resolve; }),
+  });
+  manageButton($, "bike-1").click();
+  $("deactivate-btn").click();
+  $("deactivate-btn").click();
+  manageButton($, "bike-2").click();
+  await flush();
+
+  assert.equal(writes().length, 1);
+  assert.match($("manage-title").textContent, /bike-1/);
+  answer(response(200, {}));
+  await flush();
+  manageButton($, "bike-2").click();
+  assert.match($("manage-title").textContent, /bike-2/);
+  assert.equal($("deactivate-btn").disabled, false);
+});
+
+test("cancelar a retirada, ou fechar o painel, não envia nada", async () => {
+  const { $, writes } = await setup();
+  manageButton($, "bike-1").click();
+  $("retire-btn").click();
+  $("retire-no").click();
+  assert.equal($("retire-confirm").hidden, true);
+
+  $("retire-btn").click();
+  $("manage-close").click();
+  assert.equal($("manage-card").hidden, true);
+  manageButton($, "bike-1").click();
+
+  assert.equal($("retire-confirm").hidden, true); // abre sempre sem a confirmação a meio
+  assert.equal(writes().length, 0);
+});
+
+test("o foco vai para o painel ao abrir e volta à bicicleta ao fechar", async () => {
+  const { $, window } = await setup();
+  manageButton($, "bike-1").click();
+  assert.equal(window.document.activeElement, $("manage-title"));
+
+  $("manage-close").click();
+  assert.equal(window.document.activeElement, manageButton($, "bike-1"));
+});
+
+test("os nomes aparecem como texto, mesmo com HTML", async () => {
+  const { $, rows } = await setup({ hubs: [hub("forum", { name: "<img src=x> & <b>Fórum</b>" })] });
+
+  assert.match(rows("hubs-body")[0], /<img src=x> & <b>Fórum<\/b>/);
+  assert.equal($("content").querySelector("img, b"), null);
+});
+
+test("se a frota não carregar mostra o erro, e Atualizar tenta outra vez", async () => {
+  const { $, window, rows, type } = await setup();
+  const working = window.fetch;
+  type("f-hub", "estacao", "change");
+  window.fetch = async () => response(503);
+  $("reload-btn").click();
+  await flush();
+  assert.match($("load-msg").textContent, /Não foi possível carregar a frota/);
+
+  window.fetch = working;
+  $("reload-btn").click();
+  await flush();
+  assert.equal($("load-msg").textContent, "");
+  assert.equal(rows("hubs-body").length, 2);
+  assert.equal($("f-hub").value, "estacao"); // o filtro mantém-se
+});
