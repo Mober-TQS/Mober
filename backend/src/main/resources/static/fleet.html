@@ -45,6 +45,21 @@
     <div id="manage-msg" class="msg" role="status" aria-live="polite"></div>
     <p id="manage-none">Esta bicicleta já não tem ações disponíveis.</p>
 
+    <form id="move-form" class="manage-action" aria-labelledby="move-title">
+      <h3 id="move-title">Mover para outro hub</h3>
+      <label for="move-hub">Hub de destino</label>
+      <select id="move-hub" required></select>
+      <div class="actions"><button type="submit" id="move-submit">Mover</button></div>
+    </form>
+
+    <form id="battery-form" class="manage-action" aria-labelledby="battery-title">
+      <h3 id="battery-title">Registar a bateria depois de uma troca</h3>
+      <label for="battery-percent">Bateria (%)</label>
+      <input id="battery-percent" type="number" required min="0" max="100" step="1" aria-describedby="battery-hint">
+      <p class="muted" id="battery-hint">Número inteiro de 0 a 100.</p>
+      <div class="actions"><button type="submit" id="battery-submit">Registar bateria</button></div>
+    </form>
+
     <form id="activate-form" class="manage-action" aria-labelledby="activate-title">
       <h3 id="activate-title">Voltar ao serviço</h3>
       <label for="activate-hub">Hub onde fica</label>

@@ -114,6 +114,32 @@ class FleetWebIT extends BrowserSupport {
 		assertBicycleIs(BicycleStatus.RETIRADA, null);
 	}
 
+	@Test
+	void theOperatorRecordsTheBatteryAndMovesABicycle() {
+		Hub origin = hub("Origem", 2);
+		Hub destination = hub("Destino", 2);
+		bicycles.save(new Bicycle("bike-" + unique, origin));
+		openFleetAs(Role.OPERATOR);
+		assertThat(bikeRow()).containsText("Desconhecida");
+
+		manageBicycle();
+		Accessibility.check(page);
+		page.getByLabel("Bateria (%)").fill("80");
+		press("Registar bateria");
+		assertThat(bikeRow()).containsText("80 %");
+		assertThat(bikeRow()).containsText("Sim"); // já pode ser reservada
+		assertThat(bicycles.findByFleetId("bike-" + unique).orElseThrow().getBatteryPercent())
+				.isEqualByComparingTo("80");
+
+		manageBicycle();
+		page.getByLabel("Hub de destino").selectOption(destination.getIdentifier());
+		press("Mover");
+		assertThat(bikeRow()).containsText(destination.getName());
+		assertThat(hubRow(origin.getName())).containsText("0 / 2");
+		assertThat(hubRow(destination.getName())).containsText("1 / 2");
+		assertBicycleIs(BicycleStatus.DISPONIVEL, destination.getIdentifier());
+	}
+
 	// ---- utilitários ----
 
 	private Hub hub(String name, int capacity) {

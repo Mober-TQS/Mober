@@ -174,15 +174,15 @@ test("só o administrador vê os formulários de registo", async () => {
 // ---------- Gerir uma bicicleta ----------
 
 /** As ações do painel que estão visíveis, pelo identificador do seu bloco. */
-const ACTIONS = ["activate-form", "deactivate-box", "retire-box"];
+const ACTIONS = ["move-form", "battery-form", "activate-form", "deactivate-box", "retire-box"];
 const visibleActions = ($) => ACTIONS.filter((id) => !$(id).hidden);
 const manageButton = ($, fleetId) => $("bikes-body").querySelector(`button[aria-label="Gerir bicicleta ${fleetId}"]`);
 
 test("cada perfil só vê as ações que a API lhe permite no estado da bicicleta", async () => {
   const expected = {
-    ADMIN: { DISPONIVEL: ["deactivate-box", "retire-box"],
+    ADMIN: { DISPONIVEL: ["move-form", "battery-form", "deactivate-box", "retire-box"],
       MANUTENCAO: ["activate-form", "retire-box"] },
-    OPERATOR: {},
+    OPERATOR: { DISPONIVEL: ["move-form", "battery-form"] },
   };
   for (const role of ["ADMIN", "OPERATOR"])
     for (const status of ["DISPONIVEL", "RESERVADA", "EM_USO", "SUSPEITA_AVARIA", "MANUTENCAO", "RETIRADA"]) {
@@ -244,4 +244,27 @@ test("retirar pede confirmação e só depois envia", async () => {
 
   assert.deepEqual(writes(), [{ method: "PATCH", url: "/api/bicycles/bike-1/status", body: { status: "RETIRADA" } }]);
   assert.match($("bikes-msg").textContent, /bike-1 retirada/);
+});
+
+test("mover envia o hub que a página mostrava como origem e o destino escolhido", async () => {
+  const { $, rows, writes } = await manage("DISPONIVEL", ({ $, type }) => {
+    type("move-hub", "estacao", "change");
+    $("move-submit").click();
+  }, { hubIdentifier: "estacao" });
+
+  assert.deepEqual(writes(), [{ method: "PATCH", url: "/api/bicycles/bike-1/hub",
+    body: { fromHubIdentifier: "forum", toHubIdentifier: "estacao" } }]);
+  assert.match($("bikes-msg").textContent, /bike-1 movida para Hub estacao/);
+  assert.match(rows("bikes-body")[0], /Hub estacao/);
+});
+
+test("registar a bateria envia a percentagem escrita", async () => {
+  const { $, rows, writes } = await manage("DISPONIVEL", ({ $, type }) => {
+    type("battery-percent", "95");
+    $("battery-submit").click();
+  }, { batteryPercent: 95 });
+
+  assert.deepEqual(writes(), [{ method: "PATCH", url: "/api/bicycles/bike-1/battery", body: { batteryPercent: 95 } }]);
+  assert.match($("bikes-msg").textContent, /bike-1 com a bateria a 95 %/);
+  assert.match(rows("bikes-body")[0], /95 %/);
 });

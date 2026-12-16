@@ -145,6 +145,12 @@ const Mober = (() => {
     changeBicycleStatus: (fleetId, status, hubIdentifier) =>
       request("/api/bicycles/" + encodeURIComponent(fleetId) + "/status",
         { method: "PATCH", body: JSON.stringify({ status, hubIdentifier }) }),
+    moveBicycle: (fleetId, fromHubIdentifier, toHubIdentifier) =>
+      request("/api/bicycles/" + encodeURIComponent(fleetId) + "/hub",
+        { method: "PATCH", body: JSON.stringify({ fromHubIdentifier, toHubIdentifier }) }),
+    recordBattery: (fleetId, batteryPercent) =>
+      request("/api/bicycles/" + encodeURIComponent(fleetId) + "/battery",
+        { method: "PATCH", body: JSON.stringify({ batteryPercent }) }),
     listHubs: () => request("/api/hubs"),
     createHub: (hub) => request("/api/hubs", { method: "POST", body: JSON.stringify(hub) }),
     registerBicycle: (fleetId, hubIdentifier) =>

@@ -12,8 +12,10 @@ const STATUSES = {
   SUSPEITA_AVARIA: ["Suspeita de avaria", "bad"], MANUTENCAO: ["Em manutenção", "warn"], RETIRADA: ["Retirada", ""],
 };
 
-/** O estado em que cada ação do painel é possível e quem a pode pedir (BR-INV-05 a BR-INV-07 e BR-INV-09). */
+/** O estado em que cada ação do painel é possível e quem a pode pedir (BR-INV-05 a BR-INV-07, BR-INV-09 e BR-INV-11 a BR-INV-13). */
 const ACTIONS = {
+  "move-form": { from: ["DISPONIVEL"], roles: ["ADMIN", "OPERATOR"] },
+  "battery-form": { from: ["DISPONIVEL"], roles: ["ADMIN", "OPERATOR"] },
   "activate-form": { from: ["MANUTENCAO"], roles: ["ADMIN"] },
   "deactivate-box": { from: ["DISPONIVEL"], roles: ["ADMIN"] },
   "retire-box": { from: ["DISPONIVEL", "MANUTENCAO"], roles: ["ADMIN"] },
@@ -49,8 +51,8 @@ function setOptions(select, options) {
 }
 
 /** Só os hubs que podem receber uma bicicleta. A primeira opção não tem valor: é preciso escolher. */
-function setDestinations(select) {
-  const options = hubs.filter((hub) => hub.active && hub.freeSlots > 0)
+function setDestinations(select, origin = null) {
+  const options = hubs.filter((hub) => hub.active && hub.freeSlots > 0 && hub.identifier !== origin)
     .map((hub) => option(hub.identifier, `${hub.name} (vagas livres: ${hub.freeSlots})`));
   setOptions(select, [option("", options.length ? "Escolher hub" : "Nenhum hub ativo com vagas"), ...options]);
 }
@@ -172,6 +174,7 @@ function renderPanel(fleetId) {
   $("manage-state").replaceChildren(statusBadge(managed.status), ` ${place} · Bateria: ${battery(managed.batteryPercent)}`);
   Object.keys(ACTIONS).forEach((id) => { $(id).hidden = !allowed.includes(id); });
   $("manage-none").hidden = allowed.length > 0;
+  setDestinations($("move-hub"), managed.hubIdentifier);
   setDestinations($("activate-hub"));
   askToRetire(false);
 }
@@ -180,7 +183,7 @@ function openPanel(fleetId) {
   if (busy) return; // a resposta em falta ainda é da bicicleta aberta
   showMsg("bikes-msg", "");
   showMsg("manage-msg", "");
-  $("activate-form").reset();
+  ["move-form", "battery-form", "activate-form"].forEach((id) => $(id).reset());
   renderPanel(fleetId);
   $("manage-card").hidden = false;
   $("manage-title").focus();
@@ -215,6 +218,20 @@ async function run(send, success) {
   }
 }
 
+/** A origem é o hub que a página mostrava: se a bicicleta já não estiver lá, o servidor recusa (BR-INV-11). */
+function move(event) {
+  event.preventDefault();
+  const destination = $("move-hub").value;
+  return run(({ fleetId, hubIdentifier }) => api.moveBicycle(fleetId, hubIdentifier, destination),
+    `movida para ${hubName(destination)}`);
+}
+
+function recordBattery(event) {
+  event.preventDefault();
+  const percent = Number($("battery-percent").value);
+  return run(({ fleetId }) => api.recordBattery(fleetId, percent), `com a bateria a ${battery(percent)}`);
+}
+
 function activate(event) {
   event.preventDefault();
   const hub = $("activate-hub").value;
@@ -230,6 +247,8 @@ if (session) {
   $("f-hub").addEventListener("change", renderBikes);
   $("reload-btn").addEventListener("click", reload);
   $("manage-close").addEventListener("click", closePanel);
+  $("move-form").addEventListener("submit", move);
+  $("battery-form").addEventListener("submit", recordBattery);
   $("activate-form").addEventListener("submit", activate);
   $("deactivate-btn").addEventListener("click", () =>
     run(({ fleetId }) => api.changeBicycleStatus(fleetId, "MANUTENCAO"), "desativada"));
