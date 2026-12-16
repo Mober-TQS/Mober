@@ -19,10 +19,10 @@
     <div class="toolbar">
       <h2 id="bikes-title" tabindex="-1">Bicicletas (<span id="count">0</span>)</h2>
       <input id="f-text" type="search" aria-label="Pesquisar bicicletas por identificador" placeholder="Pesquisar por identificador">
-      <label for="f-status">Estado</label>
-      <select id="f-status"><option value="">Todos</option></select>
-      <label for="f-hub">Hub</label>
-      <select id="f-hub"><option value="">Todos</option></select>
+      <span class="field"><label for="f-status">Estado</label>
+        <select id="f-status"><option value="">Todos</option></select></span>
+      <span class="field"><label for="f-hub">Hub</label>
+        <select id="f-hub"><option value="">Todos</option></select></span>
       <button type="button" class="ghost" id="reload-btn">Atualizar</button>
     </div>
     <div id="bikes-msg" class="msg" role="status" aria-live="polite"></div>
@@ -68,8 +68,8 @@
     </form>
 
     <div id="deactivate-box" class="manage-action">
-      <h3>Retirar de serviço por algum tempo</h3>
-      <p class="muted">A bicicleta fica em manutenção e liberta a vaga. Pode voltar a ser ativada.</p>
+      <h3>Pôr em manutenção</h3>
+      <p class="muted">A bicicleta deixa de poder ser usada e liberta a vaga. Pode voltar a ser ativada.</p>
       <button type="button" class="ghost" id="deactivate-btn">Desativar</button>
     </div>
 

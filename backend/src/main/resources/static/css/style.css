@@ -86,6 +86,8 @@ h3 { font-size: 16px; margin: 0 0 8px; color: var(--navy); }
 .toolbar label { margin: 0; }
 .toolbar select { width: auto; }
 .toolbar input { max-width: 280px; }
+.toolbar .field { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.toolbar .field select { min-width: 0; }
 
 /* ---------- Formulários ---------- */
 label { display: block; margin: 12px 0 4px; font-weight: 600; font-size: 14px; }
@@ -143,6 +145,8 @@ tr.sla-ATRASADO { background: #fef3f2; }
 /* ---------- Mensagens (iguais em todas as páginas) ---------- */
 .msg { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; border-left: 4px solid var(--navy); background: var(--info-soft); font-size: 14px; }
 .msg:empty { display: none; }
+/* Frota: continua visível ao gerir uma bicicleta do fim da lista */
+#bikes-msg { position: sticky; top: 8px; z-index: 1; }
 .msg.ok { border-left-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
 .msg.error { border-left-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
 
