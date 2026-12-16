@@ -174,5 +174,10 @@ test("só o administrador usa a página e tem a ligação Tarifas no menu", asyn
     dom.window.sessionStorage.setItem("mober-session", JSON.stringify({ token: "t", user: { id: 1, name: "x", role } }));
     globalThis.Mober.renderNav("profile.html");
     assert.equal($("topbar").querySelector('a[href="admin-pricing.html"]'), null, role);
+    // a conta abre-se pelo nome do utilizador, não por um item "Perfil" no menu
+    assert.equal($("topbar").querySelector('nav a[href="profile.html"]'), null, role);
+    const account = $("topbar").querySelector('.who a[href="profile.html"]');
+    assert.equal(account.textContent, "x", role);
+    assert.equal(account.getAttribute("aria-current"), "page", role);
   }
 });

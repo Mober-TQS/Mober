@@ -46,9 +46,6 @@
     [
       ["Nome", user.name],
       ["Email", user.email],
-      ["Role", Mober.ROLE_LABELS[user.role] || user.role],
-      ["Estado", user.suspended ? "Suspensa" : "Ativa"],
-      ["ID", user.id],
     ].forEach(([label, value]) => {
       dl.append(Mober.el("dt", {}, label), Mober.el("dd", {}, value));
     });

@@ -200,15 +200,15 @@ const Mober = (() => {
 
   /** Menu de cada perfil: só as páginas a que esse perfil tem acesso, pela ordem em que aparecem. */
   const MENUS = {
-    COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
-    OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
+    COURIER: [["map.html", "Mapa"]],
+    OPERATOR: [["operator-tickets.html", "Tickets"]],
     ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-dashboard.html", "Painel"],
-      ["admin-pricing.html", "Tarifas"],
-      ["profile.html", "Perfil"]],
+      ["admin-pricing.html", "Tarifas"]],
   };
 
   /**
    * Desenha o cabeçalho comum: logótipo, menu do perfil, utilizador e "Terminar sessão".
+   * O nome do utilizador é o link para a página da conta (profile.html).
    * `active` é o nome do ficheiro da página atual, que fica destacada no menu.
    */
   function renderNav(active) {
@@ -220,12 +220,13 @@ const Mober = (() => {
 
     const inner = el("div", { class: "inner" }, brand);
     if (session) {
-      const items = (MENUS[session.user.role] || [["profile.html", "Perfil"]]).map(([href, label]) =>
+      const items = (MENUS[session.user.role] || []).map(([href, label]) =>
         el("li", {}, el("a", { href, "aria-current": href === active ? "page" : null }, label)));
       inner.append(
         el("nav", { "aria-label": "Menu principal" }, el("ul", {}, items)),
         el("div", { class: "who" },
-          el("span", { class: "who-name", title: session.user.name }, session.user.name),
+          el("a", { href: "profile.html", class: "who-name", title: "A tua conta",
+            "aria-current": active === "profile.html" ? "page" : null }, session.user.name),
           roleBadge(session.user.role),
           el("button", { type: "button", class: "ghost", onclick: logout }, "Terminar sessão")));
     } else {
