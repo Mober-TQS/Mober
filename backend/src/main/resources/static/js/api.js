@@ -63,7 +63,38 @@ const Mober = (() => {
 
   // ---------- API ----------
 
-  async function request(path, options = {}) {
+  // Quem usa a app não perde a sessão: a menos de 1 h do fim, o token é trocado por um novo antes do pedido
+  const RENEW_BEFORE_MS = 60 * 60 * 1000;
+  const REFRESH_PATH = "/api/auth/refresh";
+  let renewal = null;
+
+  function request(path, options = {}) {
+    // Sem renovação, o pedido sai logo, como antes
+    if (path.startsWith("/api/auth/") || !expiresSoon()) return send(path, options);
+    return renew().then(() => send(path, options));
+  }
+
+  function expiresSoon() {
+    const session = getSession();
+    const expiresAt = session ? Date.parse(session.expiresAt) : NaN;
+    return Number.isFinite(expiresAt) && expiresAt - Date.now() <= RENEW_BEFORE_MS;
+  }
+
+  async function renew() {
+    // Pedidos em paralelo partilham a mesma renovação
+    renewal = renewal || send(REFRESH_PATH, { method: "POST" })
+      .then(saveSession)
+      .finally(() => { renewal = null; });
+    try {
+      await renewal;
+    } catch (e) {
+      // Sessão já inválida (401): o send() limpou-a e redirecionou, por isso o pedido também falha.
+      // Outro erro (ex.: 503): o token atual ainda serve, segue com ele.
+      if (!getSession()) throw e;
+    }
+  }
+
+  async function send(path, options = {}) {
     const session = getSession();
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
     if (session) headers["Authorization"] = "Bearer " + session.token;
@@ -102,7 +133,6 @@ const Mober = (() => {
     status: () => request("/api/status"),
     login: (email, password) =>
       request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
-    refresh: () => request("/api/auth/refresh", { method: "POST" }),
     register: (name, email, password) =>
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
