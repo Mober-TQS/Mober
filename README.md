@@ -45,13 +45,13 @@ A consulta lê as tabelas `hub` e `bicycle` do modelo da SCRUM-52. Uma base sem 
 
 A bateria usa `numeric(5,2)`, conforme o modelo da SCRUM-52. Valores com mais de duas casas podem ser arredondados na persistência; a elegibilidade é calculada sobre o valor persistido.
 
-### Interface do estafeta
+### Interface web
 
-As páginas são servidas pelo próprio backend (`backend/src/main/resources/static/`): abre `http://localhost:8080` e inicia sessão. O estafeta entra no mapa (`map.html`), o administrador na gestão de contas e o operador no seu perfil. A sessão é partilhada por todas as páginas do mesmo separador.
+As páginas são servidas pelo próprio backend (`backend/src/main/resources/static/`): abre `http://localhost:8080` e inicia sessão. O estafeta entra no mapa (`map.html`), o administrador na gestão de contas e o operador nos tickets (`operator-tickets.html`). O administrador e o operador gerem hubs e bicicletas em **Frota** (`fleet.html`, ver [SCRUM-352](docs/scrum-352.md)). A sessão é partilhada por todas as páginas do mesmo separador.
 
 O mapa usa Leaflet e imagens OpenStreetMap pela internet; se não carregar, a lista permanece acessível. A localização é opcional, requer autorização no navegador e, fora de `localhost`, HTTPS. Quando utilizada, a interface mostra inicialmente postos até 5 km em linha reta; o utilizador pode alterar o raio ou escolher ver todos. Sem localização, mostra todos os postos. A preferência dura apenas enquanto a página estiver aberta.
 
-Os testes JavaScript do mapa estão em `frontend/`: usa Node.js 22.13 ou superior e executa `npm ci` e depois `npm test` nessa pasta. Simulam o DOM, a API e a geolocalização.
+Os testes JavaScript das páginas estão em `frontend/`: usa Node.js 22.13 ou superior e executa `npm ci` e depois `npm test` nessa pasta. Simulam o DOM, a API e a geolocalização.
 
 Para experimentar a consulta com dados fictícios **persistidos**, existe `backend/examples/availability-demo.sql`. Usa-o apenas numa base de dados local de demonstração, depois de arrancar o backend e criar o esquema. O script exige que as tabelas `hub` e `bicycle` estejam vazias, e não é carregado automaticamente. Por exemplo, para a base do serviço `database` do Compose:
 
@@ -85,7 +85,7 @@ Para reproduzir localmente a seleção de testes da pipeline, em `backend/`:
 ./mvnw clean test-compile -Pe2e failsafe:integration-test@playwright failsafe:verify@playwright
 ```
 
-O perfil também verifica a acessibilidade (T8) no login, registo, perfil, gestão de contas, mapa com bicicletas e com reserva, e nas duas páginas de tickets. O axe-core aplica as regras automáticas WCAG 2.0 e 2.1 dos níveis A e AA. Violações graves ou críticas fazem falhar o teste. Procura `Revisão manual` nos registos para identificar resultados inconclusivos. A análise não inclui os controlos externos do Leaflet, bloqueados nos testes.
+O perfil também verifica a acessibilidade (T8) no login, registo, perfil, gestão de contas, mapa com bicicletas e com reserva, nas duas páginas de tickets, nas tarifas e na frota. O axe-core aplica as regras automáticas WCAG 2.0 e 2.1 dos níveis A e AA. Violações graves ou críticas fazem falhar o teste. Procura `Revisão manual` nos registos para identificar resultados inconclusivos. A análise não inclui os controlos externos do Leaflet, bloqueados nos testes.
 
 Em separado, os testes medem os links e controlos de formulário apresentados numa janela de 390 × 844 px (mínimo de 44 × 44 px) e percorrem o login só com o teclado. A navegação por teclado nos restantes fluxos requer verificação adicional.
 
