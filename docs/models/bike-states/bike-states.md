@@ -19,7 +19,7 @@ O [diagrama de estados](bike-states.mmd) apresenta as transições operacionais 
 | --- | --- |
 | Registo → `DISPONIVEL` | Uma bicicleta é registada num hub com vaga. A bateria pode ainda ser desconhecida ou insuficiente para atribuição. |
 | `DISPONIVEL` → `RESERVADA` | Reserva confirmada, bicicleta num hub ativo, bateria no mínimo definido e sem impedimento por avaria. Respeitam-se os limites de reservas ativas. |
-| `RESERVADA` → `DISPONIVEL` | A reserva é cancelada ou expira. A elegibilidade para uma nova reserva é avaliada novamente; não resulta apenas deste estado. |
+| `RESERVADA` → `DISPONIVEL` | A reserva expira ou é cancelada por uma avaria comunicada pela bicicleta, que fica com impedimento. A elegibilidade para uma nova reserva é avaliada novamente; não resulta apenas deste estado. |
 | `DISPONIVEL` → `EM_USO` | Levantamento direto autorizado de bicicleta elegível, com utilização e caução iniciadas conforme as regras do serviço. |
 | `RESERVADA` → `EM_USO` | O titular levanta a bicicleta antes de expirar a reserva e o início da utilização ou troca é autorizado. |
 | `EM_USO` → `DISPONIVEL` | Devolução normal num hub com vaga, sem impedimento por avaria. O período de uso termina; numa troca, a utilização pode continuar com outra bicicleta. |
@@ -35,6 +35,8 @@ Após um reporte, a bicicleta passa primeiro por `SUSPEITA_AVARIA`. A passagem d
 ## Regras que não são estados
 
 > **Implementação atual (SCRUM-117):** a viagem termina logo no reporte; a bicicleta fica em `SUSPEITA_AVARIA` sem viagem aberta até o operador a recolher.
+>
+> **Avarias da telemetria (SCRUM-300):** uma avaria crítica termina a viagem da mesma forma. Um aviso deixa a viagem acabar e só impede novas reservas. Uma bicicleta parada mantém o estado e fica com o impedimento por avaria. Ver [scrum-300.md](../../scrum-300.md).
 
 - **Elegibilidade:** uma bicicleta só pode ser atribuída se estiver `DISPONIVEL`, num hub ativo, sem impedimento por avaria e com bateria conhecida igual ou superior ao mínimo configurado. `DISPONIVEL` com bateria baixa não implica elegibilidade; não existe estado `A_CARREGAR` no MVP.
 - **Bloqueio temporário:** o estado do bloqueio físico é distinto. Um pedido confirmado de bloqueio numa paragem mantém a bicicleta em `EM_USO` e não termina a utilização.

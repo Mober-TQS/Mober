@@ -11,7 +11,7 @@ import pt.ua.tqs.mober.user.User;
 @Entity
 @Table(name = "reservation")
 class Reservation {
-    enum Status { ATIVA, EXPIRADA, LEVANTADA }
+    enum Status { ATIVA, EXPIRADA, LEVANTADA, CANCELADA }
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -63,7 +63,17 @@ class Reservation {
         activeBicycleId = null;
     }
 
+    /** A bicicleta avariou antes do levantamento: volta a DISPONIVEL e quem chama impede-a de ser usada. */
+    void cancel() {
+        if (status != Status.ATIVA) throw new IllegalStateException("A reserva não está ativa.");
+        status = Status.CANCELADA;
+        activeUserId = null;
+        activeBicycleId = null;
+        bicycle.setStatus(BicycleStatus.DISPONIVEL);
+    }
+
     Long getId() { return id; }
+    User getUser() { return user; }
     Bicycle getBicycle() { return bicycle; }
     Hub getHub() { return hub; }
     Status getStatus() { return status; }

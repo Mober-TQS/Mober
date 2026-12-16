@@ -12,7 +12,7 @@ import pt.ua.tqs.mober.user.UserRepository;
 /** Etapas transacionais: nunca espera por MQTT com a transação aberta. */
 @Service
 class PickupStages {
-    record Command(UUID commandId, String vehicleId, Instant expiresAt) { }
+    record Command(UUID commandId, String vehicleId, Instant expiresAt, long movementVersion) { }
     record Snapshot(PickupAttempt.Status status, String commandId) { }
     private final PickupAttemptRepository attempts;
     private final SimulatedDepositService deposits;
@@ -122,7 +122,7 @@ class PickupStages {
         attempt.beginUnlock(commandId);
         attempt.setCommandLeaseUntil(expires.plusSeconds(2));
         commands.save(new PickupCommand(attempt, commandId, expires));
-        return new Command(commandId, attempt.getBicycleFleetId(), expires);
+        return new Command(commandId, attempt.getBicycleFleetId(), expires, attempt.getBicycle().movementVersion());
     }
 
     @Transactional

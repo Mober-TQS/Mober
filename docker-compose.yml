@@ -67,7 +67,7 @@ services:
     environment:
       SIMULATOR_MQTT_HOST: broker
       SIMULATOR_MQTT_PORT: 1883
-      SIMULATOR_SCENARIO_FILE: classpath:scenarios/mober.yml
+      SIMULATOR_SCENARIO_FILE: ${SIMULATOR_SCENARIO_FILE:-classpath:scenarios/mober.yml}
     depends_on:
       - broker
     mem_limit: 256m

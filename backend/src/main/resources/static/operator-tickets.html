@@ -264,12 +264,18 @@
     $("close-submit").disabled = true;
     try {
       const hub = $("close-hub").required ? $("close-hub").value : null;
-      await api.closeTicket(ticket.id, $("close-notes").value, hub);
+      await api.closeTicket(ticket.id, $("close-notes").value, hub, ticket.descriptionVersion);
       hideCloseForm();
       showMsg("tickets-msg", `Ticket #${ticket.id} fechado.`, true);
       await reload();
     } catch (e) {
-      showMsg("close-msg", e.message);
+      if (e.status === 409) {
+        hideCloseForm();
+        await reload();
+        showMsg("tickets-msg", e.message);
+      } else {
+        showMsg("close-msg", e.message);
+      }
     } finally {
       $("close-submit").disabled = false;
     }

@@ -40,6 +40,11 @@ interface UsagePeriodRepository extends JpaRepository<UsagePeriod, Long> {
 	@Query("select p from UsagePeriod p where p.usage.activeUserId = :userId and p.activeUsageId is not null")
 	Optional<UsagePeriod> findOpenByCourier(@Param("userId") Long userId);
 
+	/** Só o identificador: o estafeta é bloqueado antes da bicicleta que tem consigo. */
+	@Query("select p.usage.activeUserId from UsagePeriod p "
+			+ "where p.bicycle.fleetId = :fleetId and p.activeBicycleId is not null")
+	Optional<Long> findOpenCourierId(@Param("fleetId") String fleetId);
+
 	/** Só o identificador: o reporte de avaria bloqueia a bicicleta antes de a carregar. */
 	@Query("select p.bicycle.fleetId from UsagePeriod p "
 			+ "where p.usage.activeUserId = :userId and p.activeUsageId is not null")

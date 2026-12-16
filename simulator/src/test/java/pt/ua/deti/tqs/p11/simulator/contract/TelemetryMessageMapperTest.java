@@ -51,7 +51,7 @@ class TelemetryMessageMapperTest {
   void envelope_carriesVersionIdTypeTimestampAndIdentifiers() {
     JsonNode message = jsonMapper.readTree(mapper.toJson(PARKED));
 
-    assertThat(message.get("schemaVersion").asString()).isEqualTo("1.0.0");
+    assertThat(message.get("schemaVersion").asString()).isEqualTo("1.1.0");
     assertThat(message.get("messageId").asString()).isEqualTo(MESSAGE_ID.toString());
     assertThat(message.get("type").asString()).isEqualTo("telemetry");
     assertThat(message.get("timestamp").asString()).isEqualTo("2026-11-10T10:00:00.123Z");
@@ -69,6 +69,20 @@ class TelemetryMessageMapperTest {
     assertThat(data.get("position").get("lon").asDouble()).isEqualTo(-8.6538);
     assertThat(data.get("faultCode").asString()).isEqualTo("BRAKE_WEAR");
     assertThat(data.get("speedKmh").asDouble()).isEqualTo(18.0);
+  }
+
+  @Test
+  void chargingEnabled_isOptional_andFollowsTheSchemaWhenReported() {
+    VehicleTelemetry notCharging =
+        new VehicleTelemetry(
+            "fleet-01", "bike-0042", 78.5, LockState.LOCKED, null, "hub-03", null, null, false);
+
+    String json = mapper.toJson(notCharging);
+
+    assertThat(ContractSchemas.validateTelemetry(json)).isEmpty();
+    assertThat(jsonMapper.readTree(json).get("data").get("chargingEnabled").asBoolean()).isFalse();
+    assertThat(jsonMapper.readTree(mapper.toJson(PARKED)).get("data").has("chargingEnabled"))
+        .isFalse();
   }
 
   @Test

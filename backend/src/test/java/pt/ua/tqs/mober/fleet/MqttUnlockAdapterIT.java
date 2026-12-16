@@ -89,6 +89,59 @@ class MqttUnlockAdapterIT {
         assertThat(rejection.reason()).isEqualTo("UNKNOWN_VEHICLE");
     }
 
+    /** Os comandos do contrato 1.1.0, aceites pelo simulador real (SCRUM-300). */
+    @Test
+    void theSimulatorAcceptsEveryOrderTheBackendSends() {
+        var client = adapter("mober-fleet-01", Duration.ofSeconds(10));
+        // Um hub que o cenário de teste não tem: só é aceite porque a ordem leva a posição
+        var hub = new Hub("hub-do-admin", "Hub novo", new java.math.BigDecimal("40.6300000"),
+                new java.math.BigDecimal("-8.6500000"), 4);
+
+        assertThat(java.util.List.of(VehicleOrder.parkAt(hub, 0), VehicleOrder.LOCK, VehicleOrder.CHARGE_OFF,
+                VehicleOrder.CHARGE_ON, VehicleOrder.clearFault(java.util.UUID.randomUUID()))).allSatisfy(order ->
+                assertThat(client.send("test-bike-1", order))
+                        .isEqualTo(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null)));
+    }
+
+    @Test
+    void delayedParkingAfterPickupIsRejectedByTheRealSimulator() {
+        var client = adapter("mober-fleet-01", Duration.ofSeconds(10));
+        var hub = new Hub("hub-test", "Posto", new java.math.BigDecimal("40.63"),
+                new java.math.BigDecimal("-8.65"), 4);
+        var park = VehicleOrder.parkAt(hub, 7);
+        assertThat(client.send("reserved-bike", park).status()).isEqualTo(MqttUnlockAdapter.Status.COMPLETED);
+        assertThat(client.unlock("reserved-bike", UUID.randomUUID(), java.time.Instant.now().plusSeconds(10), 8)
+                .status()).isEqualTo(MqttUnlockAdapter.Status.COMPLETED);
+        assertThat(client.send("reserved-bike", park))
+                .isEqualTo(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.REJECTED, "STALE_MOVEMENT"));
+    }
+
+    @Test
+    void replacementIsVisibleInTheNextSimulatorReading() throws Exception {
+        var client = adapter("mober-fleet-01", Duration.ofSeconds(10));
+        var listener = com.hivemq.client.mqtt.mqtt5.Mqtt5Client.builder()
+                .identifier("battery-test-" + UUID.randomUUID()).serverHost(broker.getHost())
+                .serverPort(broker.getMappedPort(1883)).buildBlocking();
+        listener.connect();
+        try (var messages = listener.publishes(com.hivemq.client.mqtt.MqttGlobalPublishFilter.ALL)) {
+            listener.subscribeWith().topicFilter("fleet/mober-fleet-01/vehicles/test-bike-1/telemetry").send();
+            var swap = new VehicleOrder("set_battery", java.util.Map.of("batteryPercent", 84, "batteryVersion", 2));
+            assertThat(client.send("test-bike-1", swap).status()).isEqualTo(MqttUnlockAdapter.Status.COMPLETED);
+            var json = JsonMapper.builder().build();
+            for (int i = 0; i < 3; i++) {
+                var message = messages.receive(16, java.util.concurrent.TimeUnit.SECONDS).orElseThrow();
+                var data = json.readTree(message.getPayloadAsBytes()).path("data");
+                if (data.path("batteryVersion").asLong(0) == 2) {
+                    assertThat(data.path("batteryPercent").asDouble()).isEqualTo(84);
+                    return;
+                }
+            }
+            throw new AssertionError("A telemetria não confirmou a troca de bateria");
+        } finally {
+            listener.disconnect();
+        }
+    }
+
     @Test
     void fleetWithoutSubscriberReturnsUnknownOnTimeout() {
         var result = adapter("no-simulator", Duration.ofSeconds(2)).unlock("test-bike-1", UUID.randomUUID());

@@ -26,7 +26,7 @@ class PickupUnlockCoordinator {
     PickupStages.Snapshot start(UUID key, Long userId) {
         PickupStages.Command command = stages.authorizeAndPrepare(key, userId);
         if (command == null) return resume(key, userId, stages.status(key, userId));
-        MqttUnlockAdapter.Result result = mqtt.unlock(command.vehicleId(), command.commandId(), command.expiresAt());
+        MqttUnlockAdapter.Result result = mqtt.unlock(command.vehicleId(), command.commandId(), command.expiresAt(), command.movementVersion());
         return resume(key, userId, stages.recordResult(key, userId, command.commandId(), result));
     }
 
@@ -35,7 +35,7 @@ class PickupUnlockCoordinator {
     PickupStages.Snapshot reconcile(UUID key, Long userId) {
         PickupStages.Command command = stages.prepareReconciliation(key, userId);
         if (command == null) return resume(key, userId, stages.status(key, userId));
-        MqttUnlockAdapter.Result result = mqtt.unlock(command.vehicleId(), command.commandId(), command.expiresAt());
+        MqttUnlockAdapter.Result result = mqtt.unlock(command.vehicleId(), command.commandId(), command.expiresAt(), command.movementVersion());
         return resume(key, userId, stages.recordResult(key, userId, command.commandId(), result));
     }
 
@@ -55,7 +55,7 @@ class PickupUnlockCoordinator {
             }
             return resume(key, userId, snapshot);
         }
-        MqttUnlockAdapter.Result result = mqtt.unlock(command.vehicleId(), command.commandId(), command.expiresAt());
+        MqttUnlockAdapter.Result result = mqtt.unlock(command.vehicleId(), command.commandId(), command.expiresAt(), command.movementVersion());
         return resume(key, userId, stages.recordResult(key, userId, command.commandId(), result));
     }
 

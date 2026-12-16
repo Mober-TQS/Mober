@@ -60,6 +60,24 @@ class FleetTelemetryTest {
 			BigDecimal.ONE, 8));
 
 	@Test
+	void olderBatteryCannotUndoASwapButItsLockReadingStillApplies() {
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
+		bicycle.replaceBattery(95, LAST);
+		var stale = new TelemetryReading(BIKE, BigDecimal.TEN, LAST.plusSeconds(5), UUID.randomUUID(),
+				null, null, Bicycle.LockState.LOCKED, "hub-forum", true, null);
+		assertThat(telemetry.record(stale)).isTrue();
+		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("95");
+		assertThat(bicycle.getLockState()).isEqualTo(Bicycle.LockState.LOCKED);
+		assertThat(bicycle.getBatteryUpdatedAt()).isEqualTo(LAST);
+		assertThat(VehicleOrder.missing(bicycle, stale)).containsExactly(VehicleOrder.setBattery(bicycle));
+		var confirmed = new TelemetryReading(BIKE, new BigDecimal("95.25"), NOW, UUID.randomUUID(),
+				null, null, Bicycle.LockState.LOCKED, "hub-forum", true, null, null, 1);
+		assertThat(telemetry.record(confirmed)).isTrue();
+		assertThat(bicycle.getBatteryPercent()).isEqualByComparingTo("95.25");
+		assertThat(VehicleOrder.missing(bicycle, confirmed)).isEmpty();
+	}
+
+	@Test
 	void aNewReadingUpdatesTheBatteryAndALowOneMakesTheBicycleNotEligible() {
 		bicycle.setBatteryPercent(BigDecimal.valueOf(90));
 		bicycle.setBatteryUpdatedAt(LAST);

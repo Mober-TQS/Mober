@@ -39,8 +39,13 @@ class FleetService {
 	private final BicycleRepository bicycles;
 	private final FleetProperties properties;
 	private final Clock clock;
+	private final org.springframework.context.ApplicationEventPublisher events;
 
-	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties, Clock clock) {
+	record BatteryChanged(String fleetId) {}
+
+	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties, Clock clock,
+			org.springframework.context.ApplicationEventPublisher events) {
+		this.events = events;
 		this.hubs = hubs;
 		this.bicycles = bicycles;
 		this.properties = properties;
@@ -165,7 +170,7 @@ class FleetService {
 		if (current == null || !current.getIdentifier().equals(fromHubIdentifier)) {
 			throw new FleetException.LocationMismatch("A bicicleta não está no hub de origem indicado");
 		}
-		if (bicycle.isFaultBlocked()) {
+		if (bicycle.isUseBlocked()) {
 			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
 		}
 		placeInHub(bicycle, toHubIdentifier);
@@ -185,8 +190,8 @@ class FleetService {
 			throw new FleetException.NotAvailable(
 					"Só se regista a bateria de bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
 		}
-		bicycle.setBatteryPercent(BigDecimal.valueOf(percent));
-		bicycle.setBatteryUpdatedAt(clock.instant());
+		bicycle.replaceBattery(percent, clock.instant());
+		events.publishEvent(new BatteryChanged(fleetId));
 		return view(bicycle);
 	}
 
@@ -194,7 +199,7 @@ class FleetService {
 		if (hubIdentifier == null || hubIdentifier.isBlank()) {
 			throw new FleetException.InvalidRequest("É obrigatório indicar o hub de destino");
 		}
-		if (bicycle.isFaultBlocked()) {
+		if (bicycle.isUseBlocked()) {
 			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
 		}
 		placeInHub(bicycle, hubIdentifier);
