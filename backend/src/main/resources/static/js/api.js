@@ -51,10 +51,10 @@ const Mober = (() => {
     return session;
   }
 
-  /** Redireciona para o login sem sessão e para o perfil se o role não for o pedido. */
-  function requireRole(role) {
+  /** Redireciona para o login sem sessão e para o perfil se o role não for um dos pedidos. */
+  function requireRole(...roles) {
     const session = requireLogin();
-    if (session && session.user.role !== role) {
+    if (session && !roles.includes(session.user.role)) {
       location.replace("profile.html");
       return null;
     }
@@ -201,9 +201,9 @@ const Mober = (() => {
   /** Menu de cada perfil: só as páginas a que esse perfil tem acesso, pela ordem em que aparecem. */
   const MENUS = {
     COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
-    OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
-    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-dashboard.html", "Painel"],
-      ["admin-pricing.html", "Tarifas"],
+    OPERATOR: [["operator-tickets.html", "Tickets"], ["fleet.html", "Frota"], ["profile.html", "Perfil"]],
+    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["fleet.html", "Frota"],
+      ["admin-dashboard.html", "Painel"], ["admin-pricing.html", "Tarifas"],
       ["profile.html", "Perfil"]],
   };
 
