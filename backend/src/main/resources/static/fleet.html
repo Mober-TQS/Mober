@@ -17,7 +17,7 @@
 
   <div class="card">
     <div class="toolbar">
-      <h2>Bicicletas (<span id="count">0</span>)</h2>
+      <h2 id="bikes-title" tabindex="-1">Bicicletas (<span id="count">0</span>)</h2>
       <input id="f-text" type="search" aria-label="Pesquisar bicicletas por identificador" placeholder="Pesquisar por identificador">
       <label for="f-status">Estado</label>
       <select id="f-status"><option value="">Todos</option></select>
@@ -25,15 +25,51 @@
       <select id="f-hub"><option value="">Todos</option></select>
       <button type="button" class="ghost" id="reload-btn">Atualizar</button>
     </div>
+    <div id="bikes-msg" class="msg" role="status" aria-live="polite"></div>
     <div class="table-scroll">
       <table>
         <thead>
-          <tr><th>Bicicleta</th><th>Hub</th><th>Estado</th><th>Bateria</th><th>Pode ser reservada</th></tr>
+          <tr><th>Bicicleta</th><th>Hub</th><th>Estado</th><th>Bateria</th><th>Pode ser reservada</th><th>Ações</th></tr>
         </thead>
-        <tbody id="bikes-body"><tr><td colspan="5" class="muted">A carregar…</td></tr></tbody>
+        <tbody id="bikes-body"><tr><td colspan="6" class="muted">A carregar…</td></tr></tbody>
       </table>
     </div>
   </div>
+
+  <section class="card" id="manage-card" aria-labelledby="manage-title" hidden>
+    <div class="toolbar">
+      <h2 id="manage-title" tabindex="-1">Gerir bicicleta</h2>
+      <button type="button" class="ghost" id="manage-close">Fechar</button>
+    </div>
+    <p id="manage-state" class="muted"></p>
+    <div id="manage-msg" class="msg" role="status" aria-live="polite"></div>
+    <p id="manage-none">Esta bicicleta já não tem ações disponíveis.</p>
+
+    <form id="activate-form" class="manage-action" aria-labelledby="activate-title">
+      <h3 id="activate-title">Voltar ao serviço</h3>
+      <label for="activate-hub">Hub onde fica</label>
+      <select id="activate-hub" required></select>
+      <div class="actions"><button type="submit" id="activate-submit">Ativar</button></div>
+    </form>
+
+    <div id="deactivate-box" class="manage-action">
+      <h3>Retirar de serviço por algum tempo</h3>
+      <p class="muted">A bicicleta fica em manutenção e liberta a vaga. Pode voltar a ser ativada.</p>
+      <button type="button" class="ghost" id="deactivate-btn">Desativar</button>
+    </div>
+
+    <div id="retire-box" class="manage-action">
+      <h3>Retirar da frota</h3>
+      <button type="button" class="danger" id="retire-btn">Retirar</button>
+      <div id="retire-confirm" hidden>
+        <p>A retirada é definitiva: a bicicleta nunca mais volta a ser usada.</p>
+        <div class="actions">
+          <button type="button" class="danger" id="retire-yes">Confirmar retirada</button>
+          <button type="button" class="ghost" id="retire-no">Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <div class="card" id="bike-card" hidden>
     <h2 id="bike-title">Registar bicicleta</h2>

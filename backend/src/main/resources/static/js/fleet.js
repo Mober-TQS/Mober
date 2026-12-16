@@ -12,13 +12,27 @@ const STATUSES = {
   SUSPEITA_AVARIA: ["Suspeita de avaria", "bad"], MANUTENCAO: ["Em manutenção", "warn"], RETIRADA: ["Retirada", ""],
 };
 
+/** O estado em que cada ação do painel é possível e quem a pode pedir (BR-INV-05 a BR-INV-07 e BR-INV-09). */
+const ACTIONS = {
+  "activate-form": { from: ["MANUTENCAO"], roles: ["ADMIN"] },
+  "deactivate-box": { from: ["DISPONIVEL"], roles: ["ADMIN"] },
+  "retire-box": { from: ["DISPONIVEL", "MANUTENCAO"], roles: ["ADMIN"] },
+};
+
 let hubs = [];
 let bikes = [];
+let managed = null; // a bicicleta aberta no painel, tal como a página a mostra
+
+Mober.renderNav("fleet.html");
+const session = Mober.requireRole("ADMIN", "OPERATOR");
 
 const compare = (a, b) => a.localeCompare(b, "pt", { numeric: true });
 const option = (value, label) => el("option", { value }, label);
 const hubName = (identifier) => hubs.find((hub) => hub.identifier === identifier)?.name || identifier;
 const battery = (percent) => percent === null ? "Desconhecida" : `${String(percent).replace(".", ",")} %`;
+
+const allowedActions = (bike) => Object.keys(ACTIONS).filter((id) =>
+  ACTIONS[id].from.includes(bike.status) && ACTIONS[id].roles.includes(session.user.role));
 
 function statusBadge(status) {
   const [label, style] = STATUSES[status] || [status, ""];
@@ -41,8 +55,15 @@ function setDestinations(select) {
   setOptions(select, [option("", options.length ? "Escolher hub" : "Nenhum hub ativo com vagas"), ...options]);
 }
 
-function fillTable(id, rows, emptyText) {
-  $(id).replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: 5, class: "muted" }, emptyText))]));
+function fillTable(id, rows, columns, emptyText) {
+  $(id).replaceChildren(...(rows.length ? rows : [el("tr", {}, el("td", { colspan: columns, class: "muted" }, emptyText))]));
+}
+
+function manageButton({ fleetId }) {
+  return el("button", {
+    type: "button", class: "ghost", "data-bike": fleetId, "aria-label": `Gerir bicicleta ${fleetId}`,
+    onclick: () => openPanel(fleetId),
+  }, "Gerir");
 }
 
 function bikeRow(bike) {
@@ -51,7 +72,8 @@ function bikeRow(bike) {
     el("td", {}, bike.hubIdentifier ? hubName(bike.hubIdentifier) : "Fora de um hub"),
     el("td", {}, statusBadge(bike.status)),
     el("td", {}, battery(bike.batteryPercent)),
-    el("td", {}, bike.eligibleForBooking ? "Sim" : "Não"));
+    el("td", {}, bike.eligibleForBooking ? "Sim" : "Não"),
+    el("td", {}, allowedActions(bike).length ? manageButton(bike) : "—"));
 }
 
 function renderBikes() {
@@ -61,7 +83,7 @@ function renderBikes() {
   const visible = bikes.filter((bike) => bike.fleetId.toLowerCase().includes(text)
     && (!status || bike.status === status) && (!hub || bike.hubIdentifier === hub));
   $("count").textContent = visible.length;
-  fillTable("bikes-body", visible.map(bikeRow), "Nenhuma bicicleta encontrada.");
+  fillTable("bikes-body", visible.map(bikeRow), 6, "Nenhuma bicicleta encontrada.");
 }
 
 function hubRow(hub) {
@@ -80,7 +102,7 @@ async function reload() {
     bikes = newBikes.sort((a, b) => compare(a.fleetId, b.fleetId));
     setOptions($("f-hub"), [option("", "Todos"), ...hubs.map((hub) => option(hub.identifier, hub.name))]);
     setDestinations($("bike-hub"));
-    fillTable("hubs-body", hubs.map(hubRow), "Ainda não há hubs registados.");
+    fillTable("hubs-body", hubs.map(hubRow), 5, "Ainda não há hubs registados.");
     renderBikes();
     showMsg("load-msg", "");
   } catch (e) {
@@ -127,16 +149,100 @@ function registerHub(event) {
   return register(event, "hub-msg", () => api.createHub(hub), `Hub ${hub.name} registado.`);
 }
 
+// ---------- Gerir uma bicicleta ----------
+
+let busy = false;
+
+function setBusy(value) {
+  busy = value;
+  $("manage-card").querySelectorAll("button").forEach((button) => { button.disabled = value; });
+}
+
+function askToRetire(asking) {
+  $("retire-btn").hidden = asking;
+  $("retire-confirm").hidden = !asking;
+}
+
+/** Mostra no painel a bicicleta como está na última lista recebida, só com as ações possíveis nesse estado. */
+function renderPanel(fleetId) {
+  managed = bikes.find((bike) => bike.fleetId === fleetId);
+  const allowed = allowedActions(managed);
+  const place = managed.hubIdentifier ? hubName(managed.hubIdentifier) : "Fora de um hub";
+  $("manage-title").textContent = `Gerir bicicleta ${fleetId}`;
+  $("manage-state").replaceChildren(statusBadge(managed.status), ` ${place} · Bateria: ${battery(managed.batteryPercent)}`);
+  Object.keys(ACTIONS).forEach((id) => { $(id).hidden = !allowed.includes(id); });
+  $("manage-none").hidden = allowed.length > 0;
+  setDestinations($("activate-hub"));
+  askToRetire(false);
+}
+
+function openPanel(fleetId) {
+  if (busy) return; // a resposta em falta ainda é da bicicleta aberta
+  showMsg("bikes-msg", "");
+  showMsg("manage-msg", "");
+  $("activate-form").reset();
+  renderPanel(fleetId);
+  $("manage-card").hidden = false;
+  $("manage-title").focus();
+}
+
+/** Devolve o foco à linha da bicicleta ou, se ela já não tiver ações, ao título da lista. */
+function closePanel() {
+  const row = [...$("bikes-body").querySelectorAll("button")].find((button) => button.dataset.bike === managed.fleetId);
+  managed = null;
+  $("manage-card").hidden = true;
+  (row || $("bikes-title")).focus();
+}
+
+/** Faz o pedido e atualiza as listas. Numa recusa o painel fica aberto, com o motivo dado pelo servidor. */
+async function run(send, success) {
+  const { fleetId } = managed;
+  setBusy(true);
+  showMsg("manage-msg", "");
+  try {
+    await send(managed);
+    await reload();
+    closePanel();
+    showMsg("bikes-msg", `Bicicleta ${fleetId} ${success}.`, true);
+  } catch (e) {
+    if (e.status === 409) { // o que a página mostrava já não corresponde ao servidor
+      await reload();
+      renderPanel(fleetId);
+    }
+    showMsg("manage-msg", e.message);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function activate(event) {
+  event.preventDefault();
+  const hub = $("activate-hub").value;
+  return run(({ fleetId }) => api.changeBicycleStatus(fleetId, "DISPONIVEL", hub), "ativada");
+}
+
 // ---------- Arranque ----------
 
-Mober.renderNav("fleet.html");
-const session = Mober.requireRole("ADMIN", "OPERATOR");
 if (session) {
   $("f-status").append(...Object.entries(STATUSES).map(([status, [label]]) => option(status, label)));
   $("f-text").addEventListener("input", renderBikes);
   $("f-status").addEventListener("change", renderBikes);
   $("f-hub").addEventListener("change", renderBikes);
   $("reload-btn").addEventListener("click", reload);
+  $("manage-close").addEventListener("click", closePanel);
+  $("activate-form").addEventListener("submit", activate);
+  $("deactivate-btn").addEventListener("click", () =>
+    run(({ fleetId }) => api.changeBicycleStatus(fleetId, "MANUTENCAO"), "desativada"));
+  $("retire-btn").addEventListener("click", () => {
+    askToRetire(true);
+    $("retire-no").focus();
+  });
+  $("retire-no").addEventListener("click", () => {
+    askToRetire(false);
+    $("retire-btn").focus();
+  });
+  $("retire-yes").addEventListener("click", () =>
+    run(({ fleetId }) => api.changeBicycleStatus(fleetId, "RETIRADA"), "retirada"));
   if (session.user.role === "ADMIN") {
     $("bike-card").hidden = false;
     $("hub-card").hidden = false;

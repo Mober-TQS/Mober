@@ -170,3 +170,78 @@ test("só o administrador vê os formulários de registo", async () => {
     assert.equal($("hub-card").hidden, hidden, role);
   }
 });
+
+// ---------- Gerir uma bicicleta ----------
+
+/** As ações do painel que estão visíveis, pelo identificador do seu bloco. */
+const ACTIONS = ["activate-form", "deactivate-box", "retire-box"];
+const visibleActions = ($) => ACTIONS.filter((id) => !$(id).hidden);
+const manageButton = ($, fleetId) => $("bikes-body").querySelector(`button[aria-label="Gerir bicicleta ${fleetId}"]`);
+
+test("cada perfil só vê as ações que a API lhe permite no estado da bicicleta", async () => {
+  const expected = {
+    ADMIN: { DISPONIVEL: ["deactivate-box", "retire-box"],
+      MANUTENCAO: ["activate-form", "retire-box"] },
+    OPERATOR: {},
+  };
+  for (const role of ["ADMIN", "OPERATOR"])
+    for (const status of ["DISPONIVEL", "RESERVADA", "EM_USO", "SUSPEITA_AVARIA", "MANUTENCAO", "RETIRADA"]) {
+      const { $ } = await setup({ role, bikes: [bike("bike-1", { status })] });
+      const button = manageButton($, "bike-1");
+      const actions = expected[role][status];
+
+      assert.equal(Boolean(button), Boolean(actions), `${role} ${status}`);
+      if (!actions) continue;
+      assert.equal($("manage-card").hidden, true);
+      button.click();
+      assert.equal($("manage-card").hidden, false);
+      assert.match($("manage-title").textContent, /bike-1/);
+      assert.deepEqual(visibleActions($), actions, `${role} ${status}`);
+    }
+});
+
+/** Faz uma ação no painel da bicicleta e devolve o que a página enviou e mostrou. */
+async function manage(status, act, changed) {
+  const page = await setup({
+    bikes: [bike("bike-1", { status, hubIdentifier: status === "DISPONIVEL" ? "forum" : null })],
+    write: () => { page.fleet.bikes = [bike("bike-1", changed)]; return response(200, page.fleet.bikes[0]); },
+  });
+  manageButton(page.$, "bike-1").click();
+  act(page);
+  await flush();
+  assert.equal(page.$("manage-card").hidden, true);
+  assert.match(page.$("bikes-msg").className, /\bok\b/);
+  return page;
+}
+
+test("desativar põe a bicicleta em manutenção", async () => {
+  const { $, rows, writes } = await manage("DISPONIVEL", ({ $ }) => $("deactivate-btn").click(),
+    { status: "MANUTENCAO", hubIdentifier: null });
+
+  assert.deepEqual(writes(), [{ method: "PATCH", url: "/api/bicycles/bike-1/status", body: { status: "MANUTENCAO" } }]);
+  assert.match($("bikes-msg").textContent, /bike-1 desativada/);
+  assert.match(rows("bikes-body")[0], /Fora de um hub.*Em manutenção/);
+});
+
+test("ativar envia o hub escolhido", async () => {
+  const { $, writes } = await manage("MANUTENCAO", ({ $, type }) => {
+    type("activate-hub", "estacao", "change");
+    $("activate-submit").click();
+  }, { hubIdentifier: "estacao" });
+
+  assert.deepEqual(writes(), [{ method: "PATCH", url: "/api/bicycles/bike-1/status",
+    body: { status: "DISPONIVEL", hubIdentifier: "estacao" } }]);
+  assert.match($("bikes-msg").textContent, /bike-1 ativada/);
+});
+
+test("retirar pede confirmação e só depois envia", async () => {
+  const { $, writes } = await manage("MANUTENCAO", ({ $, writes }) => {
+    $("retire-btn").click();
+    assert.equal(writes().length, 0);
+    assert.match($("retire-confirm").textContent, /definitiva/);
+    $("retire-yes").click();
+  }, { status: "RETIRADA", hubIdentifier: null });
+
+  assert.deepEqual(writes(), [{ method: "PATCH", url: "/api/bicycles/bike-1/status", body: { status: "RETIRADA" } }]);
+  assert.match($("bikes-msg").textContent, /bike-1 retirada/);
+});

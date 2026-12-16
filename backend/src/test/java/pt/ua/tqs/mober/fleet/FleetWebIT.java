@@ -86,7 +86,44 @@ class FleetWebIT extends BrowserSupport {
 		Accessibility.check(page);
 	}
 
+	@Test
+	void theAdministratorDeactivatesActivatesAndRetiresABicycle() {
+		Hub origin = hub("Origem", 2);
+		Hub destination = hub("Destino", 2);
+		bicycles.save(new Bicycle("bike-" + unique, origin));
+		openFleetAs(Role.ADMIN);
+
+		manageBicycle();
+		press("Desativar");
+		assertThat(bikeRow()).containsText("Em manutenção");
+		assertThat(bikeRow()).containsText("Fora de um hub");
+		assertBicycleIs(BicycleStatus.MANUTENCAO, null);
+
+		manageBicycle();
+		page.getByLabel("Hub onde fica").selectOption(destination.getIdentifier());
+		press("Ativar");
+		assertThat(bikeRow()).containsText("Disponível");
+		assertThat(bikeRow()).containsText(destination.getName());
+		assertBicycleIs(BicycleStatus.DISPONIVEL, destination.getIdentifier());
+
+		manageBicycle();
+		press("Retirar");
+		press("Confirmar retirada");
+		assertThat(bikeRow()).containsText("Retirada");
+		assertThat(bikeRow().getByRole(AriaRole.BUTTON)).hasCount(0);
+		assertBicycleIs(BicycleStatus.RETIRADA, null);
+	}
+
 	// ---- utilitários ----
+
+	private Hub hub(String name, int capacity) {
+		return hubs.save(new Hub(name.toLowerCase() + "-" + unique, name + " " + unique, new BigDecimal("40.6"),
+				new BigDecimal("-8.6"), capacity));
+	}
+
+	private void manageBicycle() {
+		press("Gerir bicicleta bike-" + unique);
+	}
 
 	/** Entra com uma conta do perfil dado e abre a frota pelo menu, como um utilizador. */
 	private void openFleetAs(Role role) {
