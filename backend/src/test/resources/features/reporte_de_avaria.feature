@@ -69,7 +69,7 @@ Funcionalidade: Reportar uma avaria durante a viagem
     E "andre@mober.test" reporta a avaria "Pneu furado" sem localização
     E que "andre@mober.test" reservou a bicicleta "bike-2"
     Quando "andre@mober.test" levanta a bicicleta reservada
-    Então o levantamento responde com o código 201
+    Então o levantamento responde com o código 200
 
   @TEST_SCRUM-196
   @BR-EST08-07

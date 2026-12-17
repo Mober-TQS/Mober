@@ -1,6 +1,7 @@
 package pt.ua.tqs.mober.bdd;
 
 import java.lang.reflect.Method;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
@@ -17,6 +18,7 @@ import io.cucumber.java.pt.Quando;
 import pt.ua.tqs.mober.fleet.SimulatedPaymentGateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /** Passos da reserva e do levantamento (US-EST-08); as sessões e a última resposta são as de {@link FleetSteps}. */
@@ -79,7 +81,7 @@ public class RideSteps {
 	public void isRiding(String email, String fleetId) throws Exception {
 		reserved(email, fleetId);
 		picksUp(email);
-		assertThat(context.lastStatus()).isEqualTo(201);
+		assertThat(context.lastStatus()).isEqualTo(200);
 	}
 
 	@Quando("{string} tenta reservar a bicicleta {string}")
@@ -94,9 +96,14 @@ public class RideSteps {
 		assertThat(context.<String>readEvenOnError("$.code")).isEqualTo("BICYCLE_NOT_ELIGIBLE");
 	}
 
+	/** O levantamento de sempre, com a bicicleta da reserva ativa e uma referência de pedido nova. */
 	@Quando("{string} levanta a bicicleta reservada")
 	public void picksUp(String email) throws Exception {
-		send(email, post("/api/rides"));
+		send(email, get("/api/reservations/me/active"));
+		assertThat(context.lastStatus()).as("reserva ativa de %s", email).isEqualTo(200);
+		String fleetId = context.read("$.bicycleFleetId");
+		send(email, post("/api/rides/pickups").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"requestId\":\"%s\",\"bicycleFleetId\":\"%s\"}".formatted(UUID.randomUUID(), fleetId)));
 	}
 
 	@Então("o levantamento responde com o código {int}")

@@ -102,7 +102,8 @@ class RideFlowIT {
 	}
 
 	private void pickUp() throws Exception {
-		send(courier, post("/api/rides"), null, 201);
+		send(courier, post("/api/rides/pickups"),
+				"{\"requestId\":\"%s\",\"bicycleFleetId\":\"bike-101\"}".formatted(java.util.UUID.randomUUID()), 200);
 
 		assertThat(row("select * from reservation"))
 				.containsEntry("status", "LEVANTADA")

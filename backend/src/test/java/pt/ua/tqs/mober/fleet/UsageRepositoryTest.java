@@ -128,7 +128,8 @@ class UsageRepositoryTest {
         var coordinator = new PickupUnlockCoordinator(stages, new PickupMqttTestConfig().confirmedUnlocks(),
                 completion, new PickupCompensationService(users, bicycles, attempts,
                         new SimulatedDepositService(deposits, clock, users), reservations, event -> {}));
-        new RideService(new PickupRequestService(preparation, coordinator, stages), periods).pickUp(courier.getId());
+        new PickupRequestService(preparation, coordinator, stages)
+                .start(java.util.UUID.randomUUID(), courier.getId(), "mober-bike-0001", null, null);
 		entityManager.flush();
 		entityManager.clear();
 	}

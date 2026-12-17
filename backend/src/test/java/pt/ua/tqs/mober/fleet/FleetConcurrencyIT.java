@@ -126,7 +126,7 @@ class FleetConcurrencyIT {
 		assertThat(outcomes).filteredOn(outcome -> !outcome.succeeded())
 				.singleElement()
 				.satisfies(outcome -> assertThat(outcome.error()).isInstanceOf(FleetException.HubFull.class));
-		assertThat(service.getHub("hub-forum").freeSlots()).isZero();
+		assertThat(hub("hub-forum").freeSlots()).isZero();
 	}
 
 	/**
@@ -148,8 +148,8 @@ class FleetConcurrencyIT {
 				assertThat(outcome.error()).isInstanceOf(FleetException.InvalidTransition.class);
 			}
 		});
-		assertThat(service.getBicycle("mober-bike-0001").status()).isEqualTo(BicycleStatus.RETIRADA);
-		assertThat(service.getHub("hub-forum").freeSlots()).isEqualTo(1);
+		assertThat(bicycle("mober-bike-0001").status()).isEqualTo(BicycleStatus.RETIRADA);
+		assertThat(hub("hub-forum").freeSlots()).isEqualTo(1);
 	}
 
 	/**
@@ -171,8 +171,8 @@ class FleetConcurrencyIT {
 		assertThat(outcomes).filteredOn(outcome -> !outcome.succeeded())
 				.singleElement()
 				.satisfies(outcome -> assertThat(outcome.error()).isInstanceOf(FleetException.HubFull.class));
-		assertThat(service.getHub("hub-destino").occupied()).isEqualTo(1);
-		assertThat(service.getHub("hub-origem").occupied()).isEqualTo(1);
+		assertThat(hub("hub-destino").occupied()).isEqualTo(1);
+		assertThat(hub("hub-origem").occupied()).isEqualTo(1);
 	}
 
 	/**
@@ -195,8 +195,8 @@ class FleetConcurrencyIT {
 		assertThat(outcomes).filteredOn(outcome -> !outcome.succeeded())
 				.singleElement()
 				.satisfies(outcome -> assertThat(outcome.error()).isInstanceOf(FleetException.LocationMismatch.class));
-		long occupied = service.getHub("hub-origem").occupied() + service.getHub("hub-b").occupied()
-				+ service.getHub("hub-c").occupied();
+		long occupied = hub("hub-origem").occupied() + hub("hub-b").occupied()
+				+ hub("hub-c").occupied();
 		assertThat(occupied).isEqualTo(1);
 	}
 
@@ -219,9 +219,9 @@ class FleetConcurrencyIT {
 				assertThat(outcome.error()).isInstanceOf(FleetException.NotAvailable.class);
 			}
 		});
-		assertThat(service.getBicycle("mober-bike-0001").status()).isEqualTo(BicycleStatus.RETIRADA);
-		assertThat(service.getBicycle("mober-bike-0001").hubIdentifier()).isNull();
-		assertThat(service.getHub("hub-forum").freeSlots()).isEqualTo(1);
+		assertThat(bicycle("mober-bike-0001").status()).isEqualTo(BicycleStatus.RETIRADA);
+		assertThat(bicycle("mober-bike-0001").hubIdentifier()).isNull();
+		assertThat(hub("hub-forum").freeSlots()).isEqualTo(1);
 	}
 
 	/**
@@ -240,11 +240,21 @@ class FleetConcurrencyIT {
 				() -> service.moveBicycle("mober-bike-0002", "hub-b", "hub-a"));
 
 		assertThat(outcomes).allMatch(Outcome::succeeded);
-		assertThat(service.getBicycle("mober-bike-0001").hubIdentifier()).isEqualTo("hub-b");
-		assertThat(service.getBicycle("mober-bike-0002").hubIdentifier()).isEqualTo("hub-a");
+		assertThat(bicycle("mober-bike-0001").hubIdentifier()).isEqualTo("hub-b");
+		assertThat(bicycle("mober-bike-0002").hubIdentifier()).isEqualTo("hub-a");
 	}
 
-	private record Outcome(Throwable error) {
+	/** A API só lista hubs: o hub com este identificador, tal como aparece na listagem. */
+	private FleetService.HubView hub(String identifier) {
+		return service.listHubs().stream().filter(hub -> hub.identifier().equals(identifier)).findFirst().orElseThrow();
+	}
+
+	private FleetService.BicycleView bicycle(String fleetId) {
+		return service.listBicycles(null, null).stream().filter(bike -> bike.fleetId().equals(fleetId)).findFirst()
+				.orElseThrow();
+	}
+
+		private record Outcome(Throwable error) {
 		boolean succeeded() {
 			return error == null;
 		}

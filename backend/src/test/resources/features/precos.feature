@@ -113,7 +113,7 @@ Funcionalidade: Configurar a caução e o preço por quilómetro
     Então a reserva responde com o código 201
     Quando o administrador define a caução em "20.00" € e o preço por quilómetro em "0.200" €
     E "andre@mober.test" levanta a bicicleta reservada
-    Então o levantamento responde com o código 201
+    Então o levantamento responde com o código 200
     Quando "andre@mober.test" consulta a sua viagem ativa
     Então a viagem ativa indica a caução de "12.00" € e o preço de "0.095" € por quilómetro
     E "andre@mober.test" fica com uma só caução, de "12.00" €

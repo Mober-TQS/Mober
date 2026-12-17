@@ -99,8 +99,8 @@ class RideHistoryServiceTest {
 		assertThat(view.startedAt()).isEqualTo(START);
 		assertThat(view.endedAt()).isEqualTo(END);
 		assertThat(view.bicycleFleetId()).isEqualTo("bike-2");
-		assertThat(view.pickupHub()).isEqualTo(new RideService.HubView("hub-a", "Hub A"));
-		assertThat(view.returnHub()).isEqualTo(new RideService.HubView("hub-c", "Hub C"));
+		assertThat(view.pickupHub()).isEqualTo(new RideHubView("hub-a", "Hub A"));
+		assertThat(view.returnHub()).isEqualTo(new RideHubView("hub-c", "Hub C"));
 		assertThat(view.distanceKm()).isEqualByComparingTo("3.58");
 		assertThat(view.pricePerKm()).isEqualByComparingTo("0.070");
 		assertThat(view.lateFeeAmount()).isEqualByComparingTo("0.50");

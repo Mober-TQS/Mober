@@ -116,6 +116,13 @@ class PickupApiTest {
 
         mvc.perform(get("/api/rides/pickups/" + requestId).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("MANUAL_REVIEW"));
+        String pending = "$[?(@.requestId == '" + requestId + "')]";
+        mvc.perform(get("/api/pickup-reviews").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/pickup-reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(pending + ".bicycleFleetId").value(bikeId))
+                .andExpect(jsonPath(pending + ".hub.identifier").isNotEmpty())
+                .andExpect(jsonPath(pending + ".createdAt").isNotEmpty());
         String review = "/api/pickup-reviews/" + requestId + "/confirm-secured";
         mvc.perform(post(review).header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
         assertThat(bicycles.findByFleetId(bikeId).orElseThrow().hasPendingPickup()).isTrue();
@@ -127,6 +134,8 @@ class PickupApiTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("REJECTED"));
         assertThat(bicycles.findByFleetId(bikeId).orElseThrow().hasPendingPickup()).isFalse();
         assertThat(depositStatus()).isEqualTo("RELEASED");
+        mvc.perform(get("/api/pickup-reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath(pending).isEmpty());
         verify(mqtt, times(1)).unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong());
     }
 
@@ -136,16 +145,17 @@ class PickupApiTest {
     }
 
     @Test
-    void legacyPickupReportsPendingInsteadOfStartingBeforeUnlock() throws Exception {
+    void reservedPickupReportsPendingInsteadOfStartingBeforeUnlock() throws Exception {
         when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));
         mvc.perform(post("/api/reservations").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"bicycleFleetId\":\"%s\"}".formatted(bikeId)))
                 .andExpect(status().isCreated());
-        mvc.perform(post("/api/rides").header("Authorization", "Bearer " + token))
+        mvc.perform(post("/api/rides/pickups").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(body(requestId, bikeId)))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.outcome").value("PENDING"))
-                .andExpect(jsonPath("$.requestId").isNotEmpty());
+                .andExpect(jsonPath("$.requestId").value(requestId.toString()));
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + token))
                 .andExpect(status().isNoContent());
         verify(mqtt).unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong());

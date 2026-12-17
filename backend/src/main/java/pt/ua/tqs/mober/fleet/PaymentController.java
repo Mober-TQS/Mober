@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import pt.ua.tqs.mober.OpenApiConfig;
@@ -26,7 +27,9 @@ class PaymentController {
     }
 
     @GetMapping("/me")
-    @Operation(summary = "Consultar o histórico de pagamentos e cauções do estafeta")
+    @Operation(summary = "Consultar o histórico de pagamentos e cauções do estafeta",
+            description = "Do mais recente para o mais antigo. Junta os pagamentos e os movimentos da caução (autorização, libertação e captura).")
+    @ApiResponse(responseCode = "200", description = "Movimentos do estafeta da sessão.")
     List<PaymentService.PaymentView> history(@AuthenticationPrincipal Jwt jwt) {
         return paymentService.historyForUser(Long.valueOf(jwt.getSubject()));
     }

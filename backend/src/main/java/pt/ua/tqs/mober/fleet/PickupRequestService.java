@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -11,8 +13,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class PickupRequestService {
     enum Outcome { PENDING, STARTED, REJECTED, MANUAL_REVIEW }
-    record View(UUID requestId, Outcome outcome) { }
-    record ReservedResult(Long reservationId, View attempt) { }
+    @Schema(name = "PickupAttemptView", description = "Resultado de uma tentativa de levantamento")
+    record View(
+            @Schema(description = "Referência enviada pelo estafeta") UUID requestId,
+            @Schema(description = "PENDING (consultar de novo), STARTED, REJECTED ou MANUAL_REVIEW") Outcome outcome) { }
 
     static class InvalidPickup extends RuntimeException {
         InvalidPickup(String message) { super(message); }
@@ -49,22 +53,6 @@ class PickupRequestService {
             throw new PickupConflict(ex.getMessage());
         }
         return view(requestId, coordinator.start(requestId, userId));
-    }
-
-    @Transactional(propagation = Propagation.NEVER)
-    ReservedResult startReserved(Long userId) {
-        UUID requestId = UUID.randomUUID();
-        Long reservationId = preparation.prepareReserved(requestId, userId);
-        try {
-            return new ReservedResult(reservationId, view(requestId, coordinator.start(requestId, userId)));
-        } catch (RuntimeException ex) {
-            try {
-                coordinator.abortAbandonedPreparation(requestId, userId);
-            } catch (RuntimeException cleanupEx) {
-                ex.addSuppressed(cleanupEx);
-            }
-            throw ex;
-        }
     }
 
     View status(UUID requestId, Long userId) {

@@ -63,18 +63,4 @@ class PickupUnlockCoordinatorTest {
         verify(compensation).releaseAbandonedPreparation(key, 1L, cutoff);
         verifyNoInteractions(mqtt, completion);
     }
-
-    @Test
-    void abortAbandonedPreparationDelegatesWithMaxCutoff() {
-        PickupStages stages = mock(PickupStages.class);
-        MqttUnlockAdapter mqtt = mock(MqttUnlockAdapter.class);
-        PickupCompletionService completion = mock(PickupCompletionService.class);
-        PickupCompensationService compensation = mock(PickupCompensationService.class);
-        UUID key = UUID.randomUUID();
-
-        new PickupUnlockCoordinator(stages, mqtt, completion, compensation).abortAbandonedPreparation(key, 1L);
-
-        verify(compensation).releaseAbandonedPreparation(key, 1L, Instant.MAX);
-        verifyNoInteractions(stages, mqtt, completion);
-    }
 }

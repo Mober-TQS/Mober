@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.Instant;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -22,7 +24,11 @@ public class FleetStatistics {
 	 * @param activeTotal todas as bicicletas exceto as {@code RETIRADA}
 	 * @param availabilityRate {@code DISPONIVEL / activeTotal}, entre 0 e 1; {@code null} se a frota ativa está vazia
 	 */
-	public record StatusCounts(Map<BicycleStatus, Long> byStatus, long activeTotal, Double availabilityRate) {
+	@Schema(description = "Bicicletas por estado")
+	public record StatusCounts(
+			@Schema(description = "Número de bicicletas em cada estado, incluindo os que estão a zero") Map<BicycleStatus, Long> byStatus,
+			@Schema(description = "Todas as bicicletas exceto as RETIRADA") long activeTotal,
+			@Schema(description = "DISPONIVEL a dividir pelo total ativo, entre 0 e 1; vazio se a frota ativa está vazia") Double availabilityRate) {
 	}
 
 	/**

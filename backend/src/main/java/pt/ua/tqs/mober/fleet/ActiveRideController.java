@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import pt.ua.tqs.mober.OpenApiConfig;
 
@@ -21,10 +24,16 @@ import pt.ua.tqs.mober.OpenApiConfig;
 @RequestMapping("/api/rides")
 class ActiveRideController {
     enum BatteryStatus { FRESH, STALE, UNAVAILABLE }
-    record RideView(Long id, Instant startedAt, String bicycleFleetId, RideService.HubView hub, BigDecimal batteryPercent,
-                    Instant batteryUpdatedAt, BatteryStatus batteryStatus, BatteryAlert batteryAlert,
-                    BigDecimal distanceKm, BigDecimal estimatedCost, BigDecimal reservationFeeApplied,
-                    String depositStatus, BigDecimal depositAmount, BigDecimal pricePerKm, String lockState) { }
+    @Schema(name = "ActiveRideView", description = "Viagem em curso")
+    record RideView(
+            @Schema(description = "Identificador da viagem") Long id,
+            @Schema(description = "Início da viagem") Instant startedAt,
+            @Schema(description = "Bicicleta em uso") String bicycleFleetId,
+            @Schema(description = "Hub de levantamento") RideHubView hub,
+            @Schema(description = "Última bateria recebida, de 0 a 100") BigDecimal batteryPercent,
+            @Schema(description = "Quando a bateria foi lida") Instant batteryUpdatedAt,
+            @Schema(description = "Frescura da leitura: FRESH, STALE ou UNAVAILABLE") BatteryStatus batteryStatus,
+            @Schema(description = "Alerta: NORMAL, LOW (<= 15 %) ou CRITICAL (<= 5 %, motor cortado)") BatteryAlert batteryAlert, @Schema(description = "Distância percorrida até agora em km") BigDecimal distanceKm, @Schema(description = "Custo estimado até agora, em euros") BigDecimal estimatedCost, @Schema(description = "Taxa de reserva a descontar no total, em euros") BigDecimal reservationFeeApplied, @Schema(description = "Estado da caução: AUTHORIZED, RELEASED, CAPTURED ou NONE") String depositStatus, @Schema(description = "Valor da caução, em euros") BigDecimal depositAmount, @Schema(description = "Preço por quilómetro aplicado, em euros") BigDecimal pricePerKm, @Schema(description = "Cadeado: LOCKED, UNLOCKED ou UNKNOWN") String lockState) { }
     private final UsageRepository rides;
     private final UsagePeriodRepository periods;
     private final DepositAuthorizationRepository deposits;
@@ -44,9 +53,11 @@ class ActiveRideController {
 
     @GetMapping("/me/active")
     @Transactional(readOnly = true)
-    @Operation(summary = "Consultar a utilização ativa própria",
+    @Operation(tags = RideController.TAG, summary = "Consultar a utilização ativa própria",
             description = "Devolve 204 sem utilização ativa. A bicicleta pode estar ausente entre períodos de utilização.",
             security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+    @ApiResponse(responseCode = "200", description = "Viagem em curso, com bateria, distância e custo estimado.")
+    @ApiResponse(responseCode = "204", description = "Sem viagem em curso.")
     ResponseEntity<RideView> active(@AuthenticationPrincipal Jwt jwt) {
         return rides.findByActiveUserId(Long.valueOf(jwt.getSubject())).map(ride -> {
             UsagePeriod period = periods.findByActiveUsageId(ride.getId()).orElse(null);
@@ -80,7 +91,7 @@ class ActiveRideController {
                     : (bike.getLockState() == null ? Bicycle.LockState.UNKNOWN.name() : bike.getLockState().name());
             return ResponseEntity.ok(new RideView(ride.getId(), ride.getStartedAt(),
                     bike == null ? null : bike.getFleetId(),
-                    period == null ? null : new RideService.HubView(period.getPickupHub().getIdentifier(), period.getPickupHub().getName()),
+                    period == null ? null : new RideHubView(period.getPickupHub().getIdentifier(), period.getPickupHub().getName()),
                     available ? bike.getBatteryPercent() : null,
                     available ? measuredAt : null, status, status == BatteryStatus.FRESH ? bike.batteryAlert() : null,
                     distanceKm, estimatedCost, reservationFeeApplied, depositStatus, depositAmount,

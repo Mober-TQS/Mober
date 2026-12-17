@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
@@ -35,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class RideConcurrencyIT {
 
 	@Autowired
-	RideService service;
+	PickupRequestService service;
 
 	@Autowired
 	ReservationService reservationService;
@@ -97,10 +98,10 @@ class RideConcurrencyIT {
 	void aDoubleClickStartsOnlyOneRide() throws Exception {
 		reservations.save(new Reservation(courier, bicycle, Instant.now(), new BigDecimal("0.07")));
 
-		var results = race(() -> service.pickUp(courier.getId()), () -> service.pickUp(courier.getId()));
+		var results = race(() -> pickUp(), () -> pickUp());
 
-		assertThat(results).hasAtLeastOneElementOfType(RideService.ReservedPickup.class)
-				.hasAtLeastOneElementOfType(RideConflict.class);
+		assertThat(results).hasAtLeastOneElementOfType(PickupRequestService.View.class)
+				.hasAtLeastOneElementOfType(PickupRequestService.PickupConflict.class);
 		assertThat(usages.count()).isEqualTo(1);
 		assertThat(periods.count()).isEqualTo(1);
 	}
@@ -111,9 +112,9 @@ class RideConcurrencyIT {
 		Instant longAgo = Instant.now().minus(Duration.ofMinutes(31));
 		Long reservation = reservations.save(new Reservation(courier, bicycle, longAgo, new BigDecimal("0.07"))).getId();
 
-		assertThatThrownBy(() -> service.pickUp(courier.getId()))
-				.isInstanceOfSatisfying(RideConflict.class,
-						conflict -> assertThat(conflict.code()).isEqualTo("RESERVATION_EXPIRED"));
+		assertThatThrownBy(this::pickUp)
+				.isInstanceOf(PickupRequestService.PickupConflict.class)
+				.hasMessage("A tua reserva expirou. Faz uma nova.");
 
 		assertThat(reservations.findById(reservation).orElseThrow().getStatus())
 				.isEqualTo(Reservation.Status.EXPIRADA);
@@ -126,18 +127,32 @@ class RideConcurrencyIT {
 		Instant longAgo = Instant.now().minus(Duration.ofMinutes(31));
 		Long reservation = reservations.save(new Reservation(courier, bicycle, longAgo, new BigDecimal("0.07"))).getId();
 
-		var results = race(() -> service.pickUp(courier.getId()), () -> {
+		var results = race(this::pickUp, () -> {
 			reservationService.expire(reservation);
 			return "expirada";
 		});
 
-		assertThat(results).hasAtLeastOneElementOfType(RideConflict.class).contains("expirada");
-		assertThat(usages.count()).isZero();
-		assertThat(periods.count()).isZero();
+		// A reserva expira sempre. Se a expiração chegar primeiro, a bicicleta fica livre e pode ser levantada
+		// diretamente (BR-EST03-03); nunca começa uma viagem presa à reserva expirada.
+		assertThat(results).contains("expirada");
 		assertThat(reservations.findById(reservation).orElseThrow().getStatus())
 				.isEqualTo(Reservation.Status.EXPIRADA);
-		assertThat(bicycles.findByFleetId("bike-ride").orElseThrow().getStatus())
-				.isEqualTo(BicycleStatus.DISPONIVEL);
+		assertThat(jdbc.queryForObject("select count(*) from usage_period where reservation_id is not null", Long.class))
+				.isZero();
+		if (results.stream().anyMatch(PickupRequestService.PickupConflict.class::isInstance)) {
+			assertThat(usages.count()).isZero();
+			assertThat(bicycles.findByFleetId("bike-ride").orElseThrow().getStatus())
+					.isEqualTo(BicycleStatus.DISPONIVEL);
+		} else {
+			assertThat(usages.count()).isEqualTo(1);
+			assertThat(bicycles.findByFleetId("bike-ride").orElseThrow().getStatus())
+					.isEqualTo(BicycleStatus.EM_USO);
+		}
+	}
+
+	/** Um levantamento com uma referência nova, como dois cliques que não partilham o pedido. */
+	private Object pickUp() {
+		return service.start(UUID.randomUUID(), courier.getId(), "bike-ride", null, null);
 	}
 
 	/** O resultado de cada ação, ou a exceção que a impediu. */

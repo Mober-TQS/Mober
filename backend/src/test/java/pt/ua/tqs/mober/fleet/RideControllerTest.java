@@ -36,22 +36,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Contrato HTTP do levantamento e permissões (BR-EST08-08), com a segurança real e o serviço simulado. */
+/** Contrato HTTP da viagem em curso, histórico e devolução, e permissões (BR-EST08-08), com a segurança real e os serviços simulados. */
 @WebMvcTest({RideController.class, ActiveRideController.class})
 @Import(SecurityConfig.class)
 class RideControllerTest {
-
-	private static final RideService.RideView RIDE = new RideService.RideView(3L, "bike-1",
-			new RideService.HubView("hub-forum", "Fórum"), Instant.parse("2026-12-10T10:00:00Z"));
 
 	@Autowired
 	MockMvc mvc;
 
 	@Autowired
 	JwtEncoder encoder;
-
-	@MockitoBean
-	RideService service;
 
 	@MockitoBean
 	RideReturnService returnService;
@@ -76,28 +70,6 @@ class RideControllerTest {
 
 	@MockitoBean
 	UsagePeriodRepository periods;
-
-	@Test
-	void picksUpTheBicycleOfTheCourierInTheToken() throws Exception {
-		when(service.pickUp(5L)).thenReturn(new RideService.ReservedPickup(RIDE, null));
-
-		send(Role.COURIER, post("/api/rides"))
-				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.id").value(3))
-				.andExpect(jsonPath("$.bicycleFleetId").value("bike-1"))
-				.andExpect(jsonPath("$.hub.identifier").value("hub-forum"))
-				.andExpect(jsonPath("$.startedAt").value("2026-12-10T10:00:00Z"));
-	}
-
-	@Test
-	void aRefusedPickUpIsAnswered409WithItsCode() throws Exception {
-		when(service.pickUp(5L)).thenThrow(new RideConflict("RIDE_ALREADY_OPEN", "Já tens uma viagem em curso."));
-
-		send(Role.COURIER, post("/api/rides"))
-				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.code").value("RIDE_ALREADY_OPEN"))
-				.andExpect(jsonPath("$.detail").value("Já tens uma viagem em curso."));
-	}
 
 	@Test
 	void anInvalidReturnRequestIsAnswered400WithAProblemDetail() throws Exception {
@@ -191,8 +163,8 @@ class RideControllerTest {
 				Instant.parse("2026-12-10T09:00:00Z"),
 				Instant.parse("2026-12-10T09:30:00Z"),
 				"bike-1",
-				new RideService.HubView("hub-forum", "Fórum"),
-				new RideService.HubView("hub-estacao", "Estação"),
+				new RideHubView("hub-forum", "Fórum"),
+				new RideHubView("hub-estacao", "Estação"),
 				new BigDecimal("2.50"),
 				new BigDecimal("0.070"),
 				new BigDecimal("0.00"),
@@ -216,24 +188,22 @@ class RideControllerTest {
 	@ParameterizedTest
 	@EnumSource(names = { "ADMIN", "OPERATOR" })
 	void otherRolesAreForbidden(Role role) throws Exception {
-		send(role, post("/api/rides")).andExpect(status().isForbidden());
 		send(role, get("/api/rides/me")).andExpect(status().isForbidden());
 		send(role, get("/api/rides/me/active")).andExpect(status().isForbidden());
 		send(role, post("/api/rides/me/lock")).andExpect(status().isForbidden());
 		send(role, post("/api/rides/me/unlock")).andExpect(status().isForbidden());
 
-		verifyNoInteractions(service, rideLocks, rideHistory);
+		verifyNoInteractions(rideLocks, rideHistory);
 	}
 
 	@Test
 	void withoutATokenEveryRequestIsUnauthorized() throws Exception {
-		mvc.perform(post("/api/rides")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/rides/me")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/rides/me/active")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/api/rides/me/lock")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/api/rides/me/unlock")).andExpect(status().isUnauthorized());
 
-		verifyNoInteractions(service, rideLocks, rideHistory);
+		verifyNoInteractions(rideLocks, rideHistory);
 	}
 
 	private ResultActions send(Role role, MockHttpServletRequestBuilder request) throws Exception {

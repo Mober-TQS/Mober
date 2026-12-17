@@ -133,7 +133,7 @@ class RideHistoryIT {
 		assertThat(history).hasSize(2);
 		assertThat(history.get(0).id()).isEqualTo(faultClosed.getId());
 		assertThat(history.get(0).returnHub()).isNull();
-		assertThat(history.get(0).pickupHub()).isEqualTo(new RideService.HubView("hub-hist-b", "Estação"));
+		assertThat(history.get(0).pickupHub()).isEqualTo(new RideHubView("hub-hist-b", "Estação"));
 		assertThat(history.get(0).bicycleFleetId()).isEqualTo("bike-hist-2");
 		assertThat(history.get(0).distanceKm()).isEqualByComparingTo("1.10");
 		assertThat(history.get(0).totalCost()).isEqualByComparingTo("0.00");
@@ -143,8 +143,8 @@ class RideHistoryIT {
 		assertThat(history.get(0).depositAmount()).isEqualByComparingTo("0.00");
 
 		assertThat(history.get(1).id()).isEqualTo(older.getId());
-		assertThat(history.get(1).pickupHub()).isEqualTo(new RideService.HubView("hub-hist-a", "Fórum"));
-		assertThat(history.get(1).returnHub()).isEqualTo(new RideService.HubView("hub-hist-b", "Estação"));
+		assertThat(history.get(1).pickupHub()).isEqualTo(new RideHubView("hub-hist-a", "Fórum"));
+		assertThat(history.get(1).returnHub()).isEqualTo(new RideHubView("hub-hist-b", "Estação"));
 		assertThat(history.get(1).distanceKm()).isEqualByComparingTo("3.45");
 		assertThat(history.get(1).totalCost()).isEqualByComparingTo("0.24");
 		assertThat(history.get(1).paymentStatus()).isEqualTo("SUCCEEDED");

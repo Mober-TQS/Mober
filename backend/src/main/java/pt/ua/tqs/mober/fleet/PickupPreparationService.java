@@ -14,6 +14,11 @@ import pt.ua.tqs.mober.user.UserRepository;
 /** Prepara o levantamento sob bloqueio, sem executar efeitos externos. */
 @Service
 class PickupPreparationService {
+    /** A reserva já tinha expirado: fica expirada e a bicicleta livre, mesmo com o levantamento recusado. */
+    static class ReservationExpired extends IllegalStateException {
+        ReservationExpired() { super("A tua reserva expirou. Faz uma nova."); }
+    }
+
     private final UserRepository users;
     private final BicycleRepository bicycles;
     private final UsageRepository rides;
@@ -39,7 +44,7 @@ class PickupPreparationService {
     }
 
     /** Os valores esperados são os que o estafeta viu; só contam sem reserva e um {@code null} não é confirmado. */
-    @Transactional
+    @Transactional(noRollbackFor = ReservationExpired.class)
     PickupAttempt prepare(UUID requestKey, Long userId, String fleetId,
             BigDecimal expectedDepositAmount, BigDecimal expectedPricePerKm) {
         if (requestKey == null || userId == null || fleetId == null || fleetId.isBlank()) {
@@ -64,8 +69,12 @@ class PickupPreparationService {
         var reservation = reservations.findByActiveUserId(userId);
         if (reservation.isPresent()) {
             Reservation selected = reservation.get();
-            if (!selected.getBicycle().getId().equals(bicycle.getId())
-                    || !clock.instant().isBefore(selected.getExpiresAt()) || !eligibleReservedBicycle(bicycle)) {
+            var now = clock.instant();
+            if (selected.getBicycle().getId().equals(bicycle.getId()) && !now.isBefore(selected.getExpiresAt())) {
+                selected.expire(now);
+                throw new ReservationExpired();
+            }
+            if (!selected.getBicycle().getId().equals(bicycle.getId()) || !eligibleReservedBicycle(bicycle)) {
                 throw new IllegalStateException("A reserva ou bicicleta não é elegível para levantamento.");
             }
             return holdReserved(requestKey, user, bicycle, selected);
@@ -78,39 +87,11 @@ class PickupPreparationService {
         return hold(requestKey, user, bicycle, agreed.pricePerKm(), agreed.depositAmount());
     }
 
-    /** Seleciona e protege a reserva do endpoint antigo na mesma transação. */
-    @Transactional(noRollbackFor = RideConflict.class)
-    Long prepareReserved(UUID requestKey, Long userId) {
-        User user = lockCourier(userId);
-        if (rides.findByActiveUserId(userId).isPresent() || attempts.findByPendingUserId(userId).isPresent()) {
-            throw new RideConflict("RIDE_ALREADY_OPEN", "Já tens uma viagem ou um levantamento em curso.");
-        }
-        String fleetId = reservations.findActiveBicycleFleetId(userId)
-                .orElseThrow(() -> new RideConflict("NO_ACTIVE_RESERVATION", "Não tens uma reserva ativa."));
-        Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId).orElseThrow();
-        Reservation reservation = reservations.findByActiveUserId(userId)
-                .orElseThrow(PickupPreparationService::expiredReservation);
-        var now = clock.instant();
-        if (!now.isBefore(reservation.getExpiresAt())) {
-            reservation.expire(now);
-            throw expiredReservation();
-        }
-        if (bicycle.hasPendingPickup() || !eligibleReservedBicycle(bicycle)) {
-            throw new RideConflict("BICYCLE_NOT_AVAILABLE", "A bicicleta reservada já não pode ser levantada.");
-        }
-        holdReserved(requestKey, user, bicycle, reservation);
-        return reservation.getId();
-    }
-
     private boolean eligibleReservedBicycle(Bicycle bicycle) {
         return bicycle.getStatus() == BicycleStatus.RESERVADA
                 && bicycle.getCurrentHub() != null && bicycle.getCurrentHub().isActive()
                 && !bicycle.isUseBlocked() && bicycle.getBatteryPercent() != null
                 && bicycle.getBatteryPercent().compareTo(properties.minBatteryPercent()) >= 0;
-    }
-
-    private static RideConflict expiredReservation() {
-        return new RideConflict("RESERVATION_EXPIRED", "A tua reserva expirou. Faz uma nova.");
     }
 
     private User lockCourier(Long userId) {

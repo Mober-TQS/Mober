@@ -59,11 +59,6 @@ class PickupUnlockCoordinator {
         return resume(key, userId, stages.recordResult(key, userId, command.commandId(), result));
     }
 
-    @Transactional(propagation = Propagation.NEVER)
-    void abortAbandonedPreparation(UUID key, Long userId) {
-        compensation.releaseAbandonedPreparation(key, userId, Instant.MAX);
-    }
-
     private PickupStages.Snapshot resume(UUID key, Long userId, PickupStages.Snapshot snapshot) {
         if (snapshot.status() == PickupAttempt.Status.DESBLOQUEIO_CONFIRMADO) completion.complete(key, userId);
         else if (snapshot.status() == PickupAttempt.Status.RECUSA_CONFIRMADA) compensation.compensate(key, userId);
