@@ -14,6 +14,7 @@ Funcionalidade: Painel do estafeta com histórico de viagens concluídas e pagam
     E que existe a bicicleta "bike-1" no hub "hub-forum"
     E "carlos@mober.test" regista 90 % de bateria na bicicleta "bike-1"
 
+  @TEST_SCRUM-369
   Cenário: Consultar histórico de viagens concluídas e pagamentos do estafeta
     Dado que "andre@mober.test" reservou e levantou a bicicleta "bike-1"
     E a viagem ativa de "andre@mober.test" acumulou 100,00 km percorridos sem atraso
@@ -25,6 +26,7 @@ Funcionalidade: Painel do estafeta com histórico de viagens concluídas e pagam
     Então a consulta do histórico responde com o código 200
     E o histórico de pagamentos inclui um movimento "RESERVATION_FEE" de 5,00 € e um movimento "RIDE_CHARGE" de 2,00 €
 
+  @TEST_SCRUM-371
   Cenário: Estafeta sem viagens concluídas vê listas vazias no histórico
     Quando "andre@mober.test" consulta o seu histórico de viagens concluídas
     Então a consulta do histórico responde com o código 200
@@ -33,6 +35,7 @@ Funcionalidade: Painel do estafeta com histórico de viagens concluídas e pagam
     Então a consulta do histórico responde com o código 200
     E a resposta do histórico é uma lista vazia
 
+  @TEST_SCRUM-370
   Cenário: Utilizador sem perfil de estafeta não pode aceder ao histórico de viagens nem de pagamentos
     Quando "carlos@mober.test" consulta o seu histórico de viagens concluídas
     Então a consulta do histórico responde com o código 403
