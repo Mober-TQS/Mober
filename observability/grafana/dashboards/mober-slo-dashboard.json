@@ -39,7 +39,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "targets": [
         {
-          "expr": "100 * sum(rate(http_server_requests_seconds_count{application=\"Mober Backend\",status=~\"5..\"}[1m])) / clamp_min(sum(rate(http_server_requests_seconds_count{application=\"Mober Backend\"}[1m])), 0.001)",
+          "expr": "100 * (sum(rate(http_server_requests_seconds_count{application=\"Mober Backend\",status=~\"5..\"}[1m])) or vector(0)) / (sum(rate(http_server_requests_seconds_count{application=\"Mober Backend\"}[1m])) > 0)",
           "legendFormat": "5xx %"
         }
       ]

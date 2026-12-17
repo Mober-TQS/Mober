@@ -14,6 +14,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Test monitoring and deployment configuration
+        run: python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -133,6 +136,10 @@ jobs:
       packages: read
     env:
       IMAGE_TAG: ${{ github.sha }}
+      MOBER_PROMETHEUS_PORT: 9091
+      MOBER_GRAFANA_PORT: 3001
+      GRAFANA_USER: ${{ secrets.GRAFANA_USER }}
+      GRAFANA_PASSWORD: ${{ secrets.GRAFANA_PASSWORD }}
       MOBER_CONTAINER_PREFIX: mober-staging
       MOBER_PORT: 8081
       MOBER_DB_PORT: 5433
@@ -150,11 +157,8 @@ jobs:
           path: staging
 
       # Fora da pasta de trabalho, porque o checkout da produção limpa-a e apagaria o cenário usado pelo staging
-      - name: Copy the compose file and the scenario
-        run: |
-          SCENARIO=simulator/src/main/resources/scenarios/mober.yml
-          install -D -m 644 staging/docker-compose.yml "$HOME/mober-staging/docker-compose.yml"
-          install -D -m 644 "staging/$SCENARIO" "$HOME/mober-staging/$SCENARIO"
+      - name: Copy Compose, scenario and monitoring configuration
+        run: bash staging/scripts/prepare-staging.sh
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -163,11 +167,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Pull and start the application
-        run: |
-          cd "$HOME/mober-staging"
-          docker compose -p mober-staging pull backend simulator
-          docker compose -p mober-staging up -d --no-build database broker backend simulator
+      - name: Deploy application and monitoring
+        run: bash staging/scripts/deploy-stack.sh mober-staging
 
       - name: Smoke test /api/status
         run: |
@@ -178,6 +179,10 @@ jobs:
           echo "O staging não respondeu em /api/status"
           docker logs --tail 200 mober-staging-backend
           exit 1
+
+      - name: Smoke test Actuator, Prometheus and Grafana
+        timeout-minutes: 4
+        run: python3 staging/scripts/smoke-monitoring.py
 
       # Só apaga imagens sem containers: as da produção e as do staging estão em uso
       - name: Remove unused images
@@ -202,6 +207,10 @@ jobs:
       packages: read
     env:
       IMAGE_TAG: ${{ github.sha }}
+      MOBER_PROMETHEUS_PORT: 9090
+      MOBER_GRAFANA_PORT: 3000
+      GRAFANA_USER: ${{ secrets.GRAFANA_USER }}
+      GRAFANA_PASSWORD: ${{ secrets.GRAFANA_PASSWORD }}
       DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
       MOBER_JWT_SECRET: ${{ secrets.MOBER_JWT_SECRET }}
       # Criam o primeiro administrador no arranque, se o email ainda não existir
@@ -219,10 +228,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # O nome de projeto fixo (-p mober) mantém o volume da base de dados entre deploys
-      - name: Pull and start the application
-        run: |
-          docker compose -p mober pull backend simulator
-          docker compose -p mober up -d --no-build database broker backend simulator
+      - name: Deploy application and monitoring
+        run: bash scripts/deploy-stack.sh mober
 
       - name: Smoke test /api/status
         run: |
@@ -233,6 +240,10 @@ jobs:
           echo "A aplicação não respondeu em /api/status"
           docker compose -p mober logs --tail 200 backend
           exit 1
+
+      - name: Smoke test Actuator, Prometheus and Grafana
+        timeout-minutes: 4
+        run: python3 scripts/smoke-monitoring.py
 
       # Apaga imagens antigas que já não estão em uso, para não encher o disco da VM
       - name: Remove unused images

@@ -51,10 +51,10 @@ const Mober = (() => {
     return session;
   }
 
-  /** Redireciona para o login sem sessão e para o perfil se o role não for o pedido. */
-  function requireRole(role) {
+  /** Redireciona para o login sem sessão e para o perfil se o role não for um dos pedidos. */
+  function requireRole(...roles) {
     const session = requireLogin();
-    if (session && session.user.role !== role) {
+    if (session && !roles.includes(session.user.role)) {
       location.replace("profile.html");
       return null;
     }
@@ -173,7 +173,19 @@ const Mober = (() => {
       method: "POST", body: JSON.stringify({ bicycleFleetId, expectedPricePerKm, expectedDepositAmount }),
     }),
     listBicycles: () => request("/api/bicycles"),
+    changeBicycleStatus: (fleetId, status, hubIdentifier) =>
+      request("/api/bicycles/" + encodeURIComponent(fleetId) + "/status",
+        { method: "PATCH", body: JSON.stringify({ status, hubIdentifier }) }),
+    moveBicycle: (fleetId, fromHubIdentifier, toHubIdentifier) =>
+      request("/api/bicycles/" + encodeURIComponent(fleetId) + "/hub",
+        { method: "PATCH", body: JSON.stringify({ fromHubIdentifier, toHubIdentifier }) }),
+    recordBattery: (fleetId, batteryPercent) =>
+      request("/api/bicycles/" + encodeURIComponent(fleetId) + "/battery",
+        { method: "PATCH", body: JSON.stringify({ batteryPercent }) }),
     listHubs: () => request("/api/hubs"),
+    createHub: (hub) => request("/api/hubs", { method: "POST", body: JSON.stringify(hub) }),
+    registerBicycle: (fleetId, hubIdentifier) =>
+      request("/api/bicycles", { method: "POST", body: JSON.stringify({ fleetId, hubIdentifier }) }),
     listTickets: () => request("/api/tickets"),
     createTicket: (fleetId, type, description) =>
       request("/api/tickets", { method: "POST", body: JSON.stringify({ fleetId, type, description }) }),
@@ -232,9 +244,9 @@ const Mober = (() => {
   /** Menu de cada perfil: só as páginas a que esse perfil tem acesso, pela ordem em que aparecem. */
   const MENUS = {
     COURIER: [["map.html", "Mapa"], ["courier-history.html", "Histórico"]],
-    OPERATOR: [["operator-tickets.html", "Tickets"]],
-    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-dashboard.html", "Painel"],
-      ["admin-pricing.html", "Tarifas"]],
+    OPERATOR: [["operator-tickets.html", "Tickets"], ["fleet.html", "Frota"]],
+    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["fleet.html", "Frota"],
+      ["admin-dashboard.html", "Painel"], ["admin-pricing.html", "Tarifas"]],
   };
 
   /**
