@@ -36,6 +36,8 @@ jobs:
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         uses: SonarSource/sonarqube-auth-action@v1.2
         id: auth
+        with:
+          project-key: Mober-TQS_Mober-simulator
 
       - name: Analyze simulator and check Quality Gate
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'

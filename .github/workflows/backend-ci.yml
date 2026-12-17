@@ -33,6 +33,8 @@ jobs:
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
         uses: SonarSource/sonarqube-auth-action@v1.2
         id: auth
+        with:
+          project-key: Mober-TQS_Mober
 
       # As pastas são indicadas à mão: sem isso, quando o Sonar não consegue ler a configuração do Maven (por exemplo,
       # um 429 do Maven Central), os testes contam como código sem cobertura e o Quality Gate falha
