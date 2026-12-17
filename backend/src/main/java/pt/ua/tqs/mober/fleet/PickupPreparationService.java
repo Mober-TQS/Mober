@@ -105,7 +105,7 @@ class PickupPreparationService {
     private boolean eligibleReservedBicycle(Bicycle bicycle) {
         return bicycle.getStatus() == BicycleStatus.RESERVADA
                 && bicycle.getCurrentHub() != null && bicycle.getCurrentHub().isActive()
-                && !bicycle.isFaultBlocked() && bicycle.getBatteryPercent() != null
+                && !bicycle.isUseBlocked() && bicycle.getBatteryPercent() != null
                 && bicycle.getBatteryPercent().compareTo(properties.minBatteryPercent()) >= 0;
     }
 

@@ -51,17 +51,28 @@ class PaymentService {
 
     @Transactional
     Payment refundReservationDifference(User user, Usage usage, BigDecimal amount, String idempotencyKey) {
+        return processRefund(user, usage, null, amount, idempotencyKey, "Reembolso de diferença da taxa de reserva");
+    }
+
+    @Transactional
+    Payment refundReservationFee(User user, Reservation reservation, BigDecimal amount, String idempotencyKey) {
+        return processRefund(user, null, reservation, amount, idempotencyKey, "Reembolso da taxa de reserva");
+    }
+
+    private Payment processRefund(User user, Usage usage, Reservation reservation, BigDecimal amount,
+                                  String idempotencyKey, String description) {
         String key = normalizeKey(idempotencyKey);
         BigDecimal scaled = amount.setScale(2, RoundingMode.HALF_UP);
-        Optional<Payment> existing = findIdempotent(key, user, usage, null, Payment.Type.RESERVATION_REFUND, scaled);
+        Optional<Payment> existing = findIdempotent(key, user, usage, reservation,
+                Payment.Type.RESERVATION_REFUND, scaled);
         if (existing.isPresent()) {
             return existing.get();
         }
         User lockedUser = users.findByIdForUpdate(user.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Utilizador inexistente."));
-        SimulatedPaymentGateway.Result result = gateway.refund(lockedUser, scaled, "Reembolso de diferença da taxa de reserva");
+        SimulatedPaymentGateway.Result result = gateway.refund(lockedUser, scaled, description);
         Payment.Status status = result.succeeded() ? Payment.Status.SUCCEEDED : Payment.Status.FAILED;
-        return payments.saveAndFlush(new Payment(key, lockedUser, usage, null,
+        return payments.saveAndFlush(new Payment(key, lockedUser, usage, reservation,
                 Payment.Type.RESERVATION_REFUND, scaled, status, result.failureReason(), clock.instant()));
     }
 

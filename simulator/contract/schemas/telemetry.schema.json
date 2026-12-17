@@ -36,6 +36,8 @@
                 { "$ref": "envelope.schema.json#/$defs/identifier" }
               ]
             },
+            "batteryVersion": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
+            "faultId": { "type": "string", "format": "uuid" },
             "faultCode": {
               "description": "Current active fault, or null if none.",
               "oneOf": [
@@ -43,7 +45,11 @@
                 { "$ref": "envelope.schema.json#/$defs/code" }
               ]
             },
-            "speedKmh": { "type": "number", "minimum": 0 }
+            "speedKmh": { "type": "number", "minimum": 0 },
+            "chargingEnabled": {
+              "description": "Whether the vehicle charges while parked at a hub. Absent if not reported.",
+              "type": "boolean"
+            }
           },
           "anyOf": [
             { "properties": { "position": { "type": "object" } } },

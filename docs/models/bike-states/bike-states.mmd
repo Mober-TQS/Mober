@@ -22,7 +22,7 @@ stateDiagram-v2
     RESERVADA --> EM_USO : Levantamento da reserva
     EM_USO --> DISPONIVEL : Devolução no hub
 
-    EM_USO --> SUSPEITA_AVARIA : Reporte durante utilização
+    EM_USO --> SUSPEITA_AVARIA : Reporte ou avaria crítica durante utilização
     SUSPEITA_AVARIA --> MANUTENCAO : Recolha e intervenção
 
     DISPONIVEL --> MANUTENCAO : Intervenção ou recolha pelo operador

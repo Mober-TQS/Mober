@@ -58,8 +58,71 @@ public class Bicycle {
 	@Column
 	private Instant batteryUpdatedAt;
 
+	@Column(nullable = false, columnDefinition = "bigint default 0")
+	private long batteryVersion;
+
+	long batteryVersion() {
+		return batteryVersion;
+	}
+
+	void replaceBattery(int percent, Instant at) {
+		batteryVersion++;
+		setBatteryPercent(BigDecimal.valueOf(percent));
+		setBatteryUpdatedAt(at);
+	}
+
+	void observeBattery(BigDecimal percent, long version, Instant at) {
+		if (version >= batteryVersion) {
+			batteryVersion = version;
+			setBatteryPercent(percent);
+			setBatteryUpdatedAt(at);
+		}
+	}
+
 	@Column(nullable = false)
 	private boolean faultBlocked;
+
+	@Column(nullable = false, columnDefinition = "bigint default 0")
+	private long movementVersion;
+
+	@Column(nullable = false, columnDefinition = "boolean default false")
+	private boolean parkingPending;
+
+	long movementVersion() {
+		return movementVersion;
+	}
+
+	boolean parkingPending() {
+		return parkingPending;
+	}
+
+	void returnToHub(Hub hub) {
+		setCurrentHub(hub);
+		setStatus(BicycleStatus.DISPONIVEL);
+		parkingPending = true;
+	}
+
+	void confirmParking(long version, String hubId) {
+		if (movementVersion == version && currentHub != null && currentHub.getIdentifier().equals(hubId)) {
+			parkingPending = false;
+		}
+	}
+
+	/**
+	 * Última avaria comunicada pela bicicleta que já foi tratada; vazia se ela disser que não tem nenhuma. Distingue
+	 * uma avaria nova da mesma, repetida em cada leitura. Depois do fecho, impede o uso até à confirmação do simulador.
+	 */
+	@Column(length = 64)
+	private String reportedFault;
+
+	@Column
+	private Instant reportedFaultAt;
+
+	private java.util.UUID reportedFaultId;
+
+	java.util.UUID reportedFaultId() {
+		return reportedFaultId;
+	}
 
 	/** Referência de levantamento pendente; null quando não há operação em curso. */
 	@Column(length = 36, unique = true)
@@ -98,7 +161,7 @@ public class Bicycle {
 				&& pendingPickupKey == null
 				&& currentHub != null
 				&& currentHub.isActive()
-				&& !faultBlocked
+				&& !isUseBlocked()
 				&& batteryPercent != null
 				&& batteryPercent.compareTo(minBattery) >= 0;
 	}
@@ -116,6 +179,7 @@ public class Bicycle {
 	}
 
 	void setCurrentHub(Hub currentHub) {
+		movementVersion++;
 		this.currentHub = currentHub;
 	}
 
@@ -154,6 +218,39 @@ public class Bicycle {
 		return faultBlocked;
 	}
 
+	/** O ticket já fechou, mas a última leitura ainda indica uma avaria. */
+	boolean repairPending() {
+		return !faultBlocked && reportedFault != null;
+	}
+
+	boolean isUseBlocked() {
+		return parkingPending || faultBlocked || repairPending();
+	}
+
+	void confirmRepair(java.util.UUID id) {
+		if (repairPending() && id != null && id.equals(reportedFaultId)) {
+			reportedFault = null;
+			reportedFaultId = null;
+		}
+	}
+
+	String getReportedFault() {
+		return reportedFault;
+	}
+
+	/** Guarda a avaria comunicada ({@code null}: nenhuma). Falso se já era conhecida ou se a notícia for antiga. */
+	boolean registerFault(String code, Instant at, java.util.UUID id) {
+		if (reportedFaultAt != null && !at.isAfter(reportedFaultAt)) {
+			return false;
+		}
+		boolean changed = !java.util.Objects.equals(code, reportedFault)
+				|| !java.util.Objects.equals(id, reportedFaultId);
+		reportedFaultAt = at;
+		reportedFault = code;
+		reportedFaultId = id;
+		return changed;
+	}
+
 	boolean hasPendingPickup() { return pendingPickupKey != null; }
 	boolean heldForPickup(String requestKey) { return pendingPickupKey != null && pendingPickupKey.equals(requestKey); }
 
@@ -161,6 +258,7 @@ public class Bicycle {
 		if (hasPendingPickup() || requestKey == null || requestKey.isBlank()) {
 			throw new IllegalStateException("A bicicleta já tem um levantamento pendente ou a referência é inválida.");
 		}
+		movementVersion++;
 		pendingPickupKey = requestKey;
 	}
 
@@ -168,6 +266,7 @@ public class Bicycle {
 		if (!java.util.Objects.equals(pendingPickupKey, requestKey) || pendingPickupKey == null) {
 			throw new IllegalStateException("A referência não corresponde ao levantamento pendente.");
 		}
+		movementVersion++;
 		pendingPickupKey = null;
 	}
 

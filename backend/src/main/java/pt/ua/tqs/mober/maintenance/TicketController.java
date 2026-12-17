@@ -43,7 +43,7 @@ class TicketController {
 	/** O hub só é preciso quando a bicicleta está fora de um hub (BR-MAN-16). */
 	record Closure(
 			@NotBlank @Size(max = Ticket.MAX_RESOLUTION_NOTES) String notes,
-			@Size(max = 64) String hubIdentifier) {
+			@Size(max = 64) String hubIdentifier, Integer descriptionVersion) {
 	}
 
 	private final TicketService tickets;
@@ -77,6 +77,7 @@ class TicketController {
 	/** O operador é o da sessão: só o responsável fecha o ticket (BR-MAN-12). */
 	@PatchMapping("/{id}/close")
 	TicketView close(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Closure request) {
-		return tickets.close(id, Long.valueOf(jwt.getSubject()), request.notes(), request.hubIdentifier());
+		return tickets.close(id, Long.valueOf(jwt.getSubject()), request.notes(), request.hubIdentifier(),
+				request.descriptionVersion() == null ? 0 : request.descriptionVersion());
 	}
 }

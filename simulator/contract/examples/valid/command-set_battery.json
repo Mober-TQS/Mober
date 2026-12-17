@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.1.0",
+  "messageId": "2f81756b-4615-4714-b531-639fb89e03d8",
+  "type": "command",
+  "timestamp": "2026-11-10T10:10:00Z",
+  "fleetId": "fleet-01",
+  "vehicleId": "bike-0042",
+  "data": {
+    "commandId": "1c0c90a0-991c-4385-b7b6-2a8a80011d63",
+    "batteryPercent": 95,
+    "batteryVersion": 1
+  }
+}

@@ -13,6 +13,16 @@ class VehicleCommandTest {
   private static final UUID COMMAND_ID = UUID.fromString("e5b2a9c1-0d3f-4a8e-8b77-1c2d3e4f5a04");
   private static final Instant EXPIRES_AT = Instant.parse("2026-11-10T10:10:30Z");
 
+  @Test
+  void batteryReplacementRequiresAValidLevelAndPositiveVersion() {
+    for (double invalid : new double[] {-1, 101, Double.NaN}) {
+      assertThatThrownBy(() -> new BatteryReplacement(invalid, 1))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
+    assertThatThrownBy(() -> new BatteryReplacement(100, 0))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
   private static VehicleCommand unlockExpiringAt(Instant expiresAt) {
     return new VehicleCommand("fleet-01", "bike-0042", CommandName.UNLOCK, COMMAND_ID, expiresAt);
   }
@@ -47,6 +57,14 @@ class VehicleCommandTest {
         .isInstanceOf(NullPointerException.class);
   }
 
+  @Test
+  void constructor_parkWithoutASpot_isRefused() {
+    assertThatThrownBy(
+            () -> new VehicleCommand("fleet-01", "bike-0042", CommandName.PARK, COMMAND_ID, null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("parking");
+  }
+
   @ParameterizedTest
   @EnumSource(CommandName.class)
   void commandName_roundTripsThroughItsWireName(CommandName name) {
@@ -58,6 +76,10 @@ class VehicleCommandTest {
     assertThat(CommandName.LOCK.wireName()).isEqualTo("lock");
     assertThat(CommandName.UNLOCK.wireName()).isEqualTo("unlock");
     assertThat(CommandName.PING.wireName()).isEqualTo("ping");
+    assertThat(CommandName.PARK.wireName()).isEqualTo("park");
+    assertThat(CommandName.CHARGE_ON.wireName()).isEqualTo("charge_on");
+    assertThat(CommandName.CHARGE_OFF.wireName()).isEqualTo("charge_off");
+    assertThat(CommandName.CLEAR_FAULT.wireName()).isEqualTo("clear_fault");
   }
 
   @Test

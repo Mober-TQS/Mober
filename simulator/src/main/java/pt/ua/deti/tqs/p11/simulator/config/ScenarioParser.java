@@ -345,7 +345,7 @@ public class ScenarioParser {
     return faults;
   }
 
-  /** Reads {@code clearAfterSeconds}: absent means the fault stays for the rest of the run. */
+  /** Reads {@code clearAfterSeconds}: absent means the fault stays until it is repaired. */
   private static OptionalDouble optionalClearAfter(
       Map<?, ?> fault, String path, List<String> problems) {
     if (fault.get("clearAfterSeconds") == null) {

@@ -10,7 +10,17 @@ import java.util.regex.Pattern;
  * @param faultCode the fault concerned, in UPPER_SNAKE_CASE like the contract requires
  */
 public record FaultEvent(
-    String fleetId, String vehicleId, FaultEventType type, String faultCode, Severity severity) {
+    String fleetId,
+    String vehicleId,
+    FaultEventType type,
+    String faultCode,
+    Severity severity,
+    java.util.UUID faultId) {
+
+  public FaultEvent(
+      String fleetId, String vehicleId, FaultEventType type, String faultCode, Severity severity) {
+    this(fleetId, vehicleId, type, faultCode, severity, null);
+  }
 
   private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9_]*");
 

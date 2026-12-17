@@ -18,9 +18,10 @@ public class PickupMqttTestConfig {
         var mqtt = mock(MqttUnlockAdapter.class);
         var completed = new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null);
         when(mqtt.unlock(anyString(), any(UUID.class))).thenReturn(completed);
-        when(mqtt.unlock(anyString(), any(UUID.class), any(Instant.class))).thenReturn(completed);
+        when(mqtt.unlock(anyString(), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong())).thenReturn(completed);
         when(mqtt.lock(anyString(), any(UUID.class))).thenReturn(completed);
         when(mqtt.lock(anyString(), any(UUID.class), any(Instant.class))).thenReturn(completed);
+        when(mqtt.send(anyString(), any(VehicleOrder.class))).thenReturn(completed);
         return mqtt;
     }
 }

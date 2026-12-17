@@ -85,7 +85,7 @@ class PickupPricingApiTest {
         Bicycle bike = new Bicycle(bikeId, hub);
         bike.setBatteryPercent(new BigDecimal("90"));
         bicycles.saveAndFlush(bike);
-        when(mqtt.unlock(anyString(), any(UUID.class), any(Instant.class))).thenReturn(UNLOCKED);
+        when(mqtt.unlock(anyString(), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong())).thenReturn(UNLOCKED);
     }
 
     @AfterEach
@@ -177,7 +177,7 @@ class PickupPricingApiTest {
         change(DEPOSIT_A, PRICE_A);
         UUID requestId = UUID.randomUUID();
         // A tarifa muda enquanto a bicicleta responde: a caução já está autorizada e a viagem ainda não começou
-        when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class))).thenAnswer(call -> {
+        when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong())).thenAnswer(call -> {
             assertOnlyDeposit(DEPOSIT_A, requestId.toString());
             change(DEPOSIT_B, PRICE_B);
             return UNLOCKED;
@@ -225,7 +225,7 @@ class PickupPricingApiTest {
     void aRetryAfterARefusedUnlockStillUsesTheReservation() throws Exception {
         change(DEPOSIT_A, PRICE_A);
         String depositKey = reserve();
-        when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class)))
+        when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.REJECTED, "FAULT"))
                 .thenReturn(UNLOCKED);
         start(UUID.randomUUID(), null, null).andExpect(jsonPath("$.outcome").value("REJECTED"));

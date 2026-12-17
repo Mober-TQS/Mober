@@ -44,7 +44,9 @@ public class BatteryRideSteps {
         Instant timestamp = lastReading == null
                 ? clock.instant().truncatedTo(ChronoUnit.MILLIS).plusMillis(1)
                 : lastReading.timestamp().plusMillis(1);
-        lastReading = new TelemetryReading(fleetId, new BigDecimal(charge), timestamp);
+        // O contexto regista uma troca antes da viagem. A telemetria confirma essa primeira versão.
+        lastReading = new TelemetryReading(fleetId, new BigDecimal(charge), timestamp,
+                java.util.UUID.randomUUID(), null, null, null, null, null, null, null, 1);
         assertThat(telemetry.record(lastReading)).isTrue();
     }
 

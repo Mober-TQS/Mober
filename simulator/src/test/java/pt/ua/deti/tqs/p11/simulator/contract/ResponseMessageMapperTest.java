@@ -43,7 +43,7 @@ class ResponseMessageMapperTest {
   void envelope_carriesVersionIdTypeTimestampAndTheIdentifiersOfTheCommand() {
     JsonNode message = jsonMapper.readTree(mapper.toJson(LOCK, CommandOutcome.completed()));
 
-    assertThat(message.get("schemaVersion").asString()).isEqualTo("1.0.0");
+    assertThat(message.get("schemaVersion").asString()).isEqualTo("1.1.0");
     assertThat(message.get("messageId").asString()).isEqualTo(MESSAGE_ID.toString());
     assertThat(message.get("type").asString()).isEqualTo("response");
     assertThat(message.get("timestamp").asString()).isEqualTo("2026-11-10T10:10:01.987Z");

@@ -39,11 +39,16 @@ class RideReturnService {
     private final DepositAuthorizationRepository depositRepository;
     private final Clock clock;
     private final EntityManager entityManager;
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    record Returned(String fleetId) {}
 
     RideReturnService(UserRepository users, UsageRepository rides, UsagePeriodRepository periods,
                       BicycleRepository bicycles, HubRepository hubs, PaymentService paymentService,
                       PaymentRepository paymentRepository, SimulatedDepositService deposits,
-                      DepositAuthorizationRepository depositRepository, Clock clock, EntityManager entityManager) {
+                      DepositAuthorizationRepository depositRepository, Clock clock, EntityManager entityManager,
+                      org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.users = users;
         this.rides = rides;
         this.periods = periods;
@@ -101,8 +106,8 @@ class RideReturnService {
         Instant now = clock.instant();
         openPeriod.end(now, returnHub);
         bicycle.clearLastPosition();
-        bicycle.setCurrentHub(returnHub);
-        bicycle.setStatus(BicycleStatus.DISPONIVEL);
+        bicycle.returnToHub(returnHub);
+        events.publishEvent(new Returned(fleetId));
 
         List<UsagePeriod> allPeriods = periods.findByUsageId(usage.getId());
         BigDecimal rawDistanceKm = allPeriods.stream()

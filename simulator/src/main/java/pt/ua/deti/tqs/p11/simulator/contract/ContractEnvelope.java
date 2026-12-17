@@ -15,7 +15,7 @@ import java.util.function.Supplier;
 final class ContractEnvelope {
 
   /** Contract version this simulator follows; must match contract/CHANGELOG.md. */
-  static final String SCHEMA_VERSION = "1.0.0";
+  static final String SCHEMA_VERSION = "1.1.0";
 
   private final Clock clock;
   private final Supplier<UUID> messageIds;

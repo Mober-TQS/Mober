@@ -39,7 +39,7 @@ class TicketService {
 	record TicketView(Long id, String fleetId, BicycleStatus bicycleStatus, String hubName, TicketType type,
 			TicketStatus status, TicketOrigin origin, String description, Instant createdAt, Instant dueAt,
 			Instant closedAt, SlaState sla, Assignee assignee, Reporter reporter, BigDecimal latitude,
-			BigDecimal longitude, String resolutionNotes) {
+			BigDecimal longitude, String resolutionNotes, int descriptionVersion) {
 	}
 
 	/** Tipos de ticket que impedem a bicicleta enquanto estão por concluir (BR-MAN-04, BR-MAN-15). */
@@ -142,6 +142,11 @@ class TicketService {
 	 */
 	@Transactional
 	TicketView close(Long ticketId, Long operatorId, String notes, String hubIdentifier) {
+		return close(ticketId, operatorId, notes, hubIdentifier, 0);
+	}
+
+	@Transactional
+	TicketView close(Long ticketId, Long operatorId, String notes, String hubIdentifier, int descriptionVersion) {
 		String fleetId = tickets.findBicycleFleetId(ticketId)
 				.orElseThrow(() -> new TicketException.NotFound("Ticket não encontrado"));
 		Bicycle bicycle = bicycles.lock(fleetId).orElseThrow();
@@ -161,6 +166,9 @@ class TicketService {
 			throw new TicketException.Conflict("Só operadores com a conta ativa fecham tickets");
 		}
 		Instant now = clock.instant();
+		if (ticket.descriptionVersion() != descriptionVersion) {
+			throw new TicketException.Conflict("A descrição mudou. Revê as avarias antes de fechar o ticket.");
+		}
 		ticket.resolve(notes.strip(), now);
 		if (!tickets.existsByBicycleAndIdNotAndTypeInAndStatusNot(bicycle, ticketId, BLOCKING_TYPES,
 				TicketStatus.CONCLUIDO)) {
@@ -195,6 +203,6 @@ class TicketService {
 				assignee == null ? null : new Assignee(assignee.getId(), assignee.getName()),
 				reporter == null ? null : new Reporter(reporter.getId(), reporter.getName()),
 				report == null ? null : report.getLatitude(), report == null ? null : report.getLongitude(),
-				ticket.getResolutionNotes());
+				ticket.getResolutionNotes(), ticket.descriptionVersion());
 	}
 }

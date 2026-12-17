@@ -54,21 +54,20 @@ public class FleetTelemetry {
 			return false;
 		}
 
-		boolean batteryUpdated = false;
+		boolean readingAccepted = false;
 		if (bicycle.getBatteryUpdatedAt() == null || reading.timestamp().isAfter(bicycle.getBatteryUpdatedAt())) {
-			bicycle.setBatteryPercent(reading.batteryPercent());
-			bicycle.setBatteryUpdatedAt(reading.timestamp());
+			bicycle.observeBattery(reading.batteryPercent(), reading.batteryVersion(), reading.timestamp());
 			if (reading.lockState() != null) {
 				bicycle.setLockState(reading.lockState());
 			}
-			batteryUpdated = true;
+			readingAccepted = true;
 		}
 
 		boolean positionUpdated = updatePositionAndDistance(bicycle, reading);
-		if ((batteryUpdated || positionUpdated) && receiptKey != null) {
+		if ((readingAccepted || positionUpdated) && receiptKey != null) {
 			receipts.save(new TelemetryReceipt(receiptKey));
 		}
-		return batteryUpdated || positionUpdated;
+		return readingAccepted || positionUpdated;
 	}
 
 	private boolean updatePositionAndDistance(Bicycle bicycle, TelemetryReading reading) {

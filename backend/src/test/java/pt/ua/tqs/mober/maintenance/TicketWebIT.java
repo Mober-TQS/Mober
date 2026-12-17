@@ -139,7 +139,7 @@ class TicketWebIT extends BrowserSupport {
 
 		assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		// só com o menu já desenhado é que a falta do link prova alguma coisa
-		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Perfil"))).isVisible();
+		assertThat(page.locator("#topbar a[href='profile.html']")).isVisible();
 		assertThat(page.locator("#topbar a[href='admin-tickets.html']")).hasCount(0);
 		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Contas"))).hasCount(0);
 		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Tickets")))
