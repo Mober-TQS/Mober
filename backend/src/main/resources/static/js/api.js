@@ -51,10 +51,10 @@ const Mober = (() => {
     return session;
   }
 
-  /** Redireciona para o login sem sessão e para o perfil se o role não for o pedido. */
-  function requireRole(role) {
+  /** Redireciona para o login sem sessão e para o perfil se o role não for um dos pedidos. */
+  function requireRole(...roles) {
     const session = requireLogin();
-    if (session && session.user.role !== role) {
+    if (session && !roles.includes(session.user.role)) {
       location.replace("profile.html");
       return null;
     }
@@ -63,7 +63,38 @@ const Mober = (() => {
 
   // ---------- API ----------
 
-  async function request(path, options = {}) {
+  // Quem usa a app não perde a sessão: a menos de 1 h do fim, o token é trocado por um novo antes do pedido
+  const RENEW_BEFORE_MS = 60 * 60 * 1000;
+  const REFRESH_PATH = "/api/auth/refresh";
+  let renewal = null;
+
+  function request(path, options = {}) {
+    // Sem renovação, o pedido sai logo, como antes
+    if (path.startsWith("/api/auth/") || !expiresSoon()) return send(path, options);
+    return renew().then(() => send(path, options));
+  }
+
+  function expiresSoon() {
+    const session = getSession();
+    const expiresAt = session ? Date.parse(session.expiresAt) : NaN;
+    return Number.isFinite(expiresAt) && expiresAt - Date.now() <= RENEW_BEFORE_MS;
+  }
+
+  async function renew() {
+    // Pedidos em paralelo partilham a mesma renovação
+    renewal = renewal || send(REFRESH_PATH, { method: "POST" })
+      .then(saveSession)
+      .finally(() => { renewal = null; });
+    try {
+      await renewal;
+    } catch (e) {
+      // Sessão já inválida (401): o send() limpou-a e redirecionou, por isso o pedido também falha.
+      // Outro erro (ex.: 503): o token atual ainda serve, segue com ele.
+      if (!getSession()) throw e;
+    }
+  }
+
+  async function send(path, options = {}) {
     const session = getSession();
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
     if (session) headers["Authorization"] = "Bearer " + session.token;
@@ -89,7 +120,9 @@ const Mober = (() => {
   async function errorDetails(response) {
     try {
       const body = await response.json();
-      if (body && body.detail) return { message: body.detail, code: body.code };
+      if (body && (body.detail || body.code)) {
+        return { message: body.detail || "", code: body.code || "" };
+      }
     } catch (e) {
       // resposta sem JSON: usa a mensagem por omissão
     }
@@ -97,19 +130,64 @@ const Mober = (() => {
   }
 
   const api = {
-    status: () => request("/api/status"),
     login: (email, password) =>
       request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
-    refresh: () => request("/api/auth/refresh", { method: "POST" }),
     register: (name, email, password) =>
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
+    activeRide: () => request("/api/rides/me/active"),
+    completedRides: () => request("/api/rides/me"),
+    lockActiveRide: () => request("/api/rides/me/lock", { method: "POST" }),
+    unlockActiveRide: () => request("/api/rides/me/unlock", { method: "POST" }),
+    reportFault: (description, latitude = null, longitude = null) => {
+      const body = { description };
+      if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+        body.latitude = latitude;
+        body.longitude = longitude;
+      }
+      return request("/api/fault-reports", { method: "POST", body: JSON.stringify(body) });
+    },
+    returnRide: (hubId, idempotencyKey) => request("/api/rides/me/return", {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+      body: JSON.stringify({ hubId }),
+    }),
+    retryRidePayment: (idempotencyKey) => request("/api/rides/me/payment/retry", {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {},
+    }),
+    payments: () => request("/api/payments/me"),
+    pricing: () => request("/api/pricing"),
+    updatePricing: (depositAmount, pricePerKm) =>
+      request("/api/pricing", { method: "PUT", body: JSON.stringify({ depositAmount, pricePerKm }) }),
+    // expected*: os valores que o estafeta viu; se já não forem os atuais, o servidor recusa com PRICE_CHANGED
+    startPickup: (requestId, bicycleFleetId, { expectedPricePerKm, expectedDepositAmount } = {}) =>
+      request("/api/rides/pickups", {
+        method: "POST",
+        body: JSON.stringify({ requestId, bicycleFleetId, expectedPricePerKm, expectedDepositAmount }),
+      }),
+    pickupStatus: (requestId) => request("/api/rides/pickups/" + encodeURIComponent(requestId)),
     activeReservation: () => request("/api/reservations/me/active"),
-    reserve: (bicycleFleetId) => request("/api/reservations", {
-      method: "POST", body: JSON.stringify({ bicycleFleetId }),
+    reserve: (bicycleFleetId, { expectedPricePerKm, expectedDepositAmount } = {}) => request("/api/reservations", {
+      method: "POST", body: JSON.stringify({ bicycleFleetId, expectedPricePerKm, expectedDepositAmount }),
     }),
     listBicycles: () => request("/api/bicycles"),
+    changeBicycleStatus: (fleetId, status, hubIdentifier) =>
+      request("/api/bicycles/" + encodeURIComponent(fleetId) + "/status",
+        { method: "PATCH", body: JSON.stringify({ status, hubIdentifier }) }),
+    moveBicycle: (fleetId, fromHubIdentifier, toHubIdentifier) =>
+      request("/api/bicycles/" + encodeURIComponent(fleetId) + "/hub",
+        { method: "PATCH", body: JSON.stringify({ fromHubIdentifier, toHubIdentifier }) }),
+    recordBattery: (fleetId, batteryPercent) =>
+      request("/api/bicycles/" + encodeURIComponent(fleetId) + "/battery",
+        { method: "PATCH", body: JSON.stringify({ batteryPercent }) }),
+    listPickupReviews: () => request("/api/pickup-reviews"),
+    confirmPickupSecured: (requestId) =>
+      request("/api/pickup-reviews/" + encodeURIComponent(requestId) + "/confirm-secured", { method: "POST" }),
     listHubs: () => request("/api/hubs"),
+    createHub: (hub) => request("/api/hubs", { method: "POST", body: JSON.stringify(hub) }),
+    registerBicycle: (fleetId, hubIdentifier) =>
+      request("/api/bicycles", { method: "POST", body: JSON.stringify({ fleetId, hubIdentifier }) }),
     listTickets: () => request("/api/tickets"),
     createTicket: (fleetId, type, description) =>
       request("/api/tickets", { method: "POST", body: JSON.stringify({ fleetId, type, description }) }),
@@ -117,10 +195,11 @@ const Mober = (() => {
       request("/api/tickets/" + id + "/assignee", { method: "PATCH", body: JSON.stringify({ operatorId }) }),
     claimTicket: (id) =>
       request("/api/tickets/" + id + "/claim", { method: "PATCH" }),
-    closeTicket: (id, notes, hubIdentifier) =>
-      request("/api/tickets/" + id + "/close", { method: "PATCH", body: JSON.stringify({ notes, hubIdentifier }) }),
+    closeTicket: (id, notes, hubIdentifier, descriptionVersion) =>
+      request("/api/tickets/" + id + "/close", { method: "PATCH", body: JSON.stringify({ notes, hubIdentifier, descriptionVersion }) }),
     me: () => request("/api/users/me"),
     listUsers: () => request("/api/users"),
+    dashboard: () => request("/api/admin/dashboard"),
     createUser: (name, email, password, role) =>
       request("/api/users", { method: "POST", body: JSON.stringify({ name, email, password, role }) }),
     updateUser: (id, changes) =>
@@ -166,13 +245,15 @@ const Mober = (() => {
 
   /** Menu de cada perfil: só as páginas a que esse perfil tem acesso, pela ordem em que aparecem. */
   const MENUS = {
-    COURIER: [["map.html", "Mapa"], ["profile.html", "Perfil"]],
-    OPERATOR: [["operator-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
-    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["profile.html", "Perfil"]],
+    COURIER: [["map.html", "Mapa"], ["courier-history.html", "Histórico"]],
+    OPERATOR: [["operator-tickets.html", "Tickets"], ["fleet.html", "Frota"]],
+    ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["fleet.html", "Frota"],
+      ["admin-dashboard.html", "Painel"], ["admin-pricing.html", "Tarifas"]],
   };
 
   /**
    * Desenha o cabeçalho comum: logótipo, menu do perfil, utilizador e "Terminar sessão".
+   * O nome do utilizador é o link para a página da conta (profile.html).
    * `active` é o nome do ficheiro da página atual, que fica destacada no menu.
    */
   function renderNav(active) {
@@ -184,12 +265,13 @@ const Mober = (() => {
 
     const inner = el("div", { class: "inner" }, brand);
     if (session) {
-      const items = (MENUS[session.user.role] || [["profile.html", "Perfil"]]).map(([href, label]) =>
+      const items = (MENUS[session.user.role] || []).map(([href, label]) =>
         el("li", {}, el("a", { href, "aria-current": href === active ? "page" : null }, label)));
       inner.append(
         el("nav", { "aria-label": "Menu principal" }, el("ul", {}, items)),
         el("div", { class: "who" },
-          el("span", { class: "who-name", title: session.user.name }, session.user.name),
+          el("a", { href: "profile.html", class: "who-name", title: "A tua conta",
+            "aria-current": active === "profile.html" ? "page" : null }, session.user.name),
           roleBadge(session.user.role),
           el("button", { type: "button", class: "ghost", onclick: logout }, "Terminar sessão")));
     } else {

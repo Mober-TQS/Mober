@@ -13,17 +13,18 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
-import com.microsoft.playwright.Playwright;
-import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.AriaRole;
 
 import pt.ua.tqs.mober.TestDatabaseConfig;
+import pt.ua.tqs.mober.support.web.Accessibility;
+import pt.ua.tqs.mober.support.web.BrowserSupport;
+import pt.ua.tqs.mober.support.web.LoginPage;
 import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.BicycleRepository;
 import pt.ua.tqs.mober.fleet.BicycleStatus;
@@ -39,10 +40,7 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 /** As páginas de tickets, no browser: a do administrador (US-ADM-02) e a do operador (US-OP-01, US-OP-02). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestDatabaseConfig.class)
-class TicketWebIT {
-
-	@LocalServerPort
-	int port;
+class TicketWebIT extends BrowserSupport {
 
 	@Autowired
 	TicketRepository tickets;
@@ -59,23 +57,29 @@ class TicketWebIT {
 	@Autowired
 	PasswordEncoder encoder;
 
+	@Autowired
+	JdbcTemplate jdbc;
+
 	private final String unique = UUID.randomUUID().toString().substring(0, 8);
-	private Playwright playwright;
-	private Page page;
 	private Hub hub;
 
 	@BeforeEach
-	void openBrowser() {
+	void createHub() {
 		hub = hubs.save(new Hub("hub-" + unique, "Hub " + unique, new BigDecimal("40.6"), new BigDecimal("-8.6"), 5));
-		playwright = Playwright.create();
-		page = playwright.chromium().launch().newPage();
-		page.route(url -> !url.startsWith("http://localhost"), Route::abort);
 	}
 
 	@AfterEach
 	void cleanUp() {
-		playwright.close();
 		tickets.deleteAll();
+		jdbc.update("delete from fault_report");
+		jdbc.update("delete from pickup_command");
+		jdbc.update("delete from pickup_attempt");
+		jdbc.update("delete from payment");
+		jdbc.update("delete from telemetry_receipt");
+		jdbc.update("delete from usage_period");
+		jdbc.update("delete from usage");
+		jdbc.update("delete from reservation");
+		jdbc.update("delete from deposit_authorization");
 		bicycles.deleteAll();
 		hubs.deleteAll();
 	}
@@ -102,6 +106,7 @@ class TicketWebIT {
 		assertThat(row).containsText("Em curso");
 		assertThat(row.getByRole(AriaRole.BUTTON)).hasText("Reatribuir");
 		assertThat(page.locator("#s-progress")).hasText("1");
+		Accessibility.check(page);
 	}
 
 	@Test
@@ -110,7 +115,7 @@ class TicketWebIT {
 		TicketTestData.dueIn(tickets, bicycles.save(new Bicycle("atraso-" + unique, hub)), -60);
 		TicketTestData.closedOnTime(tickets, bicycles.save(new Bicycle("feito-" + unique, hub)));
 		logIn(Role.ADMIN);
-		page.navigate(url("admin-tickets.html"));
+		page.navigate("/admin-tickets.html");
 
 		assertThat(page.locator("#tickets-body tr")).hasCount(3);
 		assertThat(page.locator("#tickets-body tr").first()).containsText("atraso-" + unique);
@@ -130,11 +135,11 @@ class TicketWebIT {
 	void anOperatorCannotOpenThePage() {
 		logIn(Role.OPERATOR);
 
-		page.navigate(url("admin-tickets.html"));
+		page.navigate("/admin-tickets.html");
 
 		assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		// só com o menu já desenhado é que a falta do link prova alguma coisa
-		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Perfil"))).isVisible();
+		assertThat(page.locator("#topbar a[href='profile.html']")).isVisible();
 		assertThat(page.locator("#topbar a[href='admin-tickets.html']")).hasCount(0);
 		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Contas"))).hasCount(0);
 		assertThat(page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Tickets")))
@@ -148,13 +153,14 @@ class TicketWebIT {
 		Ticket open = TicketTestData.dueIn(tickets, bike, 20);
 
 		logIn(Role.OPERATOR);
-		page.navigate(url("operator-tickets.html"));
+		page.navigate("/operator-tickets.html");
 
 		assertThat(page.locator("#s-open")).hasText("1");
 		assertThat(page.locator("#s-mine")).hasText("0");
 		assertThat(page.locator("#s-bikes")).hasText("1");
 		assertThat(page.locator("#bikes-body")).containsText("bike-op-" + unique);
 		assertThat(page.locator("#hubs-body")).containsText("Hub Operador");
+		Accessibility.check(page);
 
 		row(open.getId().toString()).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Assumir ticket")).click();
 
@@ -170,7 +176,7 @@ class TicketWebIT {
 		Ticket open = TicketTestData.dueIn(tickets, bicycles.save(new Bicycle("bike-fecho-" + unique, hub)), 60);
 		String id = open.getId().toString();
 		logIn(Role.OPERATOR);
-		page.navigate(url("operator-tickets.html"));
+		page.navigate("/operator-tickets.html");
 		row(id).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Assumir ticket")).click();
 		assertThat(page.locator("#s-mine")).hasText("1");
 
@@ -230,7 +236,7 @@ class TicketWebIT {
 	void onlyAnOperatorCanOpenTheMaintenancePage(Role role) {
 		logIn(role);
 
-		page.navigate(url("operator-tickets.html"));
+		page.navigate("/operator-tickets.html");
 
 		assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 	}
@@ -243,14 +249,14 @@ class TicketWebIT {
 		tickets.save(ticket);
 		logIn(Role.ADMIN);
 
-		page.navigate(url("admin-tickets.html"));
+		page.navigate("/admin-tickets.html");
 
 		assertThat(row("notas-" + unique)).containsText("Reparação: Corrente substituída");
 	}
 
 	private void claimAndOpenCloseForm(String id) {
 		logIn(Role.OPERATOR);
-		page.navigate(url("operator-tickets.html"));
+		page.navigate("/operator-tickets.html");
 		// com "#", para o número não coincidir com os dígitos de uma data ou do nome da bicicleta
 		row("#" + id).getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Assumir ticket")).click();
 		assertThat(page.locator("#s-mine")).hasText("1");
@@ -262,19 +268,12 @@ class TicketWebIT {
 		return page.locator("#tickets-body tr").filter(new Locator.FilterOptions().setHasText(text));
 	}
 
-	private String url(String file) {
-		return "http://localhost:" + port + "/" + file;
-	}
-
 	private User account(String name, Role role) {
 		return users.save(new User(name, UUID.randomUUID() + "@mober.test", encoder.encode(unique), role));
 	}
 
 	private void logIn(Role role) {
-		page.navigate(url("index.html"));
-		page.locator("#email").fill(account("Conta " + unique, role).getEmail());
-		page.locator("#password").fill(unique);
-		page.locator("#submit-btn").click();
+		new LoginPage(page).login(account("Conta " + unique, role).getEmail(), unique);
 		page.waitForURL(Pattern.compile(".*/(admin-users|operator-tickets|map)\\.html"));
 	}
 }

@@ -11,11 +11,14 @@ import pt.ua.deti.tqs.p11.simulator.config.HubConfig;
 import pt.ua.deti.tqs.p11.simulator.config.ScenarioConfig;
 import pt.ua.deti.tqs.p11.simulator.config.ScriptedFault;
 import pt.ua.deti.tqs.p11.simulator.config.SimulationParams;
+import pt.ua.deti.tqs.p11.simulator.config.VehicleType;
 import pt.ua.deti.tqs.p11.simulator.engine.BatteryModel.Activity;
 import pt.ua.deti.tqs.p11.simulator.event.EventPublisher;
 import pt.ua.deti.tqs.p11.simulator.event.FaultCatalog;
 import pt.ua.deti.tqs.p11.simulator.event.FaultEvent;
 import pt.ua.deti.tqs.p11.simulator.event.FaultEventType;
+import pt.ua.deti.tqs.p11.simulator.event.LockChangedEvent;
+import pt.ua.deti.tqs.p11.simulator.event.Severity;
 import pt.ua.deti.tqs.p11.simulator.telemetry.LockState;
 import pt.ua.deti.tqs.p11.simulator.telemetry.Position;
 import pt.ua.deti.tqs.p11.simulator.telemetry.TelemetryPublisher;
@@ -48,16 +51,21 @@ import pt.ua.deti.tqs.p11.simulator.telemetry.VehicleTelemetry;
  * tripProbability} of 0 the engine draws no random number for trips.
  *
  * <p>Commands from the platform: {@code unlock} starts a trip to another hub chosen at random; on
- * arrival the vehicle waits there, unlocked, until {@code lock}. A vehicle can only be locked at a
- * hub: when it is waiting at one, or before it has moved away from the hub it left. Commands are
- * idempotent, as the contract requires: unlocking an unlocked vehicle or locking a locked one
- * changes nothing and is completed. Unlocking a vehicle on an automatic trip hands that trip over
- * to the platform: it no longer locks on arrival.
+ * arrival the vehicle rides on to yet another hub, until {@code park} says where it was returned
+ * (with no other hub it waits unlocked at its own). Locking a vehicle that waits at a hub, or has
+ * not moved away from the hub where it was unlocked, parks it; locking it later puts it in the
+ * {@code PAUSED} state in place while preserving the active trip and publishes a {@code
+ * LOCK_CHANGED} event ({@code locked}). Unlocking a {@code PAUSED} vehicle resumes the trip and
+ * publishes a {@code LOCK_CHANGED} event ({@code unlocked}). Commands are idempotent, as the
+ * contract requires: unlocking an unlocked vehicle or locking a locked one changes nothing and is
+ * completed. Unlocking a vehicle on an automatic trip hands that trip over to the platform: it no
+ * longer locks on arrival. {@code charge_on} and {@code charge_off} say whether a vehicle charges
+ * while parked, and {@code clear_fault} repairs it.
  *
  * <p>The battery follows the {@link BatteryModel} of the scenario's rates: it drains while riding,
- * charges while parked and does not change while waiting unlocked at a hub. The first reading of a
- * vehicle has the battery of the scenario; after each reading the battery moves by one interval.
- * The model draws no random numbers.
+ * charges while parked (unless charging is off) and does not change while waiting unlocked at a
+ * hub. The first reading of a vehicle has the battery of the scenario; after each reading the
+ * battery moves by one interval. The model draws no random numbers.
  */
 public class SimulationEngine {
 
@@ -73,11 +81,15 @@ public class SimulationEngine {
   private final EventPublisher eventPublisher;
   private final RandomGenerator random;
   private final List<HubConfig> hubs;
+  private final Map<String, Position> hubPositions;
   private final List<SimulatedVehicle> vehicles;
   private final Map<String, SimulatedVehicle> vehiclesById;
 
   /** Simulated time since the start of the run: the number of ticks done times the interval. */
   private double elapsedSeconds;
+
+  private final long runId;
+  private long faultSequence;
 
   /** An engine that publishes telemetry only: its faults are not reported as events. */
   public SimulationEngine(
@@ -94,6 +106,16 @@ public class SimulationEngine {
       TelemetryPublisher publisher,
       EventPublisher eventPublisher,
       RandomGenerator random) {
+    this(scenario, publisher, eventPublisher, random, scenario.simulation().seed());
+  }
+
+  SimulationEngine(
+      ScenarioConfig scenario,
+      TelemetryPublisher publisher,
+      EventPublisher eventPublisher,
+      RandomGenerator random,
+      long runId) {
+    this.runId = runId;
     this.fleetId = scenario.fleetId();
     SimulationParams params = scenario.simulation();
     this.faultProbability = params.faultProbability();
@@ -107,12 +129,12 @@ public class SimulationEngine {
     this.random = random;
     this.hubs = List.copyOf(scenario.hubs());
     // Hub ids are unique and every vehicle's hub exists: ScenarioParser checks both.
-    Map<String, Position> hubPositions =
-        hubs.stream().collect(Collectors.toMap(HubConfig::id, HubConfig::position));
+    this.hubPositions = hubs.stream().collect(Collectors.toMap(HubConfig::id, HubConfig::position));
     this.vehicles =
         scenario.vehicles().stream()
             .map(v ->
-                new SimulatedVehicle(v.id(), v.hubId(), hubPositions.get(v.hubId()), v.battery()))
+                new SimulatedVehicle(
+                    v.id(), v.type(), v.hubId(), hubPositions.get(v.hubId()), v.battery()))
             .toList();
     // Vehicle ids are unique (ScenarioParser checks it).
     this.vehiclesById = new LinkedHashMap<>();
@@ -140,7 +162,10 @@ public class SimulationEngine {
 
   /**
    * Unlocks a vehicle for the platform. A parked vehicle starts a trip to another hub chosen at
-   * random (or, with no other hub, waits unlocked at its own); an unlocked one stays as it is.
+   * random (or, with no other hub, waits unlocked at its own); a paused vehicle resumes its trip
+   * and publishes a {@code LOCK_CHANGED} event ({@code unlocked}); an unlocked one stays as it is.
+   * A fault stops a trip from starting, but only a critical one stops a trip from being resumed: a
+   * warning must not strand the rider.
    *
    * @return completed, or rejected with {@code UNKNOWN_VEHICLE} or {@code VEHICLE_FAULT}
    */
@@ -158,6 +183,14 @@ public class SimulationEngine {
       }
       // Already unlocked: nothing changes, except that an automatic trip is handed over.
       case RIDING -> vehicle.platformTrip = true;
+      case PAUSED -> {
+        if (vehicle.faultCode != null
+            && FaultCatalog.severityOf(vehicle.faultCode) == Severity.CRITICAL) {
+          return CommandOutcome.rejected(CommandOutcome.VEHICLE_FAULT);
+        }
+        vehicle.resume();
+        eventPublisher.publish(new LockChangedEvent(fleetId, vehicle.id, LockState.UNLOCKED));
+      }
       case WAITING_AT_HUB -> {
         // Already unlocked and at a hub: nothing to do.
       }
@@ -166,9 +199,10 @@ public class SimulationEngine {
   }
 
   /**
-   * Locks a vehicle at the hub where it is. A vehicle between hubs cannot be locked.
+   * Locks a vehicle. At a hub (or before moving away from the one where it was unlocked), it parks;
+   * later in the trip, it pauses in place while preserving the active trip.
    *
-   * @return completed, or rejected with {@code UNKNOWN_VEHICLE} or {@code NOT_AT_HUB}
+   * @return completed, or rejected with {@code UNKNOWN_VEHICLE}
    */
   public CommandOutcome lock(String vehicleId) {
     SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
@@ -176,17 +210,93 @@ public class SimulationEngine {
       return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
     }
     switch (vehicle.state) {
-      case PARKED -> {
+      case PARKED, PAUSED -> {
         // Already locked: nothing to do.
       }
       case WAITING_AT_HUB -> vehicle.park();
       case RIDING -> {
-        // At 0 s the vehicle is still at the hub it is leaving; after that it is between hubs.
-        if (vehicle.tripElapsedSeconds > 0) {
-          return CommandOutcome.rejected(CommandOutcome.NOT_AT_HUB);
+        // At 0 s of the first leg the vehicle is still parked at its hub. At 0 s of a later leg it
+        // is only passing a hub: the ride goes on.
+        if (vehicle.tripElapsedSeconds > 0 || vehicle.passedAHub) {
+          vehicle.pause();
+          eventPublisher.publish(new LockChangedEvent(fleetId, vehicle.id, LockState.LOCKED));
+        } else {
+          vehicle.park();
         }
-        vehicle.park();
       }
+    }
+    return CommandOutcome.completed();
+  }
+
+  /**
+   * Parks a vehicle, locked, at the hub where the platform says it is, whatever it was doing. Its
+   * trip ends.
+   *
+   * @param hubPosition where the hub is; only used (and then required) if the scenario does not
+   *     have this hub
+   * @return completed, or rejected with {@code UNKNOWN_VEHICLE} or {@code UNKNOWN_HUB}
+   */
+  public CommandOutcome park(String vehicleId, String hubId, Position hubPosition) {
+    SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
+    if (vehicle == null) {
+      return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
+    }
+    Position position = hubPositions.getOrDefault(hubId, hubPosition);
+    if (position == null) {
+      return CommandOutcome.rejected(CommandOutcome.UNKNOWN_HUB);
+    }
+    vehicle.hubId = hubId;
+    vehicle.hubPosition = position;
+    vehicle.park();
+    return CommandOutcome.completed();
+  }
+
+  /** A retry must not undo the charge or drain since the original replacement. */
+  public CommandOutcome setBattery(
+      String vehicleId, pt.ua.deti.tqs.p11.simulator.command.BatteryReplacement battery) {
+    SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
+    if (vehicle == null) return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
+    if (battery.version() < vehicle.batteryVersion) return CommandOutcome.rejected("STALE_BATTERY");
+    if (battery.version() > vehicle.batteryVersion) {
+      vehicle.batteryPercent = battery.percent();
+      vehicle.batteryVersion = battery.version();
+    }
+    return CommandOutcome.completed();
+  }
+
+  /**
+   * Says whether a vehicle charges while it is parked at a hub.
+   *
+   * @return completed, or rejected with {@code UNKNOWN_VEHICLE}
+   */
+  public CommandOutcome setCharging(String vehicleId, boolean enabled) {
+    SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
+    if (vehicle == null) {
+      return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
+    }
+    if (enabled && vehicle.faultCode != null) {
+      return CommandOutcome.rejected(CommandOutcome.VEHICLE_FAULT);
+    }
+    vehicle.chargingEnabled = enabled;
+    return CommandOutcome.completed();
+  }
+
+  /**
+   * Clears the vehicle's fault, random or scripted, and publishes {@code FAULT_CLEARED}; a healthy
+   * vehicle stays as it is.
+   *
+   * @return completed, or rejected with {@code UNKNOWN_VEHICLE}
+   */
+  public CommandOutcome clearFault(String vehicleId, java.util.UUID expectedId) {
+    SimulatedVehicle vehicle = vehiclesById.get(vehicleId);
+    if (vehicle == null) {
+      return CommandOutcome.rejected(CommandOutcome.UNKNOWN_VEHICLE);
+    }
+    if (vehicle.faultCode != null) {
+      if (!vehicle.faultId.equals(expectedId)) {
+        return CommandOutcome.rejected("STALE_FAULT");
+      }
+      clearFault(vehicle);
     }
     return CommandOutcome.completed();
   }
@@ -238,14 +348,20 @@ public class SimulationEngine {
 
   /** The vehicle starts reporting the fault, and the platform is told the moment it appeared. */
   private void raiseFault(SimulatedVehicle vehicle, String faultCode) {
+    vehicle.chargingEnabled = false;
     vehicle.faultCode = faultCode;
+    vehicle.faultId =
+        java.util.UUID.nameUUIDFromBytes(
+            (fleetId + ":" + runId + ":" + (++faultSequence))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
     eventPublisher.publish(
         new FaultEvent(
             fleetId,
             vehicle.id,
             FaultEventType.FAULT_RAISED,
             faultCode,
-            FaultCatalog.severityOf(faultCode)));
+            FaultCatalog.severityOf(faultCode),
+            vehicle.faultId));
   }
 
   /** The vehicle reports healthy again, and the platform is told the moment the fault went. */
@@ -259,7 +375,8 @@ public class SimulationEngine {
             vehicle.id,
             FaultEventType.FAULT_CLEARED,
             faultCode,
-            FaultCatalog.severityOf(faultCode)));
+            FaultCatalog.severityOf(faultCode),
+            vehicle.faultId));
   }
 
   /** Moves the vehicle one interval forward: battery, then trip progress or a new trip. */
@@ -267,20 +384,36 @@ public class SimulationEngine {
     switch (vehicle.state) {
       case RIDING -> {
         vehicle.batteryPercent =
-            batteryModel.next(vehicle.batteryPercent, Activity.RIDING, intervalSeconds);
+            batteryModel.next(vehicle.batteryPercent, vehicle.ridingActivity, intervalSeconds);
         vehicle.tripElapsedSeconds += intervalSeconds;
         if (vehicle.trip.isFinished(vehicle.tripElapsedSeconds)) {
-          vehicle.arrive();
+          arrive(vehicle);
         }
       }
       case PARKED -> {
         vehicle.batteryPercent =
-            batteryModel.next(vehicle.batteryPercent, Activity.PARKED_AT_HUB, intervalSeconds);
+            batteryModel.next(
+                vehicle.batteryPercent,
+                vehicle.chargingEnabled ? Activity.PARKED_AT_HUB : Activity.OTHER,
+                intervalSeconds);
         maybeStartAutomaticTrip(vehicle);
       }
       case WAITING_AT_HUB ->
           vehicle.batteryPercent =
               batteryModel.next(vehicle.batteryPercent, Activity.OTHER, intervalSeconds);
+      case PAUSED -> {
+        // Paused mid-trip: position and battery stay unchanged.
+      }
+    }
+  }
+
+  /** An automatic trip ends here; a platform trip goes on to another hub until it is parked. */
+  private void arrive(SimulatedVehicle vehicle) {
+    boolean ridesOn = vehicle.platformTrip;
+    vehicle.arrive();
+    if (ridesOn) {
+      startPlatformTrip(vehicle);
+      vehicle.passedAHub = true;
     }
   }
 
@@ -332,7 +465,10 @@ public class SimulationEngine {
               vehicle.hubPosition,
               vehicle.hubId,
               vehicle.faultCode,
-              STOPPED_SPEED_KMH);
+              STOPPED_SPEED_KMH,
+              vehicle.chargingEnabled,
+              vehicle.faultCode == null ? null : vehicle.faultId,
+              vehicle.batteryVersion);
       case WAITING_AT_HUB ->
           new VehicleTelemetry(
               fleetId,
@@ -342,7 +478,10 @@ public class SimulationEngine {
               vehicle.hubPosition,
               vehicle.hubId,
               vehicle.faultCode,
-              STOPPED_SPEED_KMH);
+              STOPPED_SPEED_KMH,
+              vehicle.chargingEnabled,
+              vehicle.faultCode == null ? null : vehicle.faultId,
+              vehicle.batteryVersion);
       case RIDING ->
           new VehicleTelemetry(
               fleetId,
@@ -352,7 +491,23 @@ public class SimulationEngine {
               vehicle.trip.positionAt(vehicle.tripElapsedSeconds),
               null,
               vehicle.faultCode,
-              rideSpeedKmh);
+              rideSpeedKmh,
+              vehicle.chargingEnabled,
+              vehicle.faultCode == null ? null : vehicle.faultId,
+              vehicle.batteryVersion);
+      case PAUSED ->
+          new VehicleTelemetry(
+              fleetId,
+              vehicle.id,
+              vehicle.batteryPercent,
+              LockState.LOCKED,
+              vehicle.trip.positionAt(vehicle.tripElapsedSeconds),
+              null,
+              vehicle.faultCode,
+              STOPPED_SPEED_KMH,
+              vehicle.chargingEnabled,
+              vehicle.faultCode == null ? null : vehicle.faultId,
+              vehicle.batteryVersion);
     };
   }
 
@@ -362,7 +517,9 @@ public class SimulationEngine {
     PARKED,
     /** On a trip between two hubs, unlocked. */
     RIDING,
-    /** Unlocked at a hub after a platform trip, until the platform locks it. */
+    /** Temporarily locked mid-trip between hubs, preserving trip progress. */
+    PAUSED,
+    /** Unlocked by the platform with no other hub to ride to, until the platform locks it. */
     WAITING_AT_HUB
   }
 
@@ -372,13 +529,16 @@ public class SimulationEngine {
   /** State of one vehicle during a run. Only the thread that calls tick() touches it. */
   private static final class SimulatedVehicle {
     private final String id;
+    private final Activity ridingActivity;
 
     /** Hub where the vehicle is, or where its current trip started. */
     private String hubId;
 
     private Position hubPosition;
     private double batteryPercent;
+    private long batteryVersion;
     private String faultCode;
+    private java.util.UUID faultId;
 
     /** When a scripted fault goes away, or {@code null} if the fault stays (or there is none). */
     private Double faultClearsAtSeconds;
@@ -388,17 +548,25 @@ public class SimulationEngine {
 
     private VehicleState state = VehicleState.PARKED;
 
-    /** The trip in progress, or {@code null} unless riding. */
+    /** The trip in progress, or {@code null} unless riding or paused. */
     private Trip trip;
 
     private String destinationHubId;
     private double tripElapsedSeconds;
 
-    /** Whether the platform unlocked the vehicle: then it waits for a lock on arrival. */
+    /** Whether the platform unlocked the vehicle: then it rides until the platform parks it. */
     private boolean platformTrip;
 
-    private SimulatedVehicle(String id, String hubId, Position hubPosition, double batteryPercent) {
+    /** Whether the current ride already went through a hub, so it is past its first leg. */
+    private boolean passedAHub;
+
+    /** Whether the vehicle charges while parked; the platform may turn it off. */
+    private boolean chargingEnabled = true;
+
+    private SimulatedVehicle(
+        String id, VehicleType type, String hubId, Position hubPosition, double batteryPercent) {
       this.id = id;
+      this.ridingActivity = type == VehicleType.E_BIKE ? Activity.E_BIKE_RIDING : Activity.RIDING;
       this.hubId = hubId;
       this.hubPosition = hubPosition;
       this.batteryPercent = batteryPercent;
@@ -412,12 +580,21 @@ public class SimulationEngine {
       platformTrip = byPlatform;
     }
 
-    /** Reaches the destination, at the hub's exact position. */
+    /** Reaches the destination and parks there, at the hub's exact position. */
     private void arrive() {
       hubId = destinationHubId;
       hubPosition = trip.destination();
-      state = platformTrip ? VehicleState.WAITING_AT_HUB : VehicleState.PARKED;
-      clearTrip();
+      park();
+    }
+
+    /** Temporarily locks the vehicle mid-trip while keeping trip state intact. */
+    private void pause() {
+      state = VehicleState.PAUSED;
+    }
+
+    /** Resumes a paused mid-trip ride. */
+    private void resume() {
+      state = VehicleState.RIDING;
     }
 
     /** Locks the vehicle at {@link #hubId}. */
@@ -431,6 +608,7 @@ public class SimulationEngine {
       destinationHubId = null;
       tripElapsedSeconds = 0;
       platformTrip = false;
+      passedAHub = false;
     }
   }
 }

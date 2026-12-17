@@ -86,6 +86,14 @@ class PersistentAvailabilityIT {
 				.andExpect(jsonPath("$[1].bikes").isEmpty())
 				.andExpect(jsonPath("$[1].distanceKm", closeTo(111.2, 0.1)));
 
+		mvc.perform(get("/api/hubs/availability/replacements")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+				.param("latitude", "0").param("longitude", "0"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.length()").value(1))
+				.andExpect(jsonPath("$[0].identifier").value(near.getIdentifier()))
+				.andExpect(jsonPath("$[0].bikes[0].fleetId").value(eligible.getFleetId()));
+
 		mvc.perform(get("/api/hubs/availability").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 				.param("latitude", "91").param("longitude", "0"))
 				.andExpect(status().isBadRequest());

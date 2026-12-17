@@ -25,6 +25,42 @@
   <h1>Encontrar bicicletas</h1>
   <p class="muted">Vê os postos à tua volta e escolhe uma bicicleta pronta para o teu turno.</p>
 
+  <section id="ride-panel" class="card reservation-panel" aria-labelledby="ride-title" hidden>
+    <h2 id="ride-title">A tua utilização</h2>
+    <div id="ride-status" role="status" aria-live="polite"></div>
+    <div id="ride-lock-controls" class="ride-lock-controls" hidden>
+      <span id="ride-lock-badge" class="badge"></span>
+      <button id="lock-ride-btn" type="button">Bloquear temporariamente</button>
+      <button id="unlock-ride-btn" type="button" hidden>Desbloquear</button>
+    </div>
+    <div id="ride-lock-status" class="msg" role="status" aria-live="polite"></div>
+    <div id="ride-return-controls" class="ride-return-controls" hidden>
+      <label for="return-hub-select">Devolver bicicleta no posto:</label>
+      <select id="return-hub-select"></select>
+      <button id="return-ride-btn" type="button">Devolver neste hub</button>
+    </div>
+    <div id="ride-return-status" role="status" aria-live="polite"></div>
+    <div id="low-battery-alert" class="msg warn" role="status" aria-live="polite"></div>
+    <div id="pickup-status" role="status" aria-live="polite"></div>
+    <div id="fault-report-section" class="fault-report-section" hidden>
+      <h3>Reportar avaria</h3>
+      <form id="fault-report-form" novalidate>
+        <label for="fault-report-description">Descreve a avaria</label>
+        <textarea id="fault-report-description" name="description" rows="3" maxlength="500" required placeholder="Ex.: O bloqueio não abre devido a avaria mecânica."></textarea>
+        <div class="actions">
+          <button id="fault-report-submit" type="submit">Reportar avaria</button>
+        </div>
+      </form>
+    </div>
+    <div id="fault-report-status" class="msg" role="status" aria-live="polite"></div>
+  </section>
+
+  <section id="return-summary-panel" class="card reservation-panel" aria-labelledby="return-summary-title" hidden>
+    <h2 id="return-summary-title">Resumo da devolução</h2>
+    <div id="return-summary-details" role="status" aria-live="polite"></div>
+    <div id="return-summary-actions"></div>
+  </section>
+
   <section id="reservation-panel" class="card reservation-panel" aria-labelledby="reservation-title" hidden>
     <h2 id="reservation-title">A tua reserva</h2>
     <div id="reservation-status" role="status" aria-live="polite"></div>
@@ -33,11 +69,12 @@
   <section class="card" aria-labelledby="stations-title">
     <div class="toolbar">
       <h2 id="stations-title">Postos disponíveis</h2>
+      <button id="replacement-mode" class="ghost" type="button" aria-pressed="false" hidden>Encontrar bicicleta para troca</button>
       <button id="location" class="ghost" type="button">Usar localização</button>
       <button id="return-mode" class="ghost" type="button" aria-pressed="false">Encontrar vagas para devolução</button>
       <button id="refresh" type="button">Atualizar</button>
     </div>
-    <p class="muted location-line"><span id="location-status" role="status" aria-live="polite">Localização não utilizada</span></p>
+    <p class="muted location-line"><span id="location-status" role="status" aria-live="polite">Localização não utilizada. Postos sem ordenação por distância.</span></p>
     <div id="radius-controls" class="radius-controls" hidden>
       <label for="radius">Raio de pesquisa (km, em linha reta)</label>
       <input id="radius" type="number" min="0.1" max="1000" step="0.1" value="5">
@@ -56,7 +93,7 @@
       <aside class="panel" aria-labelledby="panel-title">
         <div class="panel-head">
           <h3 id="panel-title">Os teus postos</h3>
-          <span id="count" class="count" aria-label="Número de postos">0</span>
+          <output id="count" class="count" aria-label="Número de postos">0</output>
         </div>
         <p id="list-intro" class="muted">Seleciona um posto para veres as bicicletas disponíveis.</p>
         <div id="stations" class="station-list" aria-live="polite"></div>

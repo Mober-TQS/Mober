@@ -15,7 +15,7 @@
           "properties": {
             "commandId": { "type": "string", "format": "uuid" },
             "command": {
-              "description": "Known values: lock, unlock, ping. New commands may be added in a MINOR version.",
+              "description": "Known values: lock, unlock, ping, park, charge_on, charge_off, clear_fault, set_battery. New commands may be added in a MINOR version.",
               "type": "string",
               "pattern": "^[a-z][a-z0-9_]*$"
             },

@@ -2,6 +2,7 @@ package pt.ua.deti.tqs.p11.simulator.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -23,6 +24,21 @@ class RandomUuidsTest {
           assertThat(id.version()).isEqualTo(4);
           assertThat(id.variant()).isEqualTo(2);
         });
+  }
+
+  @Test
+  void restartingTheFleetDoesNotReplayTelemetryIdsOrChangeTripRandomness() {
+    Instant start = Instant.parse("2026-12-13T10:00:00Z");
+    Random original = new Random(42);
+    Random restarted = new Random(42);
+    UUID id = new RandomUuids(original, start).get();
+    UUID nextRun = new RandomUuids(restarted, start.plusMillis(1)).get();
+
+    assertThat(nextRun).isNotEqualTo(id);
+    assertThat(nextRun.variant()).isEqualTo(2);
+    assertThat(nextRun.version()).isEqualTo(4);
+    assertThat(new RandomUuids(new Random(42), start).get()).isEqualTo(id);
+    assertThat(restarted.nextLong()).isEqualTo(original.nextLong());
   }
 
   @Test

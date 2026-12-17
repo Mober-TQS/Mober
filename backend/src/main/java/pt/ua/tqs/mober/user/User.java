@@ -4,6 +4,8 @@ import java.util.Locale;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,16 +17,20 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "users") // "user" é palavra reservada em PostgreSQL
+@Schema(description = "Conta de utilizador (sem a password)")
 public class User {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	@Schema(description = "Identificador da conta")
 	private Long id;
 
 	@Column(nullable = false)
+	@Schema(description = "Nome")
 	private String name;
 
 	@Column(nullable = false, unique = true)
+	@Schema(description = "Email, em minúsculas")
 	private String email;
 
 	@JsonIgnore
@@ -33,9 +39,11 @@ public class User {
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
+	@Schema(description = "Perfil da conta")
 	private Role role;
 
 	@Column(nullable = false)
+	@Schema(description = "Se a conta está suspensa (sem acesso)")
 	private boolean suspended;
 
 	protected User() {

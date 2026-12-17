@@ -171,7 +171,8 @@ class SimulationEngineFaultEventsTest {
                 "bike-0002",
                 FaultEventType.FAULT_RAISED,
                 "FLAT_TIRE",
-                Severity.WARNING));
+                Severity.WARNING,
+                events.getFirst().faultId()));
     assertThat(faultsReportedBy("bike-0002")).containsExactly(Optional.of("FLAT_TIRE"));
   }
 
@@ -255,13 +256,15 @@ class SimulationEngineFaultEventsTest {
                 "bike-0001",
                 FaultEventType.FAULT_RAISED,
                 "BRAKE_WEAR",
-                Severity.WARNING),
+                Severity.WARNING,
+                events.getFirst().faultId()),
             new FaultEvent(
                 "fleet-01",
                 "bike-0001",
                 FaultEventType.FAULT_CLEARED,
                 "BRAKE_WEAR",
-                Severity.WARNING));
+                Severity.WARNING,
+                events.getFirst().faultId()));
   }
 
   @Test

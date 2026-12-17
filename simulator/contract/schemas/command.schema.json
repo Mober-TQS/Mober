@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fleet-telemetry-contract.example/v1/command.schema.json",
   "title": "Command message",
-  "description": "A command from the platform to one vehicle. The command name (lock, unlock, ping) is the last level of the topic, so the same payload shape serves all of them.",
+  "description": "A command from the platform to one vehicle. The command name (lock, unlock, ping, park, charge_on, charge_off, clear_fault, set_battery) is the last level of the topic, so the same payload shape serves all of them.",
   "allOf": [
     { "$ref": "envelope.schema.json" },
     {
@@ -13,6 +13,10 @@
           "type": "object",
           "required": ["commandId"],
           "properties": {
+            "movementVersion": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 },
+            "batteryVersion": { "type": "integer", "minimum": 1, "maximum": 9223372036854775807 },
+            "batteryPercent": { "type": "number", "minimum": 0, "maximum": 100 },
+            "faultId": { "type": "string", "format": "uuid" },
             "commandId": {
               "description": "Chosen by the platform, echoed in the response.",
               "type": "string",
@@ -23,6 +27,19 @@
               "type": "string",
               "format": "date-time",
               "pattern": "Z$"
+            },
+            "hubId": {
+              "description": "Only for park, where it is required: the hub where the vehicle is parked.",
+              "$ref": "envelope.schema.json#/$defs/identifier"
+            },
+            "position": {
+              "description": "Only for park: where the hub is, for a hub the simulator does not know.",
+              "type": "object",
+              "required": ["lat", "lon"],
+              "properties": {
+                "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+                "lon": { "type": "number", "minimum": -180, "maximum": 180 }
+              }
             }
           }
         }

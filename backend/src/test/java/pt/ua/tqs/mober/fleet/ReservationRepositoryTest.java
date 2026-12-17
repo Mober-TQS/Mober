@@ -9,10 +9,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import pt.ua.tqs.mober.pricing.Pricing;
+import pt.ua.tqs.mober.pricing.PricingService;
 import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @DataJpaTest
 class ReservationRepositoryTest {
@@ -21,13 +26,27 @@ class ReservationRepositoryTest {
     @Autowired BicycleRepository bicycles;
     @Autowired HubRepository hubs;
     @Autowired UserRepository users;
+    @Autowired PaymentRepository payments;
+    @Autowired DepositAuthorizationRepository deposits;
     @Autowired EntityManager entityManager;
     User courier;
     Bicycle bike;
 
     ReservationService serviceAt(Instant time) {
+        Clock clock = Clock.fixed(time, ZoneOffset.UTC);
+        var depositService = new SimulatedDepositService(deposits, clock, users);
+        var paymentService = new PaymentService(payments, deposits, users, new SimulatedPaymentGateway(), clock);
         return new ReservationService(reservations, bicycles, users, new FleetProperties(new BigDecimal("75")),
-                Clock.fixed(time, ZoneOffset.UTC), entityManager);
+                clock, entityManager, paymentService, payments, depositService, fixedPricing(), deposits,
+                new BigDecimal("5.00"));
+    }
+
+    /** As tarifas em vigor não são o que estes testes verificam. */
+    private static PricingService fixedPricing() {
+        PricingService pricing = mock(PricingService.class);
+        when(pricing.confirm(any(), any()))
+                .thenReturn(new Pricing(new BigDecimal("10.00"), new BigDecimal("0.07")));
+        return pricing;
     }
 
     @BeforeEach

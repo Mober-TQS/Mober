@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Frota</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/fleet.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main id="content">
+  <h1>Frota</h1>
+  <p class="muted">Consulta e gere os hubs e as bicicletas.</p>
+  <div id="load-msg" class="msg" role="status" aria-live="polite"></div>
+
+  <div class="card">
+    <div class="toolbar">
+      <h2 id="bikes-title" tabindex="-1">Bicicletas (<span id="count">0</span>)</h2>
+      <input id="f-text" type="search" aria-label="Pesquisar bicicletas por identificador" placeholder="Pesquisar por identificador">
+      <span class="field"><label for="f-status">Estado</label>
+        <select id="f-status"><option value="">Todos</option></select></span>
+      <span class="field"><label for="f-hub">Hub</label>
+        <select id="f-hub"><option value="">Todos</option></select></span>
+      <button type="button" class="ghost" id="reload-btn">Atualizar</button>
+    </div>
+    <div id="bikes-msg" class="msg" role="status" aria-live="polite"></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Bicicleta</th><th>Hub</th><th>Estado</th><th>Bateria</th><th>Pode ser reservada</th><th>Ações</th></tr>
+        </thead>
+        <tbody id="bikes-body"><tr><td colspan="6" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <section class="card" id="reviews-card" aria-labelledby="reviews-title">
+    <h2 id="reviews-title" tabindex="-1">Levantamentos por verificar (<span id="reviews-count">0</span>)</h2>
+    <p class="muted">O desbloqueio destas bicicletas ficou por confirmar. Confirma no posto que a bicicleta está lá e bloqueada:
+      só então a bicicleta volta a estar disponível e a caução do estafeta é libertada.</p>
+    <div id="reviews-msg" class="msg" role="status" aria-live="polite"></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Bicicleta</th><th>Posto de levantamento</th><th>Pedido em</th><th>Ações</th></tr>
+        </thead>
+        <tbody id="reviews-body"><tr><td colspan="4" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="manage-card" aria-labelledby="manage-title" hidden>
+    <div class="toolbar">
+      <h2 id="manage-title" tabindex="-1">Gerir bicicleta</h2>
+      <button type="button" class="ghost" id="manage-close">Fechar</button>
+    </div>
+    <p id="manage-state" class="muted"></p>
+    <div id="manage-msg" class="msg" role="status" aria-live="polite"></div>
+    <p id="manage-none">Esta bicicleta já não tem ações disponíveis.</p>
+
+    <form id="move-form" class="manage-action" aria-labelledby="move-title">
+      <h3 id="move-title">Mover para outro hub</h3>
+      <label for="move-hub">Hub de destino</label>
+      <select id="move-hub" required></select>
+      <div class="actions"><button type="submit" id="move-submit">Mover</button></div>
+    </form>
+
+    <form id="battery-form" class="manage-action" aria-labelledby="battery-title">
+      <h3 id="battery-title">Registar a bateria depois de uma troca</h3>
+      <label for="battery-percent">Bateria (%)</label>
+      <input id="battery-percent" type="number" required min="0" max="100" step="1" aria-describedby="battery-hint">
+      <p class="muted" id="battery-hint">Número inteiro de 0 a 100.</p>
+      <div class="actions"><button type="submit" id="battery-submit">Registar bateria</button></div>
+    </form>
+
+    <form id="activate-form" class="manage-action" aria-labelledby="activate-title">
+      <h3 id="activate-title">Voltar ao serviço</h3>
+      <label for="activate-hub">Hub onde fica</label>
+      <select id="activate-hub" required></select>
+      <div class="actions"><button type="submit" id="activate-submit">Ativar</button></div>
+    </form>
+
+    <div id="deactivate-box" class="manage-action">
+      <h3>Pôr em manutenção</h3>
+      <p class="muted">A bicicleta deixa de poder ser usada e liberta a vaga. Pode voltar a ser ativada.</p>
+      <button type="button" class="ghost" id="deactivate-btn">Desativar</button>
+    </div>
+
+    <div id="retire-box" class="manage-action">
+      <h3>Retirar da frota</h3>
+      <button type="button" class="danger" id="retire-btn">Retirar</button>
+      <div id="retire-confirm" hidden>
+        <p>A retirada é definitiva: a bicicleta nunca mais volta a ser usada.</p>
+        <div class="actions">
+          <button type="button" class="danger" id="retire-yes">Confirmar retirada</button>
+          <button type="button" class="ghost" id="retire-no">Cancelar</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="card" id="bike-card" hidden>
+    <h2 id="bike-title">Registar bicicleta</h2>
+    <div id="bike-msg" class="msg" role="status" aria-live="polite"></div>
+    <form id="bike-form" aria-labelledby="bike-title">
+      <div class="form-row">
+        <div>
+          <label for="bike-identifier">Identificador</label>
+          <input id="bike-identifier" required pattern="[A-Za-z0-9_\-]{1,64}" autocomplete="off" aria-describedby="bike-identifier-hint"
+            title="Letras sem acentos, números, hífen e _, até 64 caracteres">
+          <p class="muted" id="bike-identifier-hint">Letras sem acentos, números, hífen e _, até 64 caracteres. Não pode ser alterado.</p>
+        </div>
+        <div>
+          <label for="bike-hub">Hub</label>
+          <select id="bike-hub" required></select>
+        </div>
+      </div>
+      <div class="actions"><button type="submit" id="bike-submit">Registar bicicleta</button></div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Hubs</h2>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Hub</th><th>Estado</th><th>Ocupação</th><th>Vagas livres</th><th>Bicicletas que podem ser reservadas</th></tr>
+        </thead>
+        <tbody id="hubs-body"><tr><td colspan="5" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" id="hub-card" hidden>
+    <h2 id="hub-title">Registar hub</h2>
+    <div id="hub-msg" class="msg" role="status" aria-live="polite"></div>
+    <form id="hub-form" aria-labelledby="hub-title">
+      <div class="form-row">
+        <div>
+          <label for="hub-identifier">Identificador</label>
+          <input id="hub-identifier" required pattern="[A-Za-z0-9_\-]{1,64}" autocomplete="off" aria-describedby="hub-identifier-hint"
+            title="Letras sem acentos, números, hífen e _, até 64 caracteres">
+          <p class="muted" id="hub-identifier-hint">Letras sem acentos, números, hífen e _, até 64 caracteres.</p>
+        </div>
+        <div><label for="hub-name">Nome</label><input id="hub-name" required maxlength="100" pattern=".*\S.*" title="Pelo menos uma letra ou número" autocomplete="off"></div>
+        <div><label for="hub-capacity">Capacidade (bicicletas)</label><input id="hub-capacity" type="number" required min="1" step="1"></div>
+        <div><label for="hub-latitude">Latitude</label><input id="hub-latitude" type="number" required min="-90" max="90" step="any"></div>
+        <div><label for="hub-longitude">Longitude</label><input id="hub-longitude" type="number" required min="-180" max="180" step="any"></div>
+      </div>
+      <div class="actions"><button type="submit" id="hub-submit">Registar hub</button></div>
+    </form>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script type="module" src="js/fleet.js"></script>
+</body>
+</html>

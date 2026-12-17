@@ -40,7 +40,12 @@ public class SimulationConfiguration {
       TelemetryPublisher publisher,
       EventPublisher eventPublisher,
       RandomGenerator simulationRandom) {
-    return new SimulationEngine(scenario, publisher, eventPublisher, simulationRandom);
+    return new SimulationEngine(
+        scenario,
+        publisher,
+        eventPublisher,
+        simulationRandom,
+        java.util.UUID.randomUUID().getLeastSignificantBits());
   }
 
   /** One thread, so ticks never overlap and the order of random draws is always the same. */

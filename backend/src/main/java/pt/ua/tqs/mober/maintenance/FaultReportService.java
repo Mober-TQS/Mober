@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.maintenance;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -14,7 +16,12 @@ import pt.ua.tqs.mober.user.UserRepository;
 @Service
 class FaultReportService {
 
-	record FaultReportView(Long ticketId, String fleetId, TicketStatus status, Instant dueAt) {
+	@Schema(description = "Ticket aberto pelo reporte de avaria")
+	record FaultReportView(
+			@Schema(description = "Identificador do ticket criado") Long ticketId,
+			@Schema(description = "Bicicleta reportada") String fleetId,
+			@Schema(description = "Estado do ticket") TicketStatus status,
+			@Schema(description = "Prazo do SLA") Instant dueAt) {
 	}
 
 	private final TicketRepository tickets;

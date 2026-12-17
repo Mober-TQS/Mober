@@ -26,10 +26,10 @@ class SimulatorApplicationIT {
   }
 
   @Test
-  void applicationContext_withoutConfiguration_runsTheRiaRideScenarioFromTheClasspath() {
-    assertThat(scenario.fleetId()).isEqualTo("fleet-01");
-    assertThat(scenario.hubs()).hasSizeGreaterThanOrEqualTo(2);
-    assertThat(scenario.vehicles()).hasSizeGreaterThanOrEqualTo(20);
+  void applicationContext_withoutConfiguration_runsTheMoberScenarioFromTheClasspath() {
+    assertThat(scenario.fleetId()).isEqualTo("mober-fleet-01");
+    assertThat(scenario.hubs()).hasSize(6);
+    assertThat(scenario.vehicles()).hasSize(20);
   }
 
   @Test

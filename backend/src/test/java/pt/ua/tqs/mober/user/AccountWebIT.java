@@ -3,28 +3,21 @@ package pt.ua.tqs.mober.user;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import com.microsoft.playwright.Browser;
-import com.microsoft.playwright.BrowserContext;
-import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
-import com.microsoft.playwright.Playwright;
-import com.microsoft.playwright.Route;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import com.microsoft.playwright.options.AriaRole;
 
 import pt.ua.tqs.mober.TestDatabaseConfig;
+import pt.ua.tqs.mober.support.web.Accessibility;
+import pt.ua.tqs.mober.support.web.BrowserSupport;
+import pt.ua.tqs.mober.support.web.LoginPage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -35,12 +28,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestDatabaseConfig.class)
-class AccountWebIT {
+class AccountWebIT extends BrowserSupport {
 
 	private static final String PASSWORD = "password-de-teste";
-
-	@LocalServerPort
-	int port;
 
 	@Autowired
 	UserRepository users;
@@ -48,56 +38,48 @@ class AccountWebIT {
 	@Autowired
 	PasswordEncoder passwordEncoder;
 
-	private static Playwright playwright;
-	private static Browser browser;
-	private BrowserContext context;
-	private String baseUrl;
+	@Test
+	void visitorRegistersAndLogsInAsCourier() {
+		String email = "register-" + UUID.randomUUID() + "@mober.test";
+		page.navigate("/index.html");
+		Accessibility.check(page);
+		page.getByRole(AriaRole.MAIN).getByRole(AriaRole.LINK, new Locator.GetByRoleOptions().setName("Criar conta")).click();
+		page.getByLabel("Nome").fill("Estafeta E2E");
+		Accessibility.check(page);
+		page.getByLabel("Email").fill(email);
+		page.getByLabel("Password").fill(PASSWORD);
+		page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Criar conta")).click();
+		PlaywrightAssertions.assertThat(page.getByRole(AriaRole.STATUS))
+				.hasText("Conta criada! Já podes iniciar sessão.");
 
-	@BeforeAll
-	static void startBrowser() {
-		playwright = Playwright.create();
-		browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
-	}
-
-	@AfterAll
-	static void stopBrowser() {
-		browser.close();
-		playwright.close();
-	}
-
-	@BeforeEach
-	void newContext() {
-		context = browser.newContext();
-		// O mapa usa Leaflet e OpenStreetMap: os testes não dependem da internet
-		context.route(url -> !url.startsWith("http://localhost"), Route::abort);
-		baseUrl = "http://localhost:" + port;
-	}
-
-	@AfterEach
-	void closeContext() {
-		context.close();
+		new LoginPage(page).login(email, PASSWORD);
+		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
+		PlaywrightAssertions.assertThat(page.locator("#topbar")).containsText("Estafeta E2E");
+		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Estafeta E2E")).click();
+		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText(email);
 	}
 
 	@Test
 	void courierSeesTheirOwnProfileAfterLoggingIn() {
 		User courier = arrange("Rita Costa", Role.COURIER, false);
-		Page page = context.newPage();
 
-		login(page, courier.getEmail(), PASSWORD);
+		new LoginPage(page).login(courier.getEmail(), PASSWORD);
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
-		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Perfil")).click();
+		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Rita Costa")).click();
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText("Rita Costa");
-		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText("Estafeta");
+		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText(courier.getEmail());
+		Accessibility.check(page);
+		// a página da conta não mostra role, estado nem ID
+		PlaywrightAssertions.assertThat(page.locator("#profile dt")).hasText(new String[] { "Nome", "Email" });
 	}
 
 	@Test
 	void courierSessionIsSharedWithTheMapAndSurvivesAReload() {
 		User courier = arrange("Vera Pinto", Role.COURIER, false);
-		Page page = context.newPage();
-		login(page, courier.getEmail(), PASSWORD);
+		new LoginPage(page).login(courier.getEmail(), PASSWORD);
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
 
 		page.reload();
@@ -110,28 +92,44 @@ class AccountWebIT {
 	@Test
 	void operatorGoesToTheirTicketsAfterLoggingIn() {
 		User operator = arrange("Carlos Mendes", Role.OPERATOR, false);
-		Page page = context.newPage();
 
-		login(page, operator.getEmail(), PASSWORD);
+		new LoginPage(page).login(operator.getEmail(), PASSWORD);
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/operator-tickets\\.html"));
 	}
 
 	@Test
 	void mapWithoutSessionRedirectsToTheLoginPage() {
-		Page page = context.newPage();
 
-		page.navigate(baseUrl + "/map.html");
+		page.navigate("/map.html");
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/index\\.html$"));
 	}
 
 	@Test
+	void courierCanLogInUsingOnlyTheKeyboard() {
+		User courier = arrange("Estafeta Teclado", Role.COURIER, false);
+		page.navigate("/index.html");
+		page.keyboard().press("Tab");
+		PlaywrightAssertions.assertThat(page.getByText("Saltar para o conteúdo")).isFocused();
+		page.keyboard().press("Enter");
+		page.keyboard().press("Tab");
+		PlaywrightAssertions.assertThat(page.getByLabel("Email")).isFocused();
+		page.keyboard().type(courier.getEmail());
+		page.keyboard().press("Tab");
+		PlaywrightAssertions.assertThat(page.getByLabel("Password")).isFocused();
+		page.keyboard().type(PASSWORD);
+		page.keyboard().press("Tab");
+		PlaywrightAssertions.assertThat(page.getByRole(AriaRole.BUTTON)).isFocused();
+		page.keyboard().press("Enter");
+		PlaywrightAssertions.assertThat(page.locator("#topbar")).containsText("Estafeta Teclado");
+	}
+
+	@Test
 	void wrongPasswordKeepsTheUserOnTheLoginPage() {
 		User courier = arrange("Duarte Lima", Role.COURIER, false);
-		Page page = context.newPage();
 
-		login(page, courier.getEmail(), "password-errada");
+		new LoginPage(page).login(courier.getEmail(), "password-errada");
 
 		PlaywrightAssertions.assertThat(page.locator("#msg")).hasText("Email ou password incorretos.");
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/index\\.html$"));
@@ -140,9 +138,8 @@ class AccountWebIT {
 	@Test
 	void suspendedAccountCannotLogIn() {
 		User suspended = arrange("Sara Melo", Role.COURIER, true);
-		Page page = context.newPage();
 
-		login(page, suspended.getEmail(), PASSWORD);
+		new LoginPage(page).login(suspended.getEmail(), PASSWORD);
 
 		PlaywrightAssertions.assertThat(page.locator("#msg")).containsText("suspensa");
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/index\\.html$"));
@@ -151,11 +148,10 @@ class AccountWebIT {
 	@Test
 	void courierCannotOpenTheAdministrationPage() {
 		User courier = arrange("Tomás Reis", Role.COURIER, false);
-		Page page = context.newPage();
-		login(page, courier.getEmail(), PASSWORD);
+		new LoginPage(page).login(courier.getEmail(), PASSWORD);
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
 
-		page.navigate(baseUrl + "/admin-users.html");
+		page.navigate("/admin-users.html");
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		PlaywrightAssertions.assertThat(page.getByRole(AriaRole.LINK,
@@ -167,10 +163,11 @@ class AccountWebIT {
 		User admin = arrange("Helena Faria", Role.ADMIN, false);
 		User courier = arrange("Nuno Batista", Role.COURIER, false);
 
-		Page adminPage = context.newPage();
-		login(adminPage, admin.getEmail(), PASSWORD);
+		Page adminPage = page;
+		new LoginPage(adminPage).login(admin.getEmail(), PASSWORD);
 		PlaywrightAssertions.assertThat(adminPage).hasURL(Pattern.compile(".*/admin-users\\.html"));
 		adminPage.getByLabel("Pesquisar contas").fill(courier.getEmail());
+		Accessibility.check(page);
 
 		Locator row = adminPage.locator("tr").filter(new Locator.FilterOptions().setHasText(courier.getEmail()));
 		row.getByRole(AriaRole.BUTTON, new Locator.GetByRoleOptions().setName("Suspender")).click();
@@ -181,8 +178,8 @@ class AccountWebIT {
 		assertThat(users.findByEmail(courier.getEmail()).orElseThrow().isSuspended()).isTrue();
 
 		// A conta suspensa já não consegue entrar
-		Page courierPage = context.newPage();
-		login(courierPage, courier.getEmail(), PASSWORD);
+		Page courierPage = newSession();
+		new LoginPage(courierPage).login(courier.getEmail(), PASSWORD);
 		PlaywrightAssertions.assertThat(courierPage.locator("#msg")).containsText("suspensa");
 	}
 
@@ -191,12 +188,5 @@ class AccountWebIT {
 				passwordEncoder.encode(PASSWORD), role);
 		user.setSuspended(suspended);
 		return users.save(user);
-	}
-
-	private void login(Page page, String email, String password) {
-		page.navigate(baseUrl + "/index.html");
-		page.getByLabel("Email").fill(email);
-		page.getByLabel("Password").fill(password);
-		page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Entrar")).click();
 	}
 }

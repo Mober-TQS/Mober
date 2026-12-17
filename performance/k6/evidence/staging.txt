@@ -1,0 +1,78 @@
+time="2026-12-17T13:22:38Z" level=info msg="Contas de teste com prefixo k6-1797513758352-" source=console
+
+  █ THRESHOLDS
+
+    checks
+    ✓ 'rate==1' rate=100.00%
+
+    completed_flows{scenario:new_registrations}
+    ✓ 'count>0' count=174
+
+    completed_flows{scenario:returning_couriers}
+    ✓ 'count>0' count=810
+
+    http_req_failed
+    ✓ 'rate==0' rate=0.00%
+
+    registered_accounts
+    ✓ 'count>1' count=175
+
+    slo02_forbidden_duration
+    ✓ 'p(95)<=100' p(95)=19.68ms
+
+    slo02_login_duration
+    ✓ 'p(95)<=1000' p(95)=142.86ms
+
+    slo02_profile_duration
+    ✓ 'p(95)<=100' p(95)=20.68ms
+
+    slo02_register_duration
+    ✓ 'p(95)<=1000' p(95)=148.33ms
+
+    slo03_server_5xx_rate
+    ✓ 'rate==0' rate=0.00%
+
+    slo04_availability_duration
+    ✓ 'p(95)<=450' p(95)=24.93ms
+
+  █ TOTAL RESULTS
+
+    checks_total.......: 4307    69.709443/s
+    checks_succeeded...: 100.00% 4307 out of 4307
+    checks_failed......: 0.00%   0 out of 4307
+
+    ✓ anonymous 401
+    ✓ register 201
+    ✓ login 200 + JWT
+    ✓ status ok
+    ✓ own courier profile
+    ✓ admin-only 403
+    ✓ valid availability without personal data
+
+    CUSTOM
+    completed_flows.....................: 984    15.926188/s
+      { scenario:new_registrations }....: 174    2.816216/s
+      { scenario:returning_couriers }...: 810    13.109972/s
+    registered_accounts.................: 175    2.832401/s
+    slo02_forbidden_duration............: avg=17.19ms  min=14.78ms med=16.85ms max=26.87ms  p(90)=18.78ms  p(95)=19.68ms
+    slo02_login_duration................: avg=96.9ms   min=82.8ms  med=89.93ms max=171.04ms p(90)=119.98ms p(95)=142.86ms
+    slo02_profile_duration..............: avg=17.68ms  min=15.68ms med=17.07ms max=30.87ms  p(90)=19.58ms  p(95)=20.68ms
+    slo02_register_duration.............: avg=100.88ms min=84.45ms med=93.24ms max=200.22ms p(90)=134.72ms p(95)=148.33ms
+    slo03_server_5xx_rate...............: 0.00%  0 out of 4307
+    slo04_availability_duration.........: avg=20.3ms   min=16.87ms med=19.77ms max=46.08ms  p(90)=23.45ms  p(95)=24.93ms
+
+    HTTP
+    http_req_duration...................: avg=25.09ms  min=14.61ms med=17.82ms max=200.22ms p(90)=24.89ms  p(95)=89.66ms
+      { expected_response:true }........: avg=25.09ms  min=14.61ms med=17.82ms max=200.22ms p(90)=24.89ms  p(95)=89.66ms
+    http_req_failed.....................: 0.00%  0 out of 4307
+    http_reqs...........................: 4307   69.709443/s
+
+    EXECUTION
+    iteration_duration..................: avg=1.17s    min=1.06s   med=1.07s   max=2.42s    p(90)=1.27s    p(95)=2.11s
+    iterations..........................: 984    15.926188/s
+    vus.................................: 3      min=0         max=25
+    vus_max.............................: 25     min=25        max=25
+
+    NETWORK
+    data_received.......................: 3.2 MB 52 kB/s
+    data_sent...........................: 1.5 MB 24 kB/s

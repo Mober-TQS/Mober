@@ -13,10 +13,16 @@ public record BatteryModel(double drainPercentPerMinute, double chargePercentPer
   private static final double MIN_PERCENT = 0.0;
   private static final double MAX_PERCENT = 100.0;
 
+  private static final double ASSIST_CUTOFF_PERCENT = 5.0;
+  // Simulation assumption: GPS and communication use 10% of the normal riding drain.
+  private static final double ESSENTIAL_DRAIN_FRACTION = 0.1;
+
   /** What a vehicle is doing during one tick. */
   public enum Activity {
     /** Unlocked and outside a hub: the battery drains. */
     RIDING,
+    /** Pedalling an electric bike, with assistance only above the cutoff. */
+    E_BIKE_RIDING,
     /** Locked at a hub: the battery charges. */
     PARKED_AT_HUB,
     /** Any other state: the battery does not change. */
@@ -45,10 +51,18 @@ public record BatteryModel(double drainPercentPerMinute, double chargePercentPer
     double change =
         switch (activity) {
           case RIDING -> -drainPercentPerMinute * minutes;
+          case E_BIKE_RIDING -> -bikeDrain(batteryPercent, drainPercentPerMinute * minutes);
           case PARKED_AT_HUB -> chargePercentPerMinute * minutes;
           case OTHER -> 0.0;
         };
     return Math.clamp(batteryPercent + change, MIN_PERCENT, MAX_PERCENT);
+  }
+
+  /** Split a tick at the cutoff without rounding the battery or dividing by the drain rate. */
+  private static double bikeDrain(double batteryPercent, double fullDrain) {
+    double assistedDrain = Math.min(fullDrain, Math.max(0, batteryPercent - ASSIST_CUTOFF_PERCENT));
+    double unassistedDrain = (fullDrain - assistedDrain) * ESSENTIAL_DRAIN_FRACTION;
+    return assistedDrain + unassistedDrain;
   }
 
   private static void requireValidRate(String name, double rate) {

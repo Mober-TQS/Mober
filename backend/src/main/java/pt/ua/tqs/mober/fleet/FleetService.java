@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.List;
@@ -27,20 +29,39 @@ class FleetService {
 			BicycleStatus.DISPONIVEL, Set.of(BicycleStatus.MANUTENCAO),
 			BicycleStatus.RETIRADA, Set.of(BicycleStatus.DISPONIVEL, BicycleStatus.MANUTENCAO));
 
-	record HubView(String identifier, String name, BigDecimal latitude, BigDecimal longitude, int capacity,
-			boolean active, long occupied, long freeSlots, long eligibleBicycles) {
+	@Schema(description = "Hub com a ocupação atual")
+	record HubView(
+			@Schema(description = "Identificador único do hub") String identifier,
+			@Schema(description = "Nome do hub") String name,
+			@Schema(description = "Latitude em graus decimais") BigDecimal latitude,
+			@Schema(description = "Longitude em graus decimais") BigDecimal longitude,
+			@Schema(description = "Número total de vagas") int capacity,
+			@Schema(description = "Se o hub aceita bicicletas e reservas") boolean active,
+			@Schema(description = "Vagas ocupadas por bicicletas DISPONIVEL ou RESERVADA") long occupied,
+			@Schema(description = "Vagas livres (capacidade menos ocupadas)") long freeSlots,
+			@Schema(description = "Bicicletas que se podem reservar agora (bateria >= 75 %, sem avaria e hub ativo)") long eligibleBicycles) {
 	}
 
-	record BicycleView(String fleetId, String hubIdentifier, BicycleStatus status, BigDecimal batteryPercent,
-			boolean eligibleForBooking) {
+	@Schema(description = "Bicicleta da frota")
+	record BicycleView(
+			@Schema(description = "Identificador da bicicleta na frota") String fleetId,
+			@Schema(description = "Hub onde está; vazio se estiver fora de um hub") String hubIdentifier,
+			@Schema(description = "Estado da bicicleta") BicycleStatus status,
+			@Schema(description = "Última bateria conhecida, de 0 a 100; vazio se desconhecida") BigDecimal batteryPercent,
+			@Schema(description = "Se pode ser reservada ou levantada agora") boolean eligibleForBooking) {
 	}
 
 	private final HubRepository hubs;
 	private final BicycleRepository bicycles;
 	private final FleetProperties properties;
 	private final Clock clock;
+	private final org.springframework.context.ApplicationEventPublisher events;
 
-	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties, Clock clock) {
+	record BatteryChanged(String fleetId) {}
+
+	FleetService(HubRepository hubs, BicycleRepository bicycles, FleetProperties properties, Clock clock,
+			org.springframework.context.ApplicationEventPublisher events) {
+		this.events = events;
 		this.hubs = hubs;
 		this.bicycles = bicycles;
 		this.properties = properties;
@@ -68,12 +89,6 @@ class FleetService {
 	@Transactional(readOnly = true)
 	List<HubView> listHubs() {
 		return hubs.findAll().stream().map(this::view).toList();
-	}
-
-	@Transactional(readOnly = true)
-	HubView getHub(String identifier) {
-		return view(hubs.findByIdentifier(identifier)
-				.orElseThrow(() -> new FleetException.NotFound("Hub não encontrado")));
 	}
 
 	@Transactional
@@ -108,11 +123,6 @@ class FleetService {
 		return found.stream().map(this::view).toList();
 	}
 
-	@Transactional(readOnly = true)
-	BicycleView getBicycle(String fleetId) {
-		return view(find(fleetId));
-	}
-
 	/**
 	 * Desativar ({@code MANUTENCAO}), ativar ({@code DISPONIVEL}, com hub de destino) ou retirar
 	 * ({@code RETIRADA}). Ao sair de um hub a bicicleta liberta a vaga na mesma operação.
@@ -125,6 +135,7 @@ class FleetService {
 		}
 		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
 				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		requireNoPendingPickup(bicycle);
 		BicycleStatus current = bicycle.getStatus();
 		if (!current.canTransitionTo(target)) {
 			throw new FleetException.InvalidTransition("Transição não permitida: %s -> %s".formatted(current, target));
@@ -155,6 +166,7 @@ class FleetService {
 		}
 		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
 				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		requireNoPendingPickup(bicycle);
 		if (bicycle.getStatus() != BicycleStatus.DISPONIVEL) {
 			throw new FleetException.NotAvailable(
 					"Só se movem bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
@@ -163,7 +175,7 @@ class FleetService {
 		if (current == null || !current.getIdentifier().equals(fromHubIdentifier)) {
 			throw new FleetException.LocationMismatch("A bicicleta não está no hub de origem indicado");
 		}
-		if (bicycle.isFaultBlocked()) {
+		if (bicycle.isUseBlocked()) {
 			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
 		}
 		placeInHub(bicycle, toHubIdentifier);
@@ -178,12 +190,13 @@ class FleetService {
 	BicycleView recordBattery(String fleetId, int percent) {
 		Bicycle bicycle = bicycles.findByFleetIdForUpdate(fleetId)
 				.orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
+		requireNoPendingPickup(bicycle);
 		if (bicycle.getStatus() != BicycleStatus.DISPONIVEL) {
 			throw new FleetException.NotAvailable(
 					"Só se regista a bateria de bicicletas DISPONIVEL; esta está %s".formatted(bicycle.getStatus()));
 		}
-		bicycle.setBatteryPercent(BigDecimal.valueOf(percent));
-		bicycle.setBatteryUpdatedAt(clock.instant());
+		bicycle.replaceBattery(percent, clock.instant());
+		events.publishEvent(new BatteryChanged(fleetId));
 		return view(bicycle);
 	}
 
@@ -191,10 +204,16 @@ class FleetService {
 		if (hubIdentifier == null || hubIdentifier.isBlank()) {
 			throw new FleetException.InvalidRequest("É obrigatório indicar o hub de destino");
 		}
-		if (bicycle.isFaultBlocked()) {
+		if (bicycle.isUseBlocked()) {
 			throw new FleetException.FaultBlocked("A bicicleta tem um impedimento por avaria por resolver");
 		}
 		placeInHub(bicycle, hubIdentifier);
+	}
+
+	private void requireNoPendingPickup(Bicycle bicycle) {
+		if (bicycle.hasPendingPickup()) {
+			throw new FleetException.NotAvailable("A bicicleta tem um levantamento pendente.");
+		}
 	}
 
 	/**
@@ -221,10 +240,6 @@ class FleetService {
 		if (bicycles.countByCurrentHub(hub) >= hub.getCapacity()) {
 			throw new FleetException.HubFull("O hub não tem vagas livres");
 		}
-	}
-
-	private Bicycle find(String fleetId) {
-		return bicycles.findByFleetId(fleetId).orElseThrow(() -> new FleetException.NotFound("Bicicleta não encontrada"));
 	}
 
 	private HubView view(Hub hub) {

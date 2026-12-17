@@ -28,12 +28,27 @@ public final class FleetTestData {
 
 	/** Dá bateria à bicicleta, que tem de estar num hub, e reserva-a e levanta-a pelos serviços reais. */
 	public static void startRide(ApplicationContext context, Long courierId, String fleetId) {
+		charge(context, fleetId);
+		reserve(context, courierId, fleetId);
+		context.getBean(PickupRequestService.class).start(java.util.UUID.randomUUID(), courierId, fleetId, null, null);
+	}
+
+	/** Devolve a bicicleta da viagem em curso pelo serviço real. */
+	public static void returnRide(ApplicationContext context, Long courierId, String hubIdentifier) {
+		context.getBean(RideReturnService.class).returnRide(courierId, hubIdentifier, null);
+	}
+
+	/** Dá à bicicleta bateria suficiente para ser reservada. */
+	public static void charge(ApplicationContext context, String fleetId) {
 		BicycleRepository bicycles = context.getBean(BicycleRepository.class);
 		Bicycle bicycle = bicycles.findByFleetId(fleetId).orElseThrow();
 		bicycle.setBatteryPercent(new BigDecimal("90"));
 		bicycles.save(bicycle);
+	}
+
+	/** Reserva pelo serviço real a bicicleta, que tem de estar num hub e com bateria. */
+	public static void reserve(ApplicationContext context, Long courierId, String fleetId) {
 		context.getBean(ReservationService.class).create(courierId, fleetId);
-		context.getBean(RideService.class).pickUp(courierId);
 	}
 
 	// Os erros que colocar uma bicicleta num hub pode dar; os construtores são privados ao pacote

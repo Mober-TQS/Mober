@@ -108,7 +108,7 @@ Fluxo completo de viagem em tempo real na app do estafeta, com desbloqueio digit
 
 **User Stories Correspondentes:**
 * **US-EST-04:** **Como** estafeta, **quero** ativar e desativar o bloqueio temporário (motor e rodas) na aplicação durante paragens curtas, **para** recolher e entregar pedidos em segurança sem terminar o meu serviço.
-* **US-EST-05:** **Como** estafeta em viagem, **quero** receber um aviso de bateria baixa (10%) e estar protegido pelo corte automático do motor aos 5%, **para** planear a troca antes de ficar sem comunicação ou GPS.
+* **US-EST-05:** **Como** estafeta em viagem, **quero** receber um aviso de bateria baixa (15%) e estar protegido pelo corte automático do motor aos 5%, **para** planear a troca antes de ficar sem comunicação ou GPS.
 * **US-EST-06:** **Como** estafeta, quando a bateria da bicicleta que estou a usar passa abaixo do limiar crítico (10%, ou seja, quando dá a notificação), **quero** poder saber qual o hub perto de mim com uma bicicleta com bateria >= 60% disponível para utilizar, **para** efetuar a troca rapidamente sem ficar apeado.
 * **US-EST-07:** **Como** estafeta, **quero** saber quais os hubs próximos com vagas disponíveis quando pretendo devolver a bicicleta, **para** não me deslocar a um posto cheio no final do turno.
 

@@ -41,6 +41,9 @@ class BicycleMaintenanceTest {
 	BicycleRepository bicycles;
 
 	@Mock
+	FaultOccurrenceRepository occurrences;
+
+	@Mock
 	UsagePeriodRepository periods;
 
 	@Mock
@@ -48,6 +51,18 @@ class BicycleMaintenanceTest {
 
 	@Mock
 	FleetService fleet;
+
+	@Mock
+	ReservationRepository reservations;
+
+	@Mock
+	PaymentService payments;
+
+	@Mock
+	SimulatedDepositService deposits;
+
+	@Mock
+	private org.springframework.context.ApplicationEventPublisher events;
 
 	@InjectMocks
 	BicycleMaintenance maintenance;
@@ -58,7 +73,7 @@ class BicycleMaintenanceTest {
 		Hub hub = new Hub("hub-forum", "Fórum", new BigDecimal("40.6"), new BigDecimal("-8.6"), 3);
 		Bicycle bicycle = new Bicycle(BIKE, hub);
 		Usage usage = new Usage(courier, PICKED_UP_AT, Duration.ofHours(10));
-		Reservation reservation = new Reservation(courier, bicycle, PICKED_UP_AT);
+		Reservation reservation = new Reservation(courier, bicycle, PICKED_UP_AT, new BigDecimal("0.07"));
 		reservation.pickUp();
 		UsagePeriod period = new UsagePeriod(usage, bicycle, reservation, hub, PICKED_UP_AT);
 		bicycle.setStatus(BicycleStatus.EM_USO);
@@ -127,7 +142,7 @@ class BicycleMaintenanceTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(names = { "RESERVADA", "EM_USO", "RETIRADA" })
+	@EnumSource(names = { "RESERVADA", "RETIRADA" })
 	void closingATicketDoesNotTouchABicycleInAnotherState(BicycleStatus status) {
 		Bicycle bicycle = blockedBicycle(status);
 
@@ -137,6 +152,33 @@ class BicycleMaintenanceTest {
 		assertThat(bicycle.isFaultBlocked()).isTrue();
 		assertThat(bicycle.getCurrentHub()).isNull();
 		verifyNoInteractions(fleet);
+	}
+
+	/** Um aviso não pára a viagem, por isso o ticket pode ser fechado antes da devolução (SCRUM-300). */
+	@Test
+	void aTicketClosedDuringTheRideOnlyRemovesTheFaultBlock() {
+		Bicycle bicycle = blockedBicycle(BicycleStatus.EM_USO);
+
+		maintenance.returnToService(bicycle, "hub-forum");
+
+		assertThat(bicycle.isFaultBlocked()).isFalse();
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.EM_USO);
+		verifyNoInteractions(fleet);
+	}
+
+	@Test
+	void delayedCriticalFaultStopsAwaitingConfirmationAfterRepair() {
+		Bicycle bicycle = blockedBicycle(BicycleStatus.EM_USO);
+		var fault = new VehicleFault(BIKE, "BATTERY_OVERHEAT", true, REPORTED_AT, java.util.UUID.randomUUID());
+		var entry = new FaultOccurrence(1L, fault);
+		entry.awaitConfirmation(2L);
+		when(occurrences.findByBicycleIdAndAwaitingPeriodIdIsNotNull(bicycle.getId()))
+				.thenReturn(java.util.List.of(entry));
+
+		maintenance.returnToService(bicycle, "hub-forum");
+
+		assertThat(entry.awaitsConfirmationOf(fault)).isFalse();
+		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.EM_USO);
 	}
 
 	/** Uma bicicleta com impedimento por avaria; fora de um hub, a não ser que esteja DISPONIVEL. */

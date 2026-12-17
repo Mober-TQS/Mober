@@ -9,7 +9,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import pt.ua.deti.tqs.p11.simulator.event.FaultEvent;
 import pt.ua.deti.tqs.p11.simulator.event.FaultEventType;
+import pt.ua.deti.tqs.p11.simulator.event.LockChangedEvent;
 import pt.ua.deti.tqs.p11.simulator.event.Severity;
+import pt.ua.deti.tqs.p11.simulator.telemetry.LockState;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -42,7 +44,7 @@ class EventMessageMapperTest {
   void envelope_carriesVersionIdTypeTimestampAndTheIdentifiersOfTheEvent() {
     JsonNode message = jsonMapper.readTree(mapper.toJson(RAISED));
 
-    assertThat(message.get("schemaVersion").asString()).isEqualTo("1.0.0");
+    assertThat(message.get("schemaVersion").asString()).isEqualTo("1.1.0");
     assertThat(message.get("messageId").asString()).isEqualTo(MESSAGE_ID.toString());
     assertThat(message.get("type").asString()).isEqualTo("event");
     assertThat(message.get("timestamp").asString()).isEqualTo("2026-11-10T10:05:12.987Z");
@@ -81,5 +83,29 @@ class EventMessageMapperTest {
     JsonNode data = jsonMapper.readTree(mapper.toJson(overheat)).get("data");
 
     assertThat(data.get("severity").asString()).isEqualTo("CRITICAL");
+  }
+
+  @Test
+  void lockChanged_followsTheEventSchema_forLockedAndUnlocked() {
+    LockChangedEvent locked = new LockChangedEvent("fleet-01", "bike-0042", LockState.LOCKED);
+    LockChangedEvent unlocked = new LockChangedEvent("fleet-01", "bike-0042", LockState.UNLOCKED);
+
+    String lockedJson = mapper.toJson(locked);
+    String unlockedJson = mapper.toJson(unlocked);
+
+    assertThat(ContractSchemas.validateEvent(lockedJson)).isEmpty();
+    assertThat(ContractSchemas.validateEvent(unlockedJson)).isEmpty();
+
+    JsonNode lockedData = jsonMapper.readTree(lockedJson).get("data");
+    assertThat(lockedData.get("eventType").asString()).isEqualTo("LOCK_CHANGED");
+    assertThat(lockedData.get("severity").asString()).isEqualTo("INFO");
+    assertThat(lockedData.get("faultCode").isNull()).isTrue();
+    assertThat(lockedData.get("lockState").asString()).isEqualTo("locked");
+
+    JsonNode unlockedData = jsonMapper.readTree(unlockedJson).get("data");
+    assertThat(unlockedData.get("eventType").asString()).isEqualTo("LOCK_CHANGED");
+    assertThat(unlockedData.get("severity").asString()).isEqualTo("INFO");
+    assertThat(unlockedData.get("faultCode").isNull()).isTrue();
+    assertThat(unlockedData.get("lockState").asString()).isEqualTo("unlocked");
   }
 }

@@ -57,7 +57,7 @@ class FleetServiceTest {
 
 	@BeforeEach
 	void setUp() {
-		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")), CLOCK);
+		service = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("75")), CLOCK, event -> {});
 		hub = new Hub("hub-forum", "Forum Aveiro", LAT, LON, 3);
 	}
 
@@ -107,10 +107,10 @@ class FleetServiceTest {
 
 	@Test
 	void reportsOccupancyAndFreeSlotsOfAHub() {
-		when(hubs.findByIdentifier("hub-forum")).thenReturn(Optional.of(hub));
+		when(hubs.findAll()).thenReturn(List.of(hub));
 		when(bicycles.countByCurrentHub(hub)).thenReturn(2L);
 
-		HubView view = service.getHub("hub-forum");
+		HubView view = service.listHubs().getFirst();
 
 		assertThat(view.occupied()).isEqualTo(2);
 		assertThat(view.freeSlots()).isEqualTo(1);
@@ -127,11 +127,11 @@ class FleetServiceTest {
 		Bicycle lowBattery = new Bicycle("mober-bike-0002", hub);
 		lowBattery.setBatteryPercent(new BigDecimal("40"));
 		Bicycle unknownBattery = new Bicycle("mober-bike-0003", hub);
-		when(hubs.findByIdentifier("hub-forum")).thenReturn(Optional.of(hub));
+		when(hubs.findAll()).thenReturn(List.of(hub));
 		when(bicycles.countByCurrentHub(hub)).thenReturn(3L);
 		when(bicycles.findByCurrentHubIdentifier("hub-forum")).thenReturn(List.of(charged, lowBattery, unknownBattery));
 
-		HubView view = service.getHub("hub-forum");
+		HubView view = service.listHubs().getFirst();
 
 		assertThat(view.occupied()).isEqualTo(3);
 		assertThat(view.eligibleBicycles()).isEqualTo(1);
@@ -144,11 +144,6 @@ class FleetServiceTest {
 
 		assertThat(service.listHubs()).singleElement()
 				.satisfies(view -> assertThat(view.freeSlots()).isEqualTo(2));
-	}
-
-	@Test
-	void unknownHubIsNotFound() {
-		assertFails(() -> service.getHub("hub-x"), FleetException.NotFound.class);
 	}
 
 	// ---- registo de bicicletas (BR-INV-02 a BR-INV-04) ----
@@ -561,17 +556,12 @@ class FleetServiceTest {
 	@ParameterizedTest(name = "bateria {0} % com mínimo configurado de 80 % elegível: {1}")
 	@CsvSource({ "79.99, false", "80, true" })
 	void eligibilityInTheViewUsesTheConfiguredMinimumBattery(String battery, boolean expected) {
-		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")), CLOCK);
+		FleetService strict = new FleetService(hubs, bicycles, new FleetProperties(new BigDecimal("80")), CLOCK, event -> {});
 		Bicycle bicycle = new Bicycle(FLEET_ID, hub);
 		bicycle.setBatteryPercent(new BigDecimal(battery));
-		when(bicycles.findByFleetId(FLEET_ID)).thenReturn(Optional.of(bicycle));
+		when(bicycles.findAll()).thenReturn(List.of(bicycle));
 
-		assertThat(strict.getBicycle(FLEET_ID).eligibleForBooking()).isEqualTo(expected);
-	}
-
-	@Test
-	void unknownBicycleLookupIsNotFound() {
-		assertFails(() -> service.getBicycle("mober-bike-9999"), FleetException.NotFound.class);
+		assertThat(strict.listBicycles(null, null).getFirst().eligibleForBooking()).isEqualTo(expected);
 	}
 
 	// ---- utilitários ----

@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.availability;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Comparator;
@@ -13,14 +15,26 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import pt.ua.tqs.mober.OpenApiConfig;
 
 @RestController
 @RequestMapping("/api/hubs")
 public class HubAvailabilityController {
-	public record HubResponse(String identifier, String name, BigDecimal latitude, BigDecimal longitude,
-			int availableCount, List<HubAvailabilityService.AvailableBike> bikes, long freeSlots, Double distanceKm) { }
+
+	private static final String TAG = "Hubs";
+	@Schema(name = "HubAvailability", description = "Disponibilidade de um posto ativo")
+	public record HubResponse(
+			@Schema(description = "Identificador do hub") String identifier,
+			@Schema(description = "Nome do hub") String name,
+			@Schema(description = "Latitude em graus decimais") BigDecimal latitude,
+			@Schema(description = "Longitude em graus decimais") BigDecimal longitude,
+			@Schema(description = "Bicicletas que se podem reservar") int availableCount,
+			@Schema(description = "Bicicletas que se podem reservar, com a bateria") List<HubAvailabilityService.AvailableBike> bikes,
+			@Schema(description = "Vagas livres para devolução") long freeSlots,
+			@Schema(description = "Distância em km às coordenadas pedidas; vazio sem coordenadas") Double distanceKm) { }
 
 	private final ObjectProvider<HubAvailabilityService.Source> sources;
 
@@ -29,11 +43,15 @@ public class HubAvailabilityController {
 	}
 
 	@GetMapping("/availability")
-	@Operation(summary = "Consultar disponibilidade dos postos ativos",
+	@Operation(tags = TAG, summary = "Consultar disponibilidade dos postos ativos",
 			description = "Com latitude e longitude, ordena por distância; não aplica raio de pesquisa.",
 			security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
-	public List<HubResponse> availability(@RequestParam(required = false) Double latitude,
-			@RequestParam(required = false) Double longitude) {
+	@ApiResponse(responseCode = "200", description = "Postos ativos com bicicletas elegíveis e vagas livres.")
+	@ApiResponse(responseCode = "400", description = "Só uma das coordenadas ou coordenadas fora dos limites.")
+	@ApiResponse(responseCode = "503", description = "Origem de dados de postos indisponível.")
+	public List<HubResponse> availability(
+			@Parameter(description = "Latitude de quem pede, de -90 a 90; vem sempre com a longitude") @RequestParam(required = false) Double latitude,
+			@Parameter(description = "Longitude de quem pede, de -180 a 180; vem sempre com a latitude") @RequestParam(required = false) Double longitude) {
 		if ((latitude == null) != (longitude == null) || (latitude != null
 				&& (!Double.isFinite(latitude) || !Double.isFinite(longitude)
 				|| Math.abs(latitude) > 90 || Math.abs(longitude) > 180))) {
@@ -50,6 +68,19 @@ public class HubAvailabilityController {
 				.toList();
 		return latitude == null ? result : result.stream()
 				.sorted(Comparator.comparing(HubResponse::distanceKm).thenComparing(HubResponse::identifier)).toList();
+	}
+
+	@GetMapping("/availability/replacements")
+	@Operation(tags = TAG, summary = "Consultar postos com bicicletas elegíveis para troca",
+			description = "Exclui postos sem bicicletas elegíveis. Com coordenadas, ordena por distância; não aplica raio de pesquisa.",
+			security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH))
+	@ApiResponse(responseCode = "200", description = "Postos com pelo menos uma bicicleta elegível.")
+	@ApiResponse(responseCode = "400", description = "Só uma das coordenadas ou coordenadas fora dos limites.")
+	@ApiResponse(responseCode = "503", description = "Origem de dados de postos indisponível.")
+	public List<HubResponse> replacements(
+			@Parameter(description = "Latitude de quem pede, de -90 a 90; vem sempre com a longitude") @RequestParam(required = false) Double latitude,
+			@Parameter(description = "Longitude de quem pede, de -180 a 180; vem sempre com a latitude") @RequestParam(required = false) Double longitude) {
+		return availability(latitude, longitude).stream().filter(hub -> hub.availableCount() > 0).toList();
 	}
 
 	private static double distanceKm(double lat1, double lon1, double lat2, double lon2) {

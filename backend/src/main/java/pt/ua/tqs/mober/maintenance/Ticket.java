@@ -56,6 +56,18 @@ public class Ticket {
 	@Column(nullable = false, length = MAX_DESCRIPTION)
 	private String description;
 
+	@Column(nullable = false, columnDefinition = "integer default 0")
+	private int descriptionVersion;
+
+	/** Uma nova ocorrência do mesmo problema também exige confirmação do operador. */
+	void confirmAgain() {
+		descriptionVersion++;
+	}
+
+	int descriptionVersion() {
+		return descriptionVersion;
+	}
+
 	@Column(nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -101,6 +113,27 @@ public class Ticket {
 		ticket.faultReport = report;
 		ticket.usagePeriod = period;
 		return ticket;
+	}
+
+	/** Ticket de uma avaria comunicada pela bicicleta; sem período se ela não estava em viagem (SCRUM-300). */
+	static Ticket detected(Bicycle bicycle, UsagePeriod period, String description, Instant createdAt, Duration sla) {
+		Ticket ticket = new Ticket(bicycle, TicketType.AVARIA, TicketOrigin.TELEMETRIA, description, createdAt, sla);
+		ticket.usagePeriod = period;
+		return ticket;
+	}
+
+	/** Junta outra avaria à descrição, se ainda não estiver lá. Falso se não couber. */
+	boolean addToDescription(String problem) {
+		if (description.contains(problem)) {
+			return true;
+		}
+		String extended = description + "\nTambém: " + problem;
+		if (extended.length() > MAX_DESCRIPTION) {
+			return false;
+		}
+		this.description = extended;
+		descriptionVersion++;
+		return true;
 	}
 
 	/** Atribui ou reatribui: um ticket em curso tem sempre exatamente um responsável. */

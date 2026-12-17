@@ -54,10 +54,14 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
 						.requestMatchers("/api/users/me").authenticated()
 						.requestMatchers("/api/users/**").hasRole(Role.ADMIN.name())
+						// Tarifas (US-ADM-04): qualquer conta consulta; só o administrador altera
+						.requestMatchers(HttpMethod.GET, "/api/pricing").authenticated()
+						.requestMatchers("/api/pricing").hasRole(Role.ADMIN.name())
+						.requestMatchers("/api/admin/**").hasRole(Role.ADMIN.name())
 						.requestMatchers("/api/reservations/**").hasRole(Role.COURIER.name())
-						// Levantamento, viagem e reporte de avaria (US-EST-08)
-						.requestMatchers("/api/rides/**", "/api/fault-reports").hasRole(Role.COURIER.name())
-            .requestMatchers(HttpMethod.GET, "/api/hubs/availability").authenticated()
+						.requestMatchers("/api/rides/**", "/api/payments/**", "/api/fault-reports").hasRole(Role.COURIER.name())
+						.requestMatchers("/api/pickup-reviews/**").hasAnyRole(Role.ADMIN.name(), Role.OPERATOR.name())
+            .requestMatchers(HttpMethod.GET, "/api/hubs/availability", "/api/hubs/availability/replacements").authenticated()
 						// Frota (US-ADM-01): o administrador gere; o operador consulta e, no rebalanceamento
 						// (US-OP-03), move bicicletas e regista a bateria. Esta regra tem de vir antes da geral.
 						.requestMatchers(HttpMethod.PATCH, "/api/bicycles/*/hub", "/api/bicycles/*/battery")
@@ -73,7 +77,13 @@ public class SecurityConfig {
 						.hasRole(Role.OPERATOR.name())
 						.requestMatchers("/api/tickets/**").hasRole(Role.ADMIN.name())
 						.anyRequest().authenticated())
+				// 401 e 403 com o mesmo corpo application/problem+json do resto da API
+				.exceptionHandling(errors -> errors
+						.authenticationEntryPoint(ProblemSecurityResponses.authenticationEntryPoint())
+						.accessDeniedHandler(ProblemSecurityResponses.accessDeniedHandler()))
 				.oauth2ResourceServer(server -> server
+						.authenticationEntryPoint(ProblemSecurityResponses.authenticationEntryPoint())
+						.accessDeniedHandler(ProblemSecurityResponses.accessDeniedHandler())
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> authenticate(token, users))))
 				.build();
 	}

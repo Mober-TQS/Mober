@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.maintenance;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -26,20 +28,42 @@ import pt.ua.tqs.mober.user.UserRepository;
 @Service
 class TicketService {
 
-	record Assignee(Long id, String name) {
+	@Schema(name = "TicketAssignee", description = "Operador responsável pelo ticket")
+	record Assignee(
+			@Schema(description = "Identificador do operador") Long id,
+			@Schema(description = "Nome do operador") String name) {
 	}
 
-	record Reporter(Long id, String name) {
+	@Schema(name = "TicketReporter", description = "Estafeta que reportou a avaria")
+	record Reporter(
+			@Schema(description = "Identificador do estafeta") Long id,
+			@Schema(description = "Nome do estafeta") String name) {
 	}
 
 	/**
 	 * O hub é o atual da bicicleta: fica vazio se ela estiver fora de um hub. Quem reportou e a localização só existem
 	 * nos tickets que nasceram de um reporte.
 	 */
-	record TicketView(Long id, String fleetId, BicycleStatus bicycleStatus, String hubName, TicketType type,
-			TicketStatus status, TicketOrigin origin, String description, Instant createdAt, Instant dueAt,
-			Instant closedAt, SlaState sla, Assignee assignee, Reporter reporter, BigDecimal latitude,
-			BigDecimal longitude, String resolutionNotes) {
+	@Schema(description = "Ticket de manutenção")
+	record TicketView(
+			@Schema(description = "Identificador do ticket") Long id,
+			@Schema(description = "Bicicleta do ticket") String fleetId,
+			@Schema(description = "Estado atual da bicicleta") BicycleStatus bicycleStatus,
+			@Schema(description = "Hub atual da bicicleta; vazio se estiver fora de um hub") String hubName,
+			@Schema(description = "Tipo de ticket") TicketType type,
+			@Schema(description = "Estado do ticket") TicketStatus status,
+			@Schema(description = "Como o ticket foi criado") TicketOrigin origin,
+			@Schema(description = "Descrição do problema") String description,
+			@Schema(description = "Quando foi aberto") Instant createdAt,
+			@Schema(description = "Prazo do SLA") Instant dueAt,
+			@Schema(description = "Quando foi fechado; vazio se estiver aberto") Instant closedAt,
+			@Schema(description = "Situação face ao prazo") SlaState sla,
+			@Schema(description = "Operador responsável; vazio se não tiver") Assignee assignee,
+			@Schema(description = "Quem reportou; só nos tickets vindos de um reporte") Reporter reporter,
+			@Schema(description = "Latitude reportada; só nos tickets vindos de um reporte") BigDecimal latitude,
+			@Schema(description = "Longitude reportada; só nos tickets vindos de um reporte") BigDecimal longitude,
+			@Schema(description = "Notas do fecho") String resolutionNotes,
+			@Schema(description = "Versão da descrição, para recusar um fecho com dados desatualizados") int descriptionVersion) {
 	}
 
 	/** Tipos de ticket que impedem a bicicleta enquanto estão por concluir (BR-MAN-04, BR-MAN-15). */
@@ -142,6 +166,11 @@ class TicketService {
 	 */
 	@Transactional
 	TicketView close(Long ticketId, Long operatorId, String notes, String hubIdentifier) {
+		return close(ticketId, operatorId, notes, hubIdentifier, 0);
+	}
+
+	@Transactional
+	TicketView close(Long ticketId, Long operatorId, String notes, String hubIdentifier, int descriptionVersion) {
 		String fleetId = tickets.findBicycleFleetId(ticketId)
 				.orElseThrow(() -> new TicketException.NotFound("Ticket não encontrado"));
 		Bicycle bicycle = bicycles.lock(fleetId).orElseThrow();
@@ -161,6 +190,9 @@ class TicketService {
 			throw new TicketException.Conflict("Só operadores com a conta ativa fecham tickets");
 		}
 		Instant now = clock.instant();
+		if (ticket.descriptionVersion() != descriptionVersion) {
+			throw new TicketException.Conflict("A descrição mudou. Revê as avarias antes de fechar o ticket.");
+		}
 		ticket.resolve(notes.strip(), now);
 		if (!tickets.existsByBicycleAndIdNotAndTypeInAndStatusNot(bicycle, ticketId, BLOCKING_TYPES,
 				TicketStatus.CONCLUIDO)) {
@@ -195,6 +227,6 @@ class TicketService {
 				assignee == null ? null : new Assignee(assignee.getId(), assignee.getName()),
 				reporter == null ? null : new Reporter(reporter.getId(), reporter.getName()),
 				report == null ? null : report.getLatitude(), report == null ? null : report.getLongitude(),
-				ticket.getResolutionNotes());
+				ticket.getResolutionNotes(), ticket.descriptionVersion());
 	}
 }

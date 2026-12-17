@@ -1,7 +1,7 @@
 # Fleet telemetry simulator
 
 A separate service that simulates a fleet of light vehicles, publishes their telemetry over MQTT and
-accepts lock, unlock and ping commands, following the interface contract in
+accepts commands (lock, unlock, park, charging, repair and ping), following the interface contract in
 [contract/](contract/README.md). Any platform that implements the contract can consume it.
 
 ## Quick start
@@ -45,7 +45,7 @@ The broker connection is set with environment variables:
 | `SIMULATOR_MQTT_USERNAME` | empty | Username; empty connects without authentication |
 | `SIMULATOR_MQTT_PASSWORD` | empty | Password, used with the username |
 | `SIMULATOR_MQTT_CLIENT_ID` | generated | MQTT client id; must be unique per broker |
-| `SIMULATOR_SCENARIO_FILE` | `classpath:scenarios/ria-ride.yml` | Scenario file (hubs, vehicles, simulation parameters). Use `file:/config/scenario.yml` for a file mounted into the container. See [Example scenarios](#example-scenarios) for the ones shipped with the simulator |
+| `SIMULATOR_SCENARIO_FILE` | `classpath:scenarios/mober.yml` | Scenario file (hubs, vehicles, simulation parameters). Use `file:/config/scenario.yml` for a file mounted into the container. See [Example scenarios](#example-scenarios) for the ones shipped with the simulator |
 
 If the broker is unreachable or the connection drops, the simulator keeps retrying (from 1 s up to 2 min between attempts) and resends what it could not deliver.
 
@@ -64,12 +64,13 @@ rate, first tick immediately). On each tick every vehicle, in scenario order, pu
 telemetry message and then moves one interval forward. The first reading of a vehicle is its state
 in the scenario: parked and locked at its hub.
 
-A vehicle is always in one of three states:
+A vehicle is always in one of four states:
 
 | State | Reported as | Battery per interval |
 | --- | --- | --- |
-| Parked | `locked`, the hub's `hubId` and position, speed 0 | charges by `simulation.chargePercentPerMinute`, up to 100 % |
+| Parked | `locked`, the hub's `hubId` and position, speed 0 | charges by `simulation.chargePercentPerMinute`, up to 100 %, unless charging was turned off with `charge_off` |
 | Riding | `unlocked`, `hubId` null, speed `simulation.rideSpeedKmh` | drains by `simulation.drainPercentPerMinute`, down to 0 % |
+| Paused | `locked`, `hubId` null, speed 0 | does not change |
 | Waiting at a hub | `unlocked`, the hub's `hubId` and position, speed 0 | does not change |
 
 **Trips.** A trip goes from one hub to another hub at a different place, chosen at random. The
@@ -82,13 +83,14 @@ vehicle is at the destination hub's exact position. A trip starts in one of two 
   `simulation.tripProbability`. On arrival it is locked at the destination hub, and it is always
   reported parked at least once before it leaves again.
 - **Trips started by the platform**, with an `unlock` command (see below). On arrival the vehicle
-  waits at the destination hub, unlocked, until the platform sends `lock`.
+  rides on to another hub, and so on, until the platform sends `park` with the hub where the vehicle
+  was returned.
 
 A scenario with a single hub has no trips: a vehicle unlocked there waits at its own hub.
 
 **Faults.** A healthy vehicle gets a fault with `simulation.faultProbability` per tick; once raised,
-a fault stays for the rest of the run. A faulty vehicle does not start automatic trips and cannot
-be unlocked. The scenario can also script faults (`faults[]`, see below): a fault raised at a set
+a fault stays until the platform sends `clear_fault`. A faulty vehicle does not start a trip, but a
+paused trip can be resumed with a `WARNING` fault. The scenario can also script faults (`faults[]`, see below): a fault raised at a set
 time, optionally cleared after a set time. With no scripted fault and a `faultProbability` of 0,
 no fault ever happens.
 
@@ -121,7 +123,9 @@ Fault codes this simulator raises (the contract lets each simulator define its o
 
 **Reproducible runs.** All randomness (faults, trips and message ids) comes from one generator
 seeded with `simulation.seed`, and all time from one injected clock. Two runs with the same seed and
-scenario publish the same sequence of messages; only the timestamps follow the real clock. Commands
+scenario reproduce the same trips and faults. Timestamps follow the injected clock. Telemetry
+UUIDs also incorporate the publisher start time in milliseconds so a restart does not replay
+IDs already accepted by the platform. A fixed clock reproduces the IDs as well. Commands
 take part in the same sequence, so a run with commands repeats only if the same commands arrive
 between the same ticks. A scenario without trips (`tripProbability` 0) draws no random number for
 trips. The engine is tested without a broker and without real time.
@@ -132,13 +136,17 @@ The simulator subscribes to `fleet/{fleetId}/vehicles/+/commands/+` (QoS 1) and 
 command once, on `fleet/{fleetId}/vehicles/{vehicleId}/responses` (QoS 1, not retained), with the
 `commandId` of the command.
 
-| Command | Parked | Riding | Waiting at a hub |
-| --- | --- | --- | --- |
-| `unlock` | Starts a trip to another hub. A faulty vehicle is rejected with `VEHICLE_FAULT` | `COMPLETED`, nothing changes (an automatic trip is handed over to the platform: it waits for a lock on arrival) | `COMPLETED`, nothing changes |
-| `lock` | `COMPLETED`, nothing changes | Rejected with `NOT_AT_HUB`, except before the vehicle has moved away from the hub it left: then it is locked there | Locks the vehicle at that hub |
-| `ping` | `COMPLETED` | `COMPLETED` | `COMPLETED` |
+| Command | Parked | Riding | Paused | Waiting at a hub (no other hub to ride to) |
+| --- | --- | --- | --- | --- |
+| `unlock` | Starts a trip to another hub. A faulty vehicle is rejected with `VEHICLE_FAULT` | `COMPLETED`, nothing changes (an automatic trip is handed over to the platform: it no longer locks on arrival) | Resumes the trip where it stopped and publishes a `LOCK_CHANGED` event (`unlocked`). With a `CRITICAL` fault it is rejected with `VEHICLE_FAULT` | `COMPLETED`, nothing changes |
+| `lock` | `COMPLETED`, nothing changes | Between hubs, pauses the trip in place (temporary lock for a short stop) and publishes a `LOCK_CHANGED` event (`locked`); before the vehicle has moved away from the hub where it was unlocked, it is locked there | `COMPLETED`, nothing changes | Locks the vehicle at that hub |
+| `ping` | `COMPLETED` | `COMPLETED` | `COMPLETED` | `COMPLETED` |
+| `park` | Moves to the given hub | Ends the trip, locked at the given hub | Ends the trip, locked at the given hub | Locks the vehicle at the given hub |
 
-The next telemetry message of the vehicle shows the change.
+`charge_on`, `charge_off` and `clear_fault` work in every state. Charging starts on, and only matters
+while the vehicle is parked. None of these four publishes `LOCK_CHANGED`.
+
+The next telemetry message of the vehicle shows the change. A paused vehicle reports `lockState: locked`, speed 0, and keeps its position and battery until it is unlocked.
 
 - **Idempotent.** As the contract requires, unlocking an unlocked vehicle or locking a locked one
   changes nothing and is answered `COMPLETED`, so a platform can safely retry after a timeout.
@@ -148,10 +156,10 @@ The next telemetry message of the vehicle shows the change.
   | --- | --- |
   | `UNKNOWN_VEHICLE` | The vehicle is not in the scenario (any command) |
   | `EXPIRED` | The command was received after its `expiresAt`; it is not applied. At exactly `expiresAt` it is still on time |
-  | `NOT_AT_HUB` | A `lock` while the vehicle is between hubs |
-  | `VEHICLE_FAULT` | An `unlock` of a vehicle with an active fault |
+  | `VEHICLE_FAULT` | An `unlock` of a parked vehicle with an active fault, or of a paused one with a `CRITICAL` fault |
+  | `UNKNOWN_HUB` | A `park` at a hub that is not in the scenario, without its `position` |
 
-- **Invalid messages** (not JSON, missing or malformed `commandId`, `expiresAt` not in UTC, another
+- **Invalid messages** (not JSON, missing or malformed `commandId`, `expiresAt` not in UTC, a `park` without a valid `hubId`, another
   major `schemaVersion`, `fleetId`/`vehicleId` different from the topic, unknown command) get no
   response, since none can be built without a valid `commandId`. They are logged with the reason and
   dropped. Unknown fields and newer minor versions are accepted (tolerant reader).
@@ -216,7 +224,7 @@ breaks a rule, the simulator does not start and the log lists every problem with
 | `simulation.rideSpeedKmh` | Optional, default 15. Speed of a vehicle during a trip, greater than 0 |
 | `hubs[]` | `id`, `name`, `position` (`lat` -90 to 90, `lon` -180 to 180) |
 | `vehicles[]` | `id`, `type` (`E_BIKE` or `E_SCOOTER`), `hub` (an id from `hubs`), `battery` (0 to 100) |
-| `faults[]` | Optional. Scripted faults, each with `vehicle` (an id from `vehicles`), `code` (one of the fault codes above), `atSeconds` (zero or more) and optionally `clearAfterSeconds` (greater than 0; without it the fault stays for the rest of the run) |
+| `faults[]` | Optional. Scripted faults, each with `vehicle` (an id from `vehicles`), `code` (one of the fault codes above), `atSeconds` (zero or more) and optionally `clearAfterSeconds` (greater than 0; without it the fault stays until `clear_fault`) |
 | `generatedVehicles` | Optional. `count` (1 to 100000) and `idPrefix` (optional, default `vehicle`): generates that many vehicles, `{idPrefix}-0001` onwards, spread over the hubs in turn, alternating `E_BIKE` and `E_SCOOTER`, with batteries from 20 to 100 %. Deterministic (no random numbers). With it, `vehicles` becomes optional; both can be used together, the listed vehicles first |
 
 Identifiers match `[A-Za-z0-9_-]{1,64}` and are unique within hubs and within vehicles. The vehicle
@@ -228,7 +236,9 @@ Select one with `SIMULATOR_SCENARIO_FILE=classpath:scenarios/<file>`.
 
 | File | What it shows |
 | --- | --- |
-| `ria-ride.yml` (default) | 6 hubs in Aveiro and 20 parked vehicles, with batteries of 19, 20 and 21 % around the minimum battery to book (rule BR1) and rare faults. Vehicles move only when the platform unlocks them |
+| `mober.yml` (default) | 6 hubs in Aveiro and 20 electric courier bikes, without scheduled faults. |
+| `mober-demo.yml` | Same fleet with brake wear at 40 s and battery overheating at 80 s. |
+| `ria-ride.yml` | 6 hubs in Aveiro and 20 parked vehicles, with batteries of 19, 20 and 21 % around the minimum battery to book (rule BR1) and rare faults. Vehicles move only when the platform unlocks them |
 | `ria-ride-charging.yml` | The same fleet with a fast charge rate, to watch the batteries rise to 100 % |
 | `ria-ride-trips.yml` | The same fleet riding between hubs on its own, to watch vehicles move on a map: the first one leaves within seconds and reaches another hub in about 2 minutes |
 | `ria-ride-faults.yml` | The same fleet with no random faults and three scripted ones (brake wear, a battery overheat that stays, a flat tyre), to test maintenance flows: each appears in the telemetry and as a `FAULT_RAISED` event, and two are cleared with a `FAULT_CLEARED` event |

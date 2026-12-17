@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 		"mober.admin.email=" + UserSteps.ADMIN_EMAIL,
 		"mober.admin.password=" + UserSteps.PASSWORD })
 @AutoConfigureMockMvc
-@Import(TestDatabaseConfig.class)
+@Import({TestDatabaseConfig.class, pt.ua.tqs.mober.fleet.PickupMqttTestConfig.class})
 public class UserSteps {
 
 	static final String ADMIN_EMAIL = "admin@mober.test";

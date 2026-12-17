@@ -72,6 +72,80 @@ class CommandServiceTest {
           clock,
           simulationThread::add);
 
+  @Test
+  void delayedParkCannotInterruptANewerPickup() {
+    var park =
+        new VehicleCommand(
+            "fleet-01",
+            "bike-0001",
+            CommandName.PARK,
+            UUID.randomUUID(),
+            DEADLINE,
+            new ParkingSpot("hub-02", HUB_02),
+            null,
+            2L);
+    var pickup =
+        new VehicleCommand(
+            "fleet-01",
+            "bike-0001",
+            CommandName.UNLOCK,
+            UUID.randomUUID(),
+            DEADLINE,
+            null,
+            null,
+            3L);
+    submitAndRun(park);
+    submitAndRun(pickup);
+    submitAndRun(park);
+    assertThat(responses.getLast().outcome().reason()).isEqualTo("STALE_MOVEMENT");
+    engine.tick();
+    assertThat(telemetry.getLast().lockState()).isEqualTo(LockState.UNLOCKED);
+    assertThat(telemetry.getLast().position()).contains(HUB_02);
+  }
+
+  @Test
+  void unversionedParkCannotOverrideAPickupButInRideUnlockStillWorks() {
+    submitAndRun(
+        new VehicleCommand(
+            "fleet-01",
+            "bike-0001",
+            CommandName.UNLOCK,
+            UUID.randomUUID(),
+            DEADLINE,
+            null,
+            null,
+            3L));
+    submitAndRun(
+        new VehicleCommand(
+            "fleet-01",
+            "bike-0001",
+            CommandName.PARK,
+            UUID.randomUUID(),
+            DEADLINE,
+            new ParkingSpot("hub-02", HUB_02)));
+    assertThat(responses.getLast().outcome().reason()).isEqualTo("STALE_MOVEMENT");
+    submitAndRun(command(CommandName.UNLOCK, "bike-0001"));
+    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.completed());
+  }
+
+  @Test
+  void batteryCommandChangesTelemetry() {
+    submitAndRun(
+        new VehicleCommand(
+            "fleet-01",
+            "bike-0001",
+            CommandName.SET_BATTERY,
+            UUID.randomUUID(),
+            DEADLINE,
+            null,
+            null,
+            null,
+            new BatteryReplacement(77, 3)));
+    engine.tick();
+    assertThat(lastTelemetry().batteryPercent()).isEqualTo(77);
+    assertThat(lastTelemetry().batteryVersion()).isEqualTo(3);
+  }
+
   private VehicleCommand command(CommandName name, String vehicleId) {
     commandSequence++;
     return new VehicleCommand("fleet-01", vehicleId, name, new UUID(0, commandSequence), DEADLINE);
@@ -132,13 +206,17 @@ class CommandServiceTest {
   }
 
   @Test
-  void lockBetweenHubs_isRejectedWithNotAtHub() {
+  void lockBetweenHubs_isCompleted_andPausesTheVehicle() {
     submitAndRun(command(CommandName.UNLOCK, "bike-0001"));
     engine.tick();
 
     submitAndRun(command(CommandName.LOCK, "bike-0001"));
+    engine.tick();
 
-    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.rejected("NOT_AT_HUB"));
+    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.completed());
+    assertThat(lastTelemetry().lockState()).isEqualTo(LockState.LOCKED);
+    assertThat(lastTelemetry().hubId()).isEmpty();
+    assertThat(lastTelemetry().speedKmh()).contains(0.0);
   }
 
   @Test
@@ -148,6 +226,43 @@ class CommandServiceTest {
 
     assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.completed());
     assertThat(lastTelemetry().lockState()).isEqualTo(LockState.LOCKED);
+  }
+
+  @Test
+  void park_isCompleted_andTheNextTelemetryShowsTheVehicleAtThatHub() {
+    submitAndRun(command(CommandName.UNLOCK, "bike-0001"));
+    engine.tick();
+
+    submitAndRun(
+        new VehicleCommand(
+            "fleet-01",
+            "bike-0001",
+            CommandName.PARK,
+            new UUID(1, 1),
+            DEADLINE,
+            new ParkingSpot("hub-02", null)));
+    engine.tick();
+
+    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.completed());
+    assertThat(lastTelemetry().hubId()).contains("hub-02");
+  }
+
+  @Test
+  void chargeOffAndChargeOn_areCompleted_andShowInTheTelemetry() {
+    submitAndRun(command(CommandName.CHARGE_OFF, "bike-0001"));
+    engine.tick();
+    assertThat(lastTelemetry().chargingEnabled()).contains(false);
+
+    submitAndRun(command(CommandName.CHARGE_ON, "bike-0001"));
+    engine.tick();
+    assertThat(lastTelemetry().chargingEnabled()).contains(true);
+  }
+
+  @Test
+  void clearFault_isCompleted() {
+    submitAndRun(command(CommandName.CLEAR_FAULT, "bike-0001"));
+
+    assertThat(responses.getLast().outcome()).isEqualTo(CommandOutcome.completed());
   }
 
   @Test

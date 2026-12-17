@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -14,7 +15,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.TelemetryReading;
+import pt.ua.tqs.mober.fleet.VehicleFault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -142,6 +145,128 @@ class TelemetryMessageParserTest {
 		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", null)).isEmpty();
 	}
 
+	@Test
+	void extractsMessageIdAndOptionalPositionWhenPresent() throws IOException {
+		TelemetryReading reading = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				Files.readString(EXAMPLES.resolve("valid").resolve("telemetry-moving-no-hub.json"))).orElseThrow();
+
+		assertThat(reading.messageId()).isEqualTo(UUID.fromString("2f6b8d10-9c3e-4b7a-a5d4-6e1f0c2b3a11"));
+		assertThat(reading.lat()).isEqualTo(40.6412);
+		assertThat(reading.lon()).isEqualTo(-8.6501);
+	}
+
+	@Test
+	void returnsNullCoordinatesWhenPositionIsNullOrAbsent() {
+		String payloadWithNullPosition = message("fleet-01", "bike-0042");
+		TelemetryReading readingNullPos = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				payloadWithNullPosition).orElseThrow();
+		assertThat(readingNullPos.messageId()).isEqualTo(UUID.fromString("7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01"));
+		assertThat(readingNullPos.lat()).isNull();
+		assertThat(readingNullPos.lon()).isNull();
+
+		String payloadWithoutPosition = """
+				{"schemaVersion": "1.0.0", "messageId": "8d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a02", "type": "telemetry",
+				 "timestamp": "2026-11-10T10:00:00Z", "fleetId": "fleet-01", "vehicleId": "bike-0042",
+				 "data": {"batteryPercent": 80}}""";
+		TelemetryReading readingNoPos = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				payloadWithoutPosition).orElseThrow();
+		assertThat(readingNoPos.messageId()).isEqualTo(UUID.fromString("8d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a02"));
+		assertThat(readingNoPos.lat()).isNull();
+		assertThat(readingNoPos.lon()).isNull();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"{\"schemaVersion\": \"1.0.0\", \"type\": \"telemetry\", \"fleetId\": \"fleet-01\", \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}",
+			"{\"schemaVersion\": \"1.0.0\", \"messageId\": \"   \", \"type\": \"telemetry\", \"fleetId\": \"fleet-01\", \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}",
+			"{\"schemaVersion\": \"1.0.0\", \"messageId\": 123, \"type\": \"telemetry\", \"fleetId\": \"fleet-01\", \"vehicleId\": \"bike-0042\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"data\": {\"batteryPercent\": 50}}" })
+	void aMessageWithMissingBlankOrNonStringMessageIdIsIgnored(String payload) {
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload)).isEmpty();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"", "invalid", "1-2-3-4-5"})
+	void rejectsMalformedMessageId(String id) {
+		String payload = message("fleet-01", "bike-0042").replace("7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", id);
+		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload)).isEmpty();
+	}
+
+	@Test
+	void readsWhereTheBicycleIsAndWhetherItChargesAndItsFault() throws IOException {
+		TelemetryReading parked = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				Files.readString(EXAMPLES.resolve("valid").resolve("telemetry-in-hub-not-charging.json"))).orElseThrow();
+		assertThat(parked.hubId()).isEqualTo("hub-03");
+		assertThat(parked.chargingEnabled()).isFalse();
+		assertThat(parked.faultCode()).isNull();
+
+		TelemetryReading faulty = parser.parse("fleet/fleet-01/vehicles/scooter-0007/telemetry",
+				Files.readString(EXAMPLES.resolve("valid").resolve("telemetry-hub-only-with-fault.json"))).orElseThrow();
+		assertThat(faulty.faultCode()).isEqualTo("BRAKE_WEAR");
+		assertThat(faulty.chargingEnabled()).as("campo do contrato 1.1.0, ausente numa mensagem 1.0.0").isNull();
+	}
+
+	/** Um campo secundário estragado não deita fora a leitura da bateria. */
+	@Test
+	void malformedOptionalFieldsAreReadAsUnknown() {
+		String payload = message("fleet-01", "bike-0042").replace("\"hubId\": \"hub-forum\"", "\"hubId\": 3")
+				.replace("\"faultCode\": null", "\"faultCode\": \"não é um código\", \"chargingEnabled\": \"sim\"");
+
+		TelemetryReading reading = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload).orElseThrow();
+
+		assertThat(reading.batteryPercent()).isEqualByComparingTo("78.5");
+		assertThat(reading.hubId()).isNull();
+		assertThat(reading.faultCode()).isNull();
+		assertThat(reading.chargingEnabled()).isNull();
+	}
+
+	// ---- eventos (SCRUM-300) ----
+
+	private static final String EVENTS = "fleet/fleet-01/vehicles/bike-0042/events";
+
+	@Test
+	void aRaisedFaultGivesTheBicycleTheCodeAndTheSeverity() throws IOException {
+		String warning = Files.readString(EXAMPLES.resolve("valid").resolve("event-fault-raised.json"));
+
+		assertThat(parser.parseFault(EVENTS, warning))
+				.contains(new VehicleFault("bike-0042", "BRAKE_WEAR", false, Instant.parse("2026-11-10T10:05:12Z")));
+		assertThat(parser.parseFault(EVENTS, warning.replace("WARNING", "CRITICAL")))
+				.hasValueSatisfying(fault -> assertThat(fault.critical()).isTrue());
+	}
+
+	/** O fim da avaria vê-se na telemetria; os outros eventos não interessam à frota. */
+	@ParameterizedTest
+	@ValueSource(strings = { "event-fault-cleared.json", "event-lock-changed.json", "event-unknown-type-from-newer-minor.json",
+			"telemetry-in-hub.json" })
+	void otherMessagesAreNotFaults(String file) throws IOException {
+		assertThat(parser.parseFault(EVENTS, Files.readString(EXAMPLES.resolve("valid").resolve(file)))).isEmpty();
+	}
+
+	@Test
+	void aFaultFromTheWrongTopicOrWithoutACodeIsIgnored() throws IOException {
+		String raised = Files.readString(EXAMPLES.resolve("valid").resolve("event-fault-raised.json"));
+
+		assertThat(parser.parseFault("fleet/fleet-01/vehicles/bike-0042/telemetry", raised)).isEmpty();
+		assertThat(parser.parseFault("fleet/fleet-01/vehicles/other-bike/events", raised)).isEmpty();
+		assertThat(parser.parseFault(EVENTS, raised.replace("\"BRAKE_WEAR\"", "null"))).isEmpty();
+		assertThat(parser.parseFault(EVENTS, "isto não é json")).isEmpty();
+		assertThat(parser.parseFault(EVENTS, null)).isEmpty();
+	}
+
+	@Test
+	void parsesOptionalLockStateWhenPresentAndReturnsNullWhenAbsent() {
+		String topic = "fleet/fleet-01/vehicles/bike-0042/telemetry";
+		TelemetryReading locked = parser.parse(topic, message("fleet-01", "bike-0042")).orElseThrow();
+		assertThat(locked.lockState()).isEqualTo(Bicycle.LockState.LOCKED);
+
+		TelemetryReading unlocked = parser.parse(topic,
+				message("fleet-01", "bike-0042").replace("\"locked\"", "\"unlocked\"")).orElseThrow();
+		assertThat(unlocked.lockState()).isEqualTo(Bicycle.LockState.UNLOCKED);
+
+		TelemetryReading absent = parser.parse(topic,
+				message("fleet-01", "bike-0042").replace("\"lockState\": \"locked\", ", "")).orElseThrow();
+		assertThat(absent.lockState()).isNull();
+	}
+
 	static String message(String fleetId, String vehicleId) {
 		return """
 				{"schemaVersion": "1.0.0", "messageId": "7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", "type": "telemetry",
@@ -152,9 +277,9 @@ class TelemetryMessageParserTest {
 
 	static String message(String schemaVersion, String type, String vehicleId, String battery, String timestamp) {
 		return """
-				{"schemaVersion": "%s", "messageId": "7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", "type": "%s",
+				{"schemaVersion": "%s", "messageId": "%s", "type": "%s",
 				 "timestamp": "%s", "fleetId": "mober-fleet-01", "vehicleId": "%s",
 				 "data": {"batteryPercent": %s, "lockState": "locked", "position": null, "hubId": "hub-forum", "faultCode": null}}"""
-				.formatted(schemaVersion, type, timestamp, vehicleId, battery);
+				.formatted(schemaVersion, java.util.UUID.randomUUID(), type, timestamp, vehicleId, battery);
 	}
 }
