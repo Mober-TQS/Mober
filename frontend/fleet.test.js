@@ -13,6 +13,10 @@ const hub = (identifier, changes = {}) => ({
   identifier, name: `Hub ${identifier}`, latitude: 40.64, longitude: -8.65, capacity: 4,
   active: true, occupied: 1, freeSlots: 3, eligibleBicycles: 1, ...changes,
 });
+const review = (requestId, fleetId, changes = {}) => ({
+  requestId, bicycleFleetId: fleetId, hub: { identifier: "forum", name: "Fórum" }, createdAt: "2026-12-10T10:00:00Z",
+  ...changes,
+});
 const bike = (fleetId, changes = {}) => ({
   fleetId, hubIdentifier: "forum", status: "DISPONIVEL", batteryPercent: 80, eligibleForBooking: true, ...changes,
 });
@@ -23,7 +27,7 @@ test.afterEach(() => { while (openWindows.length) openWindows.pop().close(); });
 
 /** Abre a página com a frota dada. `fleet` pode mudar a meio do teste, como se outra pessoa a alterasse. */
 async function setup({ role = "ADMIN", loggedIn = true, hubs = [hub("forum"), hub("estacao")],
-  bikes = [bike("bike-1")], write = () => response(200, {}) } = {}) {
+  bikes = [bike("bike-1")], reviews = [], write = () => response(200, {}) } = {}) {
   // O jsdom não navega: cada redirecionamento chega aqui como "not implemented"
   const redirects = [];
   const virtualConsole = new VirtualConsole();
@@ -36,12 +40,13 @@ async function setup({ role = "ADMIN", loggedIn = true, hubs = [hub("forum"), hu
     window.sessionStorage.setItem("mober-session",
       JSON.stringify({ token: "test-token", user: { id: 9, name: "Helena", role } }));
 
-  const fleet = { hubs, bikes };
+  const fleet = { hubs, bikes, reviews };
   const calls = [];
   window.fetch = async (url, options = {}) => {
     const call = { method: options.method || "GET", url: String(url), body: options.body && JSON.parse(options.body) };
     calls.push(call);
     if (call.method !== "GET") return write(call);
+    if (call.url === "/api/pickup-reviews") return response(200, fleet.reviews);
     return response(200, call.url === "/api/hubs" ? fleet.hubs : fleet.bikes);
   };
   globalThis.Mober = window.eval(`${apiScript};Mober`);
@@ -369,7 +374,7 @@ test("uma falha do servidor mantém o painel e o que foi escrito, para tentar de
   assert.match($("manage-msg").textContent, /Serviço indisponível/);
   assert.equal($("battery-percent").value, "95");
   assert.equal($("battery-submit").disabled, false);
-  assert.equal(calls.filter((call) => call.method === "GET").length, 2); // não voltou a pedir as listas
+  assert.equal(calls.filter((call) => call.method === "GET").length, 3); // não voltou a pedir as listas
 });
 
 test("um registo recusado não apaga o que foi escrito", async () => {
@@ -453,4 +458,91 @@ test("se a frota não carregar mostra o erro, e Atualizar tenta outra vez", asyn
   assert.equal($("load-msg").textContent, "");
   assert.equal(rows("hubs-body").length, 2);
   assert.equal($("f-hub").value, "estacao"); // o filtro mantém-se
+});
+
+// ---------- Levantamentos por verificar ----------
+
+const reviewButton = ($, attribute, requestId) => $("reviews-body").querySelector(`button[${attribute}="${requestId}"]`);
+
+test("lista os levantamentos por verificar com a bicicleta, o posto e a hora do pedido", async () => {
+  for (const role of ["ADMIN", "OPERATOR"]) {
+    const { $, rows } = await setup({
+      role, reviews: [review("r-1", "bike-7"), review("r-2", "bike-8", { hub: null })],
+    });
+
+    assert.equal($("reviews-count").textContent, "2", role);
+    const [first, second] = rows("reviews-body");
+    assert.match(first, /bike-7.*Fórum.*Confirmar bloqueio/);
+    assert.match(second, /bike-8.*Fora de um hub/);
+  }
+});
+
+test("sem levantamentos por verificar a lista diz que está vazia", async () => {
+  const { $, rows } = await setup();
+
+  assert.equal($("reviews-count").textContent, "0");
+  assert.deepEqual(rows("reviews-body"), ["Nenhum levantamento por verificar."]);
+});
+
+test("confirmar o bloqueio pede confirmação, envia o pedido e atualiza as listas", async () => {
+  const page = await setup({
+    reviews: [review("r-1", "bike-7")],
+    write: () => {
+      page.fleet.reviews = [];
+      return response(204);
+    },
+  });
+  const { $, rows, writes } = page;
+
+  reviewButton($, "data-review", "r-1").click();
+  assert.equal(writes().length, 0); // primeiro pergunta
+  reviewButton($, "data-review-yes", "r-1").click();
+  await flush();
+
+  assert.deepEqual(writes().map((call) => [call.method, call.url]),
+    [["POST", "/api/pickup-reviews/r-1/confirm-secured"]]);
+  assert.match($("reviews-msg").textContent, /bike-7 confirmado/);
+  assert.deepEqual(rows("reviews-body"), ["Nenhum levantamento por verificar."]);
+});
+
+test("cancelar a confirmação do bloqueio não envia nada", async () => {
+  const { $, writes } = await setup({ reviews: [review("r-1", "bike-7")] });
+
+  reviewButton($, "data-review", "r-1").click();
+  reviewButton($, "data-review-no", "r-1").click();
+
+  assert.equal(writes().length, 0);
+  assert.ok(reviewButton($, "data-review", "r-1"));
+});
+
+test("uma recusa da confirmação mostra o motivo e a lista atualizada", async () => {
+  const page = await setup({
+    reviews: [review("r-1", "bike-7")],
+    write: () => {
+      page.fleet.reviews = [];
+      return refuse("O levantamento não aguarda revisão manual.")();
+    },
+  });
+  const { $, rows } = page;
+
+  reviewButton($, "data-review", "r-1").click();
+  reviewButton($, "data-review-yes", "r-1").click();
+  await flush();
+
+  assert.match($("reviews-msg").textContent, /não aguarda revisão manual/);
+  assert.match($("reviews-msg").className, /\berror\b/);
+  assert.deepEqual(rows("reviews-body"), ["Nenhum levantamento por verificar."]);
+});
+
+test("se os levantamentos por verificar não carregarem, a frota aparece na mesma", async () => {
+  const { $, window, rows } = await setup();
+  const working = window.fetch;
+  window.fetch = async (url, options) =>
+    String(url) === "/api/pickup-reviews" ? response(503) : working(url, options);
+  $("reload-btn").click();
+  await flush();
+
+  assert.match($("reviews-msg").textContent, /Não foi possível carregar os levantamentos por verificar/);
+  assert.equal($("load-msg").textContent, "");
+  assert.equal(rows("hubs-body").length, 2);
 });

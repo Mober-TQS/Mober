@@ -43,11 +43,11 @@ function setup({ expiresIn, refresh = () => response(200, renewed) }) {
 test("a menos de 1 h do fim, a sessão é renovada antes do pedido e o pedido já usa o token novo", async () => {
   const { Mober, calls } = setup({ expiresIn: 30 * 60 * 1000 });
 
-  await Mober.api.status();
+  await Mober.api.me();
 
   assert.deepEqual(calls, [
     { url: "/api/auth/refresh", token: "Bearer old-token" },
-    { url: "/api/status", token: "Bearer new-token" },
+    { url: "/api/users/me", token: "Bearer new-token" },
   ]);
   assert.equal(Mober.getSession().token, "new-token");
   assert.equal(Mober.getSession().expiresAt, renewed.expiresAt);
@@ -56,16 +56,16 @@ test("a menos de 1 h do fim, a sessão é renovada antes do pedido e o pedido j�
 test("com mais de 1 h pela frente, a sessão não é renovada", async () => {
   const { Mober, calls } = setup({ expiresIn: 5 * HOUR });
 
-  await Mober.api.status();
+  await Mober.api.me();
 
-  assert.deepEqual(calls, [{ url: "/api/status", token: "Bearer old-token" }]);
+  assert.deepEqual(calls, [{ url: "/api/users/me", token: "Bearer old-token" }]);
   assert.equal(Mober.getSession().token, "old-token");
 });
 
 test("pedidos em paralelo partilham uma única renovação", async () => {
   const { Mober, calls } = setup({ expiresIn: 10 * 60 * 1000 });
 
-  await Promise.all([Mober.api.status(), Mober.api.me(), Mober.api.status()]);
+  await Promise.all([Mober.api.me(), Mober.api.pricing(), Mober.api.me()]);
 
   assert.equal(calls.filter((c) => c.url === "/api/auth/refresh").length, 1);
   assert.equal(calls.length, 4);
@@ -75,7 +75,7 @@ test("pedidos em paralelo partilham uma única renovação", async () => {
 test("se a renovação for recusada (401), a sessão termina e o pedido não chega a ser feito", async () => {
   const { Mober, calls, redirects } = setup({ expiresIn: 10 * 60 * 1000, refresh: () => response(401, {}) });
 
-  await assert.rejects(Mober.api.status(), /sessão expirou/);
+  await assert.rejects(Mober.api.me(), /sessão expirou/);
 
   assert.deepEqual(calls.map((c) => c.url), ["/api/auth/refresh"]);
   assert.equal(Mober.getSession(), null);
@@ -86,9 +86,9 @@ test("se a renovação for recusada (401), a sessão termina e o pedido não che
 test("se a renovação falhar por outro motivo, o pedido segue com o token atual", async () => {
   const { Mober, calls } = setup({ expiresIn: 10 * 60 * 1000, refresh: () => response(503, {}) });
 
-  await Mober.api.status();
+  await Mober.api.me();
 
-  assert.deepEqual(calls.map((c) => c.url), ["/api/auth/refresh", "/api/status"]);
+  assert.deepEqual(calls.map((c) => c.url), ["/api/auth/refresh", "/api/users/me"]);
   assert.equal(calls[1].token, "Bearer old-token");
   assert.equal(Mober.getSession().token, "old-token");
 });

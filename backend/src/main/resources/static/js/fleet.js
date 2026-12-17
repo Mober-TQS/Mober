@@ -4,7 +4,7 @@
  */
 export {}; // é um módulo, mesmo sem exportar nada: os testes importam-no
 
-const { api, el, showMsg } = Mober;
+const { api, el, formatDate, showMsg } = Mober;
 const $ = (id) => document.getElementById(id);
 
 const STATUSES = {
@@ -24,6 +24,9 @@ const ACTIONS = {
 let hubs = [];
 let bikes = [];
 let managed = null; // a bicicleta aberta no painel, tal como a página a mostra
+let reviews = [];
+let confirming = null; // o requestId do levantamento cuja confirmação está a ser pedida
+let reviewBusy = false;
 
 Mober.renderNav("fleet.html");
 const session = Mober.requireRole("ADMIN", "OPERATOR");
@@ -97,7 +100,12 @@ function hubRow(hub) {
     el("td", {}, hub.eligibleBicycles));
 }
 
-async function reload() {
+/** Atualiza a frota e os levantamentos por verificar; cada lista mostra o seu próprio erro. */
+function reload() {
+  return Promise.all([loadFleet(), loadReviews()]);
+}
+
+async function loadFleet() {
   try {
     const [newHubs, newBikes] = await Promise.all([api.listHubs(), api.listBicycles()]);
     hubs = newHubs.sort((a, b) => compare(a.name, b.name));
@@ -109,6 +117,74 @@ async function reload() {
     showMsg("load-msg", "");
   } catch (e) {
     showMsg("load-msg", `Não foi possível carregar a frota: ${e.message}`);
+  }
+}
+
+// ---------- Levantamentos por verificar (MANUAL_REVIEW) ----------
+
+function reviewActions(review) {
+  const label = `bicicleta ${review.bicycleFleetId}`;
+  if (confirming !== review.requestId) {
+    return el("button", {
+      type: "button", class: "ghost", "data-review": review.requestId, "aria-label": `Confirmar bloqueio da ${label}`,
+      disabled: reviewBusy || undefined, onclick: () => askToConfirm(review.requestId),
+    }, "Confirmar bloqueio");
+  }
+  return el("div", { class: "actions" },
+    el("span", {}, "Está no posto e bloqueada?"),
+    el("button", {
+      type: "button", "data-review-yes": review.requestId, "aria-label": `Sim, libertar a ${label}`,
+      disabled: reviewBusy || undefined, onclick: () => confirmSecured(review),
+    }, "Sim, libertar"),
+    el("button", {
+      type: "button", class: "ghost", "data-review-no": review.requestId, disabled: reviewBusy || undefined,
+      onclick: () => askToConfirm(null),
+    }, "Cancelar"));
+}
+
+function reviewRow(review) {
+  return el("tr", {},
+    el("td", {}, el("strong", {}, review.bicycleFleetId)),
+    el("td", {}, review.hub ? review.hub.name : "Fora de um hub"),
+    el("td", {}, formatDate(review.createdAt)),
+    el("td", {}, reviewActions(review)));
+}
+
+function renderReviews() {
+  $("reviews-count").textContent = reviews.length;
+  fillTable("reviews-body", reviews.map(reviewRow), 4, "Nenhum levantamento por verificar.");
+}
+
+function askToConfirm(requestId) {
+  if (reviewBusy) return;
+  confirming = requestId;
+  renderReviews();
+}
+
+async function loadReviews() {
+  try {
+    reviews = await api.listPickupReviews();
+    if (!reviews.some((review) => review.requestId === confirming)) confirming = null;
+    renderReviews();
+  } catch (e) {
+    showMsg("reviews-msg", `Não foi possível carregar os levantamentos por verificar: ${e.message}`);
+  }
+}
+
+/** Só depois de verificar no posto: liberta a bicicleta e a caução, e não se pode desfazer. */
+async function confirmSecured({ requestId, bicycleFleetId }) {
+  reviewBusy = true;
+  renderReviews();
+  showMsg("reviews-msg", "");
+  try {
+    await api.confirmPickupSecured(requestId);
+    confirming = null;
+    showMsg("reviews-msg", `Bloqueio da bicicleta ${bicycleFleetId} confirmado: a bicicleta e a caução foram libertadas.`, true);
+  } catch (e) {
+    showMsg("reviews-msg", e.message);
+  } finally {
+    reviewBusy = false;
+    await reload();
   }
 }
 

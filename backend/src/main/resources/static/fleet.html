@@ -37,6 +37,21 @@
     </div>
   </div>
 
+  <section class="card" id="reviews-card" aria-labelledby="reviews-title">
+    <h2 id="reviews-title" tabindex="-1">Levantamentos por verificar (<span id="reviews-count">0</span>)</h2>
+    <p class="muted">O desbloqueio destas bicicletas ficou por confirmar. Confirma no posto que a bicicleta está lá e bloqueada:
+      só então a bicicleta volta a estar disponível e a caução do estafeta é libertada.</p>
+    <div id="reviews-msg" class="msg" role="status" aria-live="polite"></div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Bicicleta</th><th>Posto de levantamento</th><th>Pedido em</th><th>Ações</th></tr>
+        </thead>
+        <tbody id="reviews-body"><tr><td colspan="4" class="muted">A carregar…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
   <section class="card" id="manage-card" aria-labelledby="manage-title" hidden>
     <div class="toolbar">
       <h2 id="manage-title" tabindex="-1">Gerir bicicleta</h2>
