@@ -1,0 +1,53 @@
+name: Simulator CI
+
+on: [push, pull_request]
+
+jobs:
+  simulator:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: simulator/pom.xml
+
+      # Unitários, integração (Testcontainers), cobertura mínima de 90 % e formatação.
+      # Nos PRs corre também o mutation testing (PIT, mínimo de 80 %), que é mais lento.
+      - name: Build and test simulator
+        working-directory: simulator
+        run: ./mvnw --batch-mode --no-transfer-progress clean verify ${{ github.event_name == 'pull_request' && '-Pmutation' || '' }}
+
+      # Os testes de contrato (@Tag("contract")) ficam fora da execução normal
+      - name: Contract tests
+        working-directory: simulator
+        run: ./mvnw --batch-mode --no-transfer-progress test -Pcontract
+
+      - name: Authenticate with SonarQube Cloud
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        uses: SonarSource/sonarqube-auth-action@v1.2
+        id: auth
+
+      - name: Analyze simulator and check Quality Gate
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        with:
+          projectBaseDir: simulator
+          args: >
+            -Dsonar.organization=mober-tqs
+            -Dsonar.projectKey=Mober-TQS_Mober-simulator
+            -Dsonar.sources=src/main,pom.xml
+            -Dsonar.tests=src/test
+            -Dsonar.java.binaries=target/classes
+            -Dsonar.java.test.binaries=target/test-classes
+            -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+            -Dsonar.qualitygate.wait=true

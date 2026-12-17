@@ -35,30 +35,31 @@ class TelemetryContractTest {
   private static final Instant START = Instant.parse("2026-11-16T10:00:00.123Z");
   private static final int TICKS = 200;
 
-  /**
-   * The demo scenario (20 vehicles, batteries from 5 to 100 %) with a high fault probability, so
-   * messages with and without a fault are both emitted.
-   */
-  private static ScenarioConfig scenario(long seed, double drain, double charge)
-      throws IOException {
+  /** High enough that messages with and without a fault are both emitted. */
+  private static final double FAULT_PROBABILITY = 0.05;
+
+  /** The demo scenario (20 vehicles, batteries from 5 to 100 %) with the given rates. */
+  private static ScenarioConfig scenario(
+      long seed, double faultProbability, double drain, double charge) throws IOException {
     try (var input = Files.newInputStream(Path.of("src/main/resources/scenarios/ria-ride.yml"))) {
       ScenarioConfig demo = new ScenarioLoader(new ScenarioParser()).load(input, "ria-ride.yml");
       SimulationParams params = demo.simulation();
       return new ScenarioConfig(
           demo.fleetId(),
-          new SimulationParams(params.emissionIntervalSeconds(), seed, 0.05, drain, charge),
+          new SimulationParams(
+              params.emissionIntervalSeconds(), seed, faultProbability, drain, charge),
           demo.hubs(),
           demo.vehicles());
     }
   }
 
   private static List<String> emittedJson(long seed) throws IOException {
-    return emittedJson(seed, 0, 0);
+    return emittedJson(seed, FAULT_PROBABILITY, 0, 0);
   }
 
   /** Runs the engine with the real contract mapper, wired as in the application. */
-  private static List<String> emittedJson(long seed, double drain, double charge)
-      throws IOException {
+  private static List<String> emittedJson(
+      long seed, double faultProbability, double drain, double charge) throws IOException {
     Random random = new Random(seed);
     TelemetryMessageMapper mapper =
         new TelemetryMessageMapper(
@@ -68,7 +69,7 @@ class TelemetryContractTest {
     List<String> out = new ArrayList<>();
     SimulationEngine engine =
         new SimulationEngine(
-            scenario(seed, drain, charge),
+            scenario(seed, faultProbability, drain, charge),
             telemetry -> {
               out.add(mapper.toJson(telemetry));
               return CompletableFuture.completedFuture(null);
@@ -98,7 +99,8 @@ class TelemetryContractTest {
    */
   @Test
   void everyEmittedTelemetry_withChargingVehicles_followsTheTelemetrySchema() throws IOException {
-    List<String> messages = emittedJson(7, 0.5, 6.0);
+    // A fault turns charging off, so without faults the emptiest vehicle reaches 100 %
+    List<String> messages = emittedJson(7, 0, 0.5, 6.0);
 
     assertThat(messages).hasSize(20 * TICKS);
     assertThat(messages)
