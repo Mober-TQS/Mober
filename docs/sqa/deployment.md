@@ -23,7 +23,7 @@ merge na dev ou na main
   ├─ job "image"   (runner do GitHub)   constrói as imagens do backend e do simulador e publica-as no GHCR
   │      │ só continua se passar
   └─ job "deploy-staging" (dev) ou "deploy" (main), no runner da VM
-                                        pull das imagens + docker compose up + smoke test a /api/status
+                                        pull das imagens + docker compose up + smoke tests do backend e da monitorização
 ```
 
 - Se os testes ou o Quality Gate falharem, os jobs seguintes não correm.
@@ -109,6 +109,7 @@ A pasta `/home/gha` só pode ser aberta pelo `gha`. Para correr algo lá dentro,
 | Settings → Actions → Runners | Runner `deti-tqs-16`, deve aparecer **Idle** (livre) ou **Active** (a correr um job). |
 | Settings → Actions → General → Fork pull request workflows | **Require approval for all external contributors**: quem não é da organização Mober-TQS precisa de aprovação para correr workflows. Protege a VM de código vindo de forks. |
 | Settings → Secrets and variables → Actions | `DB_PASSWORD` (password do Postgres de produção) e `MOBER_JWT_SECRET` (chave que assina os JWT; mínimo 32 bytes). `MOBER_ADMIN_EMAIL` e `MOBER_ADMIN_PASSWORD` (8 a 72 caracteres) criam o primeiro administrador no arranque, se o email ainda não existir; mudar a password depois não altera a conta. Nunca os coloques no código nem em mensagens. |
+| Settings → Environments → Environment secrets | Em `staging` e `production`, definir `GRAFANA_USER` e `GRAFANA_PASSWORD` antes do primeiro deploy. Usar passwords únicas por ambiente. O script interrompe o deploy se faltar algum destes valores ou se a password for `admin`. |
 | Packages (organização) | Imagens `ghcr.io/mober-tqs/mober-backend`, e `ghcr.io/mober-tqs/mober-simulator`, com uma tag por commit (SHA). A `latest` é sempre da `main`. Em cada pacote, *Package settings → Manage Actions access* tem de dar **Write** ao repositório `Mober`. |
 | Environments | `production` e `staging`: o GitHub mostra aqui o histórico de deploys e o URL de cada ambiente. O `staging` tem os seus próprios `DB_PASSWORD`, `MOBER_JWT_SECRET`, `MOBER_ADMIN_EMAIL` e `MOBER_ADMIN_PASSWORD`. **Não apagues nenhum:** o GitHub usaria, sem avisar, o da produção com o mesmo nome. |
 
@@ -116,7 +117,7 @@ A pasta `/home/gha` só pode ser aberta pelo `gha`. Para correr algo lá dentro,
 
 ## 5. O que corre na VM (produção)
 
-O deploy usa o [`docker-compose.yml`](../../docker-compose.yml) da raiz com o nome de projeto fixo `mober` e levanta quatro serviços:
+O deploy usa o [`docker-compose.yml`](../../docker-compose.yml) da raiz com o nome de projeto fixo `mober` e levanta seis serviços:
 
 | Container | Imagem | Porta | Notas |
 | :--- | :--- | :--- | :--- |
@@ -124,13 +125,15 @@ O deploy usa o [`docker-compose.yml`](../../docker-compose.yml) da raiz com o no
 | `mober-database` | `postgres:17-alpine` | `5432` só em `127.0.0.1` | Dados no volume `mober_database-data`, que sobrevive aos deploys. |
 | `mober-mqtt-broker` | `eclipse-mosquitto:2.0.22` | `1883` só em `127.0.0.1` | Sem autenticação, por isso não é exposto à rede. Limite de 64 MB. |
 | `mober-telemetry-simulator` | `ghcr.io/mober-tqs/mober-simulator:<sha do commit>` | — | Faz de frota (não há bicicletas reais): publica a telemetria que o backend consome. Limite de 256 MB. |
+| `mober-prometheus` | `prom/prometheus:v3.1.0` | `9090` só em localhost | Recolhe métricas do backend a cada 5 segundos. |
+| `mober-grafana` | `grafana/grafana:11.4.0` | `3000` | Carrega automaticamente a datasource e o dashboard. |
 
 ### O que o job `deploy` faz, passo a passo
 
 1. Faz checkout do commit (para ter o `docker-compose.yml`).
 2. Faz login no GHCR com o token do próprio workflow.
-3. `docker compose -p mober pull backend simulator` e `docker compose -p mober up -d --no-build database broker backend simulator`, com `IMAGE_TAG` igual ao SHA do commit e os secrets como variáveis de ambiente.
-4. **Smoke test:** chama `http://localhost:8080/api/status` até 30 vezes, de 5 em 5 segundos. Se nunca responder `200`, o job falha e mostra os últimos logs do backend.
+3. Executa [deploy-stack.sh](../../scripts/deploy-stack.sh) com o projeto `mober`. Valida a configuração, obtém as imagens e arranca os quatro serviços da aplicação. Recria o Prometheus e o Grafana para aplicar as configurações versionadas, mantendo os volumes.
+4. Testa `/api/status` até 30 vezes, com intervalos de 5 segundos. Depois executa [smoke-monitoring.py](../../scripts/smoke-monitoring.py) com Python 3 no runner. O teste verifica as métricas JVM, o estado do scrape, a base de dados do Grafana, os quatro painéis e a consulta `up{job="mober-backend"}` através da datasource. Repete as verificações a cada 5 segundos durante cerca de 150 segundos. Se falhar, o job falha sem rollback automático.
 5. Apaga as imagens que já não estão em uso, para não encher o disco.
 
 ---
@@ -143,13 +146,31 @@ Uma segunda stack na mesma VM, criada com o mesmo `docker-compose.yml`. Só muda
 | :--- | :--- | :--- | :--- |
 | Projeto Docker | `mober` | `mober-staging` | opção `-p` |
 | Containers | `mober-…` | `mober-staging-…` | `MOBER_CONTAINER_PREFIX` |
+| Prometheus (localhost) | `9090` | `9091` | `MOBER_PROMETHEUS_PORT` |
+| Grafana | `3000` | `3001` | `MOBER_GRAFANA_PORT` |
 | Aplicação | `8080` | `8081` | `MOBER_PORT` |
 | PostgreSQL (só em `127.0.0.1`) | `5432` | `5433` | `MOBER_DB_PORT` |
 | MQTT (só em `127.0.0.1`) | `1883` | `1884` | `MOBER_MQTT_PORT` |
 | Base de dados | `mober_database-data` | `mober-staging_database-data` | automático, pelo projeto |
 
 - **Dados.** Os hubs e as bicicletas do cenário são criados no primeiro arranque. A base de dados mantém-se entre deploys, para se ensaiar também a atualização do esquema. Não uses dados pessoais reais.
-- **Ficheiros.** O job copia o compose e o `mober.yml` para `/home/gha/mober-staging` e arranca a partir daí. Não pode usar a pasta de trabalho do runner: a produção lê de lá o seu `mober.yml` quando reinicia, e o checkout da produção limpa essa pasta.
+- **Ficheiros.** O job copia o compose, o `mober.yml` e a pasta `observability/` para `/home/gha/mober-staging` e arranca a partir daí. Não pode usar a pasta de trabalho do runner: a produção lê de lá o seu `mober.yml` quando reinicia, e o checkout da produção limpa essa pasta.
+
+### Monitorização
+
+[Grafana em staging](http://deti-tqs-16.ua.pt:3001/d/mober-golden-signals) · [Grafana em produção](http://deti-tqs-16.ua.pt:3000/d/mober-golden-signals)
+
+Após o deploy, abre o dashboard pela rede da UA ou VPN. Os endereços diretos usam HTTP. Para proteger o login, usa um túnel SSH a partir do teu computador, com a tua conta da VM.
+
+```bash
+ssh -N -L 13001:127.0.0.1:3001 -L 19091:127.0.0.1:9091 deti-tqs-16.ua.pt
+```
+
+Com o túnel aberto, consulta o [dashboard de staging](http://127.0.0.1:13001/d/mober-golden-signals), os [targets](http://127.0.0.1:19091/targets) e os [alertas](http://127.0.0.1:19091/alerts). Para produção, troca as portas de destino por `3000` e `9090`.
+
+- **Diagnóstico.** Se o dashboard estiver vazio, confirma que o target `mober-backend` está UP e que a datasource aponta para `http://prometheus:9090`. As portas internas são iguais nos dois ambientes. As [regras](../../observability/prometheus/alerts.yml) avaliam indisponibilidade, erros 5xx e latência p95.
+- **Credenciais.** O Grafana cria o administrador no primeiro arranque. Alterar apenas os secrets não atualiza a conta guardada em `grafana-data`. Se o smoke test devolver 401, verifica a correspondência entre a conta e os secrets do ambiente.
+- **Retenção.** Cada projeto tem o seu volume `prometheus-data`. O primeiro limite atingido determina a retenção, por omissão 7 dias (`MOBER_PROMETHEUS_RETENTION`) ou 1 GiB (`MOBER_PROMETHEUS_RETENTION_SIZE`). Reserva espaço adicional para os dados em escrita.
 
 ### Comandos do staging
 
@@ -173,7 +194,7 @@ sudo docker compose -p mober-staging stop
 sudo docker compose -p mober-staging start
 ```
 
-**Recomeçar com a base de dados vazia.** Apaga todos os dados de staging. Também é preciso fazê-lo se mudares o `DB_PASSWORD` do staging, porque o Postgres só o lê quando cria a base de dados. Depois, volta a correr o job `deploy-staging` mais recente no GitHub.
+**Recomeçar com a base de dados vazia.** O comando abaixo apaga também as métricas e as contas do Grafana de staging. Também é preciso fazê-lo se mudares o `DB_PASSWORD` do staging, porque o Postgres só o lê quando cria a base de dados. Depois, volta a correr o job `deploy-staging` mais recente no GitHub.
 
 ```bash
 sudo docker compose -p mober-staging down -v
@@ -296,3 +317,11 @@ docker compose up -d --build database broker backend simulator
 ```bash
 curl -i http://localhost:8080/api/status
 ```
+
+Para incluir a monitorização, define `GRAFANA_USER` e uma `GRAFANA_PASSWORD` própria para desenvolvimento no ficheiro local `.env` (ver [.env.example](../../.env.example)). Com o backend em execução, corre o comando seguinte.
+
+```bash
+docker compose up -d prometheus grafana
+```
+
+Abre o [Grafana local](http://localhost:3000/d/mober-golden-signals) e o [Prometheus local](http://localhost:9090/targets). Se as portas estiverem ocupadas, altera `MOBER_GRAFANA_PORT` e `MOBER_PROMETHEUS_PORT` no `.env`.
