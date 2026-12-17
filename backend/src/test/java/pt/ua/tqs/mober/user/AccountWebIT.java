@@ -55,9 +55,8 @@ class AccountWebIT extends BrowserSupport {
 		new LoginPage(page).login(email, PASSWORD);
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
 		PlaywrightAssertions.assertThat(page.locator("#topbar")).containsText("Estafeta E2E");
-		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Perfil")).click();
+		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Estafeta E2E")).click();
 		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText(email);
-		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText("Estafeta");
 	}
 
 	@Test
@@ -67,12 +66,14 @@ class AccountWebIT extends BrowserSupport {
 		new LoginPage(page).login(courier.getEmail(), PASSWORD);
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/map\\.html"));
-		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Perfil")).click();
+		page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Rita Costa")).click();
 
 		PlaywrightAssertions.assertThat(page).hasURL(Pattern.compile(".*/profile\\.html"));
 		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText("Rita Costa");
+		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText(courier.getEmail());
 		Accessibility.check(page);
-		PlaywrightAssertions.assertThat(page.locator("#profile")).containsText("Estafeta");
+		// a página da conta não mostra role, estado nem ID
+		PlaywrightAssertions.assertThat(page.locator("#profile dt")).hasText(new String[] { "Nome", "Email" });
 	}
 
 	@Test
