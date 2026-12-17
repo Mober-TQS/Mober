@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -16,7 +18,11 @@ class RideLockService {
 
 	private static final BigDecimal CRITICAL_BATTERY_PERCENT = new BigDecimal("5.00");
 
-	record RideLockView(String bicycleFleetId, String bicycleStatus, String lockState) { }
+	@Schema(description = "Estado do cadeado da bicicleta em viagem")
+	record RideLockView(
+			@Schema(description = "Bicicleta em viagem") String bicycleFleetId,
+			@Schema(description = "Estado da bicicleta") String bicycleStatus,
+			@Schema(description = "Cadeado: LOCKED, UNLOCKED ou UNKNOWN") String lockState) { }
 
 	/** Resultado da primeira fase: já no estado pedido ({@code done}) ou comando a enviar para {@code fleetId}. */
 	private record Prepared(String fleetId, RideLockView done) {

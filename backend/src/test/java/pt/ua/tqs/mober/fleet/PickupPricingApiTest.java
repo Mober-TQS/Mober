@@ -196,7 +196,7 @@ class PickupPricingApiTest {
         String depositKey = reserve();
         change(DEPOSIT_B, PRICE_B);
 
-        send(post("/api/rides")).andExpect(status().isCreated());
+        start(UUID.randomUUID(), null, null).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("STARTED"));
 
         assertOnlyDeposit(DEPOSIT_A, depositKey);
         assertRideDepositKey(depositKey);
@@ -265,7 +265,7 @@ class PickupPricingApiTest {
         jdbc.update("delete from deposit_authorization where user_id = ?", courier.getId());
         change(DEPOSIT_B, PRICE_B);
 
-        send(post("/api/rides")).andExpect(status().isCreated());
+        start(UUID.randomUUID(), null, null).andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("STARTED"));
 
         assertThat(jdbc.queryForList("select amount from deposit_authorization where user_id = ?", BigDecimal.class,
                 courier.getId())).singleElement().satisfies(amount -> assertThat(amount).isEqualByComparingTo(DEPOSIT_B));

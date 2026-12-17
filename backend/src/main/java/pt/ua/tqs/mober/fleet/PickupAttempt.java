@@ -133,6 +133,7 @@ class PickupAttempt {
     private void require(Status expected) {
         if (status != expected) throw new IllegalStateException("Transição de levantamento inválida.");
     }
+    String getRequestKey() { return requestKey; }
     Status getStatus() { return status; }
     Instant getCreatedAt() { return createdAt; }
     Long getPendingUserId() { return pendingUserId; }

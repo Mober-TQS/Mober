@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.maintenance;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Map;
@@ -18,7 +20,11 @@ public class TicketStatistics {
 	 * @param total todos os tickets, desde sempre
 	 * @param resolutionRate {@code CONCLUIDO / total}, entre 0 e 1; {@code null} se não há tickets
 	 */
-	public record TicketCounts(Map<TicketStatus, Long> byStatus, long total, Double resolutionRate) {
+	@Schema(description = "Tickets por estado")
+	public record TicketCounts(
+			@Schema(description = "Número de tickets em cada estado") Map<TicketStatus, Long> byStatus,
+			@Schema(description = "Todos os tickets, desde sempre") long total,
+			@Schema(description = "CONCLUIDO a dividir pelo total, entre 0 e 1; vazio se não há tickets") Double resolutionRate) {
 	}
 
 	private final TicketRepository tickets;

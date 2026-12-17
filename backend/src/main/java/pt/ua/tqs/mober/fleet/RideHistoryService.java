@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -20,21 +22,22 @@ class RideHistoryService {
 
 	private static final BigDecimal ZERO_MONEY = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
+	@Schema(description = "Viagem concluída")
 	record CompletedRideView(
-			Long id,
-			Instant startedAt,
-			Instant endedAt,
-			String bicycleFleetId,
-			RideService.HubView pickupHub,
-			RideService.HubView returnHub,
-			BigDecimal distanceKm,
-			BigDecimal pricePerKm,
-			BigDecimal lateFeeAmount,
-			BigDecimal reservationFeeApplied,
-			BigDecimal totalCost,
-			String paymentStatus,
-			String depositStatus,
-			BigDecimal depositAmount) {
+			@Schema(description = "Identificador da viagem") Long id,
+			@Schema(description = "Início da viagem") Instant startedAt,
+			@Schema(description = "Fim da viagem") Instant endedAt,
+			@Schema(description = "Bicicleta usada") String bicycleFleetId,
+			@Schema(description = "Hub de levantamento") RideHubView pickupHub,
+			@Schema(description = "Hub de devolução") RideHubView returnHub,
+			@Schema(description = "Distância percorrida em km") BigDecimal distanceKm,
+			@Schema(description = "Preço por quilómetro aplicado, em euros") BigDecimal pricePerKm,
+			@Schema(description = "Multa por atraso, em euros") BigDecimal lateFeeAmount,
+			@Schema(description = "Taxa de reserva descontada no total, em euros") BigDecimal reservationFeeApplied,
+			@Schema(description = "Custo total da viagem, em euros") BigDecimal totalCost,
+			@Schema(description = "Estado do último pagamento: SUCCEEDED ou FAILED") String paymentStatus,
+			@Schema(description = "Estado da caução: AUTHORIZED, RELEASED, CAPTURED ou NONE") String depositStatus,
+			@Schema(description = "Valor da caução, em euros") BigDecimal depositAmount) {
 	}
 
 	private final UsageRepository usages;
@@ -90,8 +93,8 @@ class RideHistoryService {
 	private static CompletedRideView toView(Usage usage, List<UsagePeriod> ridePeriods,
 			String latestPaymentStatus, DepositAuthorization deposit) {
 		String bicycleFleetId = null;
-		RideService.HubView pickupHub = null;
-		RideService.HubView returnHub = null;
+		RideHubView pickupHub = null;
+		RideHubView returnHub = null;
 		BigDecimal distanceKm = ZERO_MONEY;
 
 		if (!ridePeriods.isEmpty()) {
@@ -135,8 +138,8 @@ class RideHistoryService {
 				depositAmount);
 	}
 
-	private static RideService.HubView toHubView(Hub hub) {
-		return hub == null ? null : new RideService.HubView(hub.getIdentifier(), hub.getName());
+	private static RideHubView toHubView(Hub hub) {
+		return hub == null ? null : new RideHubView(hub.getIdentifier(), hub.getName());
 	}
 
 	private static BigDecimal scaleOrZero(BigDecimal value) {

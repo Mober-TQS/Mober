@@ -34,6 +34,13 @@ interface PickupAttemptRepository extends JpaRepository<PickupAttempt, Long> {
     @Query("select p.user.id from PickupAttempt p where p.requestKey = :key")
     Optional<Long> findUserIdByKey(String key);
 
+    @Query("""
+            select p from PickupAttempt p join fetch p.bicycle b left join fetch b.currentHub
+            where p.status = pt.ua.tqs.mober.fleet.PickupAttempt.Status.REVISAO_MANUAL
+            order by p.createdAt, p.id
+            """)
+    List<PickupAttempt> findAwaitingManualReview();
+
     Optional<PickupAttempt> findByPendingUserId(Long userId);
     Optional<PickupAttempt> findByPendingBicycleId(Long bicycleId);
     @Query("select p.bicycle.fleetId from PickupAttempt p where p.requestKey = :key and p.user.id = :userId")

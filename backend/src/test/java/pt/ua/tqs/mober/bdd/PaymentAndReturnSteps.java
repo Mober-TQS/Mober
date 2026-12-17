@@ -124,8 +124,9 @@ public class PaymentAndReturnSteps {
 	public void courierReservedAndPickedUp(String email, String fleetId) throws Exception {
 		courierReservesBicycle(email, fleetId);
 		assertThat(context.lastStatus()).isEqualTo(201);
-		send(email, post("/api/rides"));
-		assertThat(context.lastStatus()).isEqualTo(201);
+		courierPicksUpDirectly(email, fleetId);
+		assertThat(context.lastStatus()).isEqualTo(200);
+		assertThat(context.<String>read("$.outcome")).isEqualTo("STARTED");
 	}
 
 	@Quando("^chega telemetria GPS da bicicleta \"([^\"]+)\" com messageId \"([^\"]+)\" na posição (-?\\d+(?:\\.\\d+)?), (-?\\d+(?:\\.\\d+)?)$")
@@ -247,8 +248,9 @@ public class PaymentAndReturnSteps {
 	@Dado("que o hub {string} está com {int} % de ocupação")
 	public void hubIsAtOccupancy(String hubId, int percent) throws Exception {
 		assertThat(percent).isEqualTo(100);
-		send(UserSteps.ADMIN_EMAIL, get("/api/hubs/" + hubId));
+		send(UserSteps.ADMIN_EMAIL, get("/api/hubs"));
 		assertThat(context.lastStatus()).isEqualTo(200);
+		context.keepOnlyListed("identifier", hubId);
 		int freeSlots = context.read("$.freeSlots");
 		for (int i = 1; i <= freeSlots; i++) {
 			String fillerBike = "filler-" + hubId + "-" + i;

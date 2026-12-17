@@ -30,7 +30,7 @@ public final class FleetTestData {
 	public static void startRide(ApplicationContext context, Long courierId, String fleetId) {
 		charge(context, fleetId);
 		reserve(context, courierId, fleetId);
-		context.getBean(RideService.class).pickUp(courierId);
+		context.getBean(PickupRequestService.class).start(java.util.UUID.randomUUID(), courierId, fleetId, null, null);
 	}
 
 	/** Devolve a bicicleta da viagem em curso pelo serviço real. */

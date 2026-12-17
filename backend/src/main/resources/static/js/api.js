@@ -130,7 +130,6 @@ const Mober = (() => {
   }
 
   const api = {
-    status: () => request("/api/status"),
     login: (email, password) =>
       request("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
     register: (name, email, password) =>
@@ -182,6 +181,9 @@ const Mober = (() => {
     recordBattery: (fleetId, batteryPercent) =>
       request("/api/bicycles/" + encodeURIComponent(fleetId) + "/battery",
         { method: "PATCH", body: JSON.stringify({ batteryPercent }) }),
+    listPickupReviews: () => request("/api/pickup-reviews"),
+    confirmPickupSecured: (requestId) =>
+      request("/api/pickup-reviews/" + encodeURIComponent(requestId) + "/confirm-secured", { method: "POST" }),
     listHubs: () => request("/api/hubs"),
     createHub: (hub) => request("/api/hubs", { method: "POST", body: JSON.stringify(hub) }),
     registerBicycle: (fleetId, hubIdentifier) =>

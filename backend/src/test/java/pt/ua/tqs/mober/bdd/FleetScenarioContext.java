@@ -1,9 +1,12 @@
 package pt.ua.tqs.mober.bdd;
 
 import java.io.UnsupportedEncodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.stereotype.Component;
 
@@ -44,6 +47,27 @@ public class FleetScenarioContext {
 	int lastStatus() {
 		assertThat(lastResponse).as("nenhum pedido foi feito neste cenário").isNotNull();
 		return lastResponse.getStatus();
+	}
+
+	/**
+	 * A API só lista hubs e bicicletas: a "consulta" de um deles é a listagem reduzida ao elemento cujo campo tem o
+	 * valor dado, que passa a ser a última resposta. Os passos seguintes leem-no como se viesse sozinho.
+	 */
+	void keepOnlyListed(String field, String value) {
+		if (lastStatus() != 200) return;
+		List<Object> found = read("$[?(@." + field + " == '" + value + "')]");
+		assertThat(found).as("elemento com %s = %s na listagem", field, value).hasSize(1);
+		var single = new MockHttpServletResponse();
+		single.setStatus(200);
+		single.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		single.setCharacterEncoding(StandardCharsets.UTF_8.name());
+		try {
+			single.getWriter().write(JsonPath.parse(found.getFirst()).jsonString());
+			single.getWriter().flush();
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException(e);
+		}
+		lastResponse = single;
 	}
 
 	/** Lê um campo do corpo da última resposta, que tem de ter sido bem-sucedida. */

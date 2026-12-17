@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
@@ -19,8 +21,15 @@ import pt.ua.tqs.mober.user.UserRepository;
 @Service
 class PaymentService {
 
-    record PaymentView(Long id, String type, BigDecimal amount, String status, Instant createdAt,
-                       Long usageId, Long reservationId) { }
+    @Schema(description = "Movimento de pagamento do estafeta")
+    record PaymentView(
+            @Schema(description = "Identificador do pagamento ou da autorização da caução") Long id,
+            @Schema(description = "Tipo: RESERVATION_FEE, RIDE_CHARGE ou RESERVATION_REFUND (pagamentos); DEPOSIT_HOLD, DEPOSIT_RELEASE ou DEPOSIT_CAPTURE (caução)") String type,
+            @Schema(description = "Valor em euros") BigDecimal amount,
+            @Schema(description = "SUCCEEDED ou FAILED nos pagamentos; AUTHORIZED, RELEASED ou CAPTURED na caução") String status,
+            @Schema(description = "Quando foi registado") Instant createdAt,
+            @Schema(description = "Viagem a que respeita; vazio se não respeitar a uma viagem") Long usageId,
+            @Schema(description = "Reserva a que respeita; vazio se não respeitar a uma reserva") Long reservationId) { }
 
     private final PaymentRepository payments;
     private final DepositAuthorizationRepository deposits;

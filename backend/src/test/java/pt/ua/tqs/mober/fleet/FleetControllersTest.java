@@ -84,13 +84,14 @@ class FleetControllersTest {
 	// ---- hubs (BR-INV-01) ----
 
 	@Test
-	void creatingAHubAnswers201WithItsLocation() throws Exception {
+	void creatingAHubAnswers201WithTheHub() throws Exception {
 		when(service.createHub("hub-forum", "Forum Aveiro", LAT, LON, 3))
 				.thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 0, 3, 0));
 
 		mvc.perform(as(ADMIN, post("/api/hubs"), hub("hub-forum", "Forum Aveiro", "40.6412", "-8.6501", "3")))
 				.andExpect(status().isCreated())
-				.andExpect(header().string(HttpHeaders.LOCATION, "/api/hubs/hub-forum"))
+				.andExpect(header().doesNotExist(HttpHeaders.LOCATION))
+				.andExpect(jsonPath("$.identifier").value("hub-forum"))
 				.andExpect(jsonPath("$.freeSlots").value(3));
 	}
 
@@ -126,33 +127,36 @@ class FleetControllersTest {
 	}
 
 	@Test
-	void readingAHubShowsItsOccupancyAndEligibleBicycles() throws Exception {
-		when(service.getHub("hub-forum")).thenReturn(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 2, 1, 1));
+	void listingHubsShowsTheirOccupancyAndEligibleBicycles() throws Exception {
+		when(service.listHubs()).thenReturn(List.of(new HubView("hub-forum", "Forum Aveiro", LAT, LON, 3, true, 2, 1, 1)));
 
-		mvc.perform(as(OPERATOR, get("/api/hubs/hub-forum"), null))
+		mvc.perform(as(OPERATOR, get("/api/hubs"), null))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.occupied").value(2))
-				.andExpect(jsonPath("$.freeSlots").value(1))
-				.andExpect(jsonPath("$.eligibleBicycles").value(1));
+				.andExpect(jsonPath("$[0].identifier").value("hub-forum"))
+				.andExpect(jsonPath("$[0].occupied").value(2))
+				.andExpect(jsonPath("$[0].freeSlots").value(1))
+				.andExpect(jsonPath("$[0].eligibleBicycles").value(1));
 	}
 
 	@Test
-	void readingABicycleShowsItsStatusAndEligibility() throws Exception {
-		when(service.getBicycle("mober-bike-0001")).thenReturn(new BicycleView("mober-bike-0001", "hub-forum",
-				BicycleStatus.DISPONIVEL, new BigDecimal("80"), true));
+	void listingBicyclesShowsTheirStatusAndEligibility() throws Exception {
+		when(service.listBicycles(null, null)).thenReturn(List.of(new BicycleView("mober-bike-0001", "hub-forum",
+				BicycleStatus.DISPONIVEL, new BigDecimal("80"), true)));
 
-		mvc.perform(as(OPERATOR, get("/api/bicycles/mober-bike-0001"), null))
+		mvc.perform(as(OPERATOR, get("/api/bicycles"), null))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.status").value("DISPONIVEL"))
-				.andExpect(jsonPath("$.batteryPercent").value(80))
-				.andExpect(jsonPath("$.eligibleForBooking").value(true));
+				.andExpect(jsonPath("$[0].fleetId").value("mober-bike-0001"))
+				.andExpect(jsonPath("$[0].status").value("DISPONIVEL"))
+				.andExpect(jsonPath("$[0].batteryPercent").value(80))
+				.andExpect(jsonPath("$[0].eligibleForBooking").value(true));
 	}
 
 	@Test
-	void anUnknownHubIsAnswered404() throws Exception {
-		when(service.getHub("hub-x")).thenThrow(new FleetException.NotFound("Hub não encontrado"));
+	void registeringABicycleInAnUnknownHubIsAnswered404() throws Exception {
+		when(service.registerBicycle("mober-bike-0001", "hub-x")).thenThrow(new FleetException.NotFound("Hub não encontrado"));
 
-		mvc.perform(as(ADMIN, get("/api/hubs/hub-x"), null))
+		mvc.perform(as(ADMIN, post("/api/bicycles"), """
+				{"fleetId":"mober-bike-0001","hubIdentifier":"hub-x"}"""))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.detail").value("Hub não encontrado"));
 	}
@@ -160,14 +164,14 @@ class FleetControllersTest {
 	// ---- bicicletas (BR-INV-02 a BR-INV-07, BR-INV-10) ----
 
 	@Test
-	void registeringABicycleAnswers201WithItsLocation() throws Exception {
+	void registeringABicycleAnswers201WithTheBicycle() throws Exception {
 		when(service.registerBicycle("mober-bike-0001", "hub-forum"))
 				.thenReturn(new BicycleView("mober-bike-0001", "hub-forum", BicycleStatus.DISPONIVEL, null, false));
 
 		mvc.perform(as(ADMIN, post("/api/bicycles"), """
 				{"fleetId":"mober-bike-0001","hubIdentifier":"hub-forum"}"""))
 				.andExpect(status().isCreated())
-				.andExpect(header().string(HttpHeaders.LOCATION, "/api/bicycles/mober-bike-0001"))
+				.andExpect(header().doesNotExist(HttpHeaders.LOCATION))
 				.andExpect(jsonPath("$.status").value("DISPONIVEL"))
 				.andExpect(jsonPath("$.batteryPercent").isEmpty());
 	}

@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.availability;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
@@ -14,7 +16,10 @@ public final class HubAvailabilityService {
 			bikes = List.copyOf(bikes);
 		}
 	}
-	public record AvailableBike(String fleetId, BigDecimal battery) { }
+	@Schema(description = "Bicicleta que se pode reservar")
+	public record AvailableBike(
+			@Schema(description = "Identificador da bicicleta") String fleetId,
+			@Schema(description = "Bateria de 0 a 100") BigDecimal battery) { }
 	public record AvailableHub(String identifier, String name, BigDecimal latitude, BigDecimal longitude,
 			List<AvailableBike> bikes, long freeSlots) {
 		public AvailableHub {

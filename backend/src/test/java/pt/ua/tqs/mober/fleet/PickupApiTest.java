@@ -30,8 +30,12 @@ class PickupApiTest {
     @Autowired HubRepository hubs;
     @Autowired BicycleRepository bicycles;
     @Autowired JwtEncoder encoder;
+    @Autowired ReservationRepository reservations;
+    @Autowired DepositAuthorizationRepository deposits;
     @MockitoBean MqttUnlockAdapter mqtt;
     String token, otherToken, adminToken, bikeId;
+    User courier;
+    Hub hub;
     UUID requestId;
 
     private String token(User user) {
@@ -42,10 +46,11 @@ class PickupApiTest {
     @BeforeEach
     void setup() {
         String suffix = UUID.randomUUID().toString();
-        token = token(users.saveAndFlush(new User("Courier", "c-" + suffix + "@example.org", "hash", Role.COURIER)));
+        courier = users.saveAndFlush(new User("Courier", "c-" + suffix + "@example.org", "hash", Role.COURIER));
+        token = token(courier);
         otherToken = token(users.saveAndFlush(new User("Other", "o-" + suffix + "@example.org", "hash", Role.COURIER)));
         adminToken = token(users.saveAndFlush(new User("Admin", "a-" + suffix + "@example.org", "hash", Role.ADMIN)));
-        Hub hub = hubs.saveAndFlush(new Hub("hub-" + suffix, "Pickup " + suffix, BigDecimal.ZERO, BigDecimal.ZERO, 3));
+        hub = hubs.saveAndFlush(new Hub("hub-" + suffix, "Pickup " + suffix, BigDecimal.ZERO, BigDecimal.ZERO, 3));
         bikeId = "bike-" + suffix;
         Bicycle bike = new Bicycle(bikeId, hub);
         bike.setBatteryPercent(new BigDecimal("80"));
@@ -55,6 +60,56 @@ class PickupApiTest {
     private String body(UUID id, String bike) {
         return "{\"requestId\":\"" + id + "\",\"bicycleFleetId\":\"" + bike + "\"}";
     }
+    /** Uma reserva de há uma hora, com caução autorizada, que o job ainda não expirou. */
+    private Reservation expiredReservation(String fleetId) {
+        Bicycle bike = bicycles.findByFleetId(fleetId).orElseThrow();
+        bike.setStatus(BicycleStatus.RESERVADA);
+        bicycles.saveAndFlush(bike);
+        String depositKey = "deposit-" + UUID.randomUUID();
+        deposits.saveAndFlush(new DepositAuthorization(depositKey, courier, new BigDecimal("10.00"),
+                Instant.now().minusSeconds(3600)));
+        Reservation reservation = new Reservation(courier, bike, Instant.now().minusSeconds(3600), new BigDecimal("0.07"));
+        reservation.setDepositOperationKey(depositKey);
+        return reservations.saveAndFlush(reservation);
+    }
+
+    @Test
+    void anExpiredReservationIsReportedWithItsCodeAndReleasesTheDeposit() throws Exception {
+        Reservation reservation = expiredReservation(bikeId);
+
+        mvc.perform(post("/api/rides/pickups").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(requestId, bikeId)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RESERVATION_EXPIRED"))
+                .andExpect(jsonPath("$.detail").value("A tua reserva expirou. Faz uma nova."));
+
+        assertThat(reservations.findById(reservation.getId()).orElseThrow().getStatus()).isEqualTo(Reservation.Status.EXPIRADA);
+        assertThat(bicycles.findByFleetId(bikeId).orElseThrow().getStatus()).isEqualTo(BicycleStatus.DISPONIVEL);
+        assertThat(deposits.findReadOnlyByOperationKey(reservation.getDepositOperationKey()).orElseThrow().getStatus())
+                .isEqualTo(DepositAuthorization.Status.RELEASED);
+        verifyNoInteractions(mqtt);
+    }
+
+    @Test
+    void anExpiredReservationOfAnotherBicycleDoesNotBlockThePickup() throws Exception {
+        String reservedId = "bike-reserved-" + UUID.randomUUID();
+        Bicycle reservedBike = new Bicycle(reservedId, hub);
+        reservedBike.setBatteryPercent(new BigDecimal("80"));
+        bicycles.saveAndFlush(reservedBike);
+        Reservation reservation = expiredReservation(reservedId);
+        when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class), anyLong()))
+                .thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null));
+
+        mvc.perform(post("/api/rides/pickups").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(body(requestId, bikeId)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("STARTED"));
+
+        assertThat(reservations.findById(reservation.getId()).orElseThrow().getStatus()).isEqualTo(Reservation.Status.EXPIRADA);
+        assertThat(bicycles.findByFleetId(reservedId).orElseThrow().getStatus()).isEqualTo(BicycleStatus.DISPONIVEL);
+        assertThat(deposits.findReadOnlyByOperationKey(reservation.getDepositOperationKey()).orElseThrow().getStatus())
+                .isEqualTo(DepositAuthorization.Status.RELEASED);
+    }
+
     @Test
     void successfulRequestIsIdempotentAndPrivate() throws Exception {
         when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong())).thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.COMPLETED, null));
@@ -116,6 +171,13 @@ class PickupApiTest {
 
         mvc.perform(get("/api/rides/pickups/" + requestId).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("MANUAL_REVIEW"));
+        String pending = "$[?(@.requestId == '" + requestId + "')]";
+        mvc.perform(get("/api/pickup-reviews").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/pickup-reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(pending + ".bicycleFleetId").value(bikeId))
+                .andExpect(jsonPath(pending + ".hub.identifier").isNotEmpty())
+                .andExpect(jsonPath(pending + ".createdAt").isNotEmpty());
         String review = "/api/pickup-reviews/" + requestId + "/confirm-secured";
         mvc.perform(post(review).header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
         assertThat(bicycles.findByFleetId(bikeId).orElseThrow().hasPendingPickup()).isTrue();
@@ -127,6 +189,8 @@ class PickupApiTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.outcome").value("REJECTED"));
         assertThat(bicycles.findByFleetId(bikeId).orElseThrow().hasPendingPickup()).isFalse();
         assertThat(depositStatus()).isEqualTo("RELEASED");
+        mvc.perform(get("/api/pickup-reviews").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk()).andExpect(jsonPath(pending).isEmpty());
         verify(mqtt, times(1)).unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong());
     }
 
@@ -136,16 +200,17 @@ class PickupApiTest {
     }
 
     @Test
-    void legacyPickupReportsPendingInsteadOfStartingBeforeUnlock() throws Exception {
+    void reservedPickupReportsPendingInsteadOfStartingBeforeUnlock() throws Exception {
         when(mqtt.unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong()))
                 .thenReturn(new MqttUnlockAdapter.Result(MqttUnlockAdapter.Status.UNKNOWN, "TIMEOUT"));
         mvc.perform(post("/api/reservations").header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"bicycleFleetId\":\"%s\"}".formatted(bikeId)))
                 .andExpect(status().isCreated());
-        mvc.perform(post("/api/rides").header("Authorization", "Bearer " + token))
+        mvc.perform(post("/api/rides/pickups").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(body(requestId, bikeId)))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.outcome").value("PENDING"))
-                .andExpect(jsonPath("$.requestId").isNotEmpty());
+                .andExpect(jsonPath("$.requestId").value(requestId.toString()));
         mvc.perform(get("/api/rides/me/active").header("Authorization", "Bearer " + token))
                 .andExpect(status().isNoContent());
         verify(mqtt).unlock(eq(bikeId), any(UUID.class), any(Instant.class), org.mockito.ArgumentMatchers.anyLong());

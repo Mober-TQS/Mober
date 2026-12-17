@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -21,11 +23,22 @@ import jakarta.persistence.EntityManager;
 
 @Service
 class ReservationService {
-    record HubView(String identifier, String name) { }
-    record ReservationView(Long id, String status, String bicycleFleetId, HubView hub,
-                           Instant createdAt, Instant expiresAt,
-                           BigDecimal reservationFeeAmount, String depositStatus,
-                           BigDecimal pricePerKm, BigDecimal depositAmount) { }
+    @Schema(name = "ReservationHub", description = "Hub onde a bicicleta reservada está")
+    record HubView(
+            @Schema(description = "Identificador do hub") String identifier,
+            @Schema(description = "Nome do hub") String name) { }
+    @Schema(description = "Reserva de uma bicicleta")
+    record ReservationView(
+            @Schema(description = "Identificador da reserva") Long id,
+            @Schema(description = "Estado: ATIVA, EXPIRADA, LEVANTADA ou CANCELADA") String status,
+            @Schema(description = "Bicicleta reservada") String bicycleFleetId,
+            @Schema(description = "Hub da bicicleta reservada") HubView hub,
+            @Schema(description = "Quando a reserva foi feita") Instant createdAt,
+            @Schema(description = "Quando a reserva expira (30 minutos depois)") Instant expiresAt,
+            @Schema(description = "Taxa de reserva cobrada, em euros") BigDecimal reservationFeeAmount,
+            @Schema(description = "Estado da caução: AUTHORIZED ou NONE") String depositStatus,
+            @Schema(description = "Preço por quilómetro garantido pela reserva, em euros") BigDecimal pricePerKm,
+            @Schema(description = "Caução garantida pela reserva, em euros") BigDecimal depositAmount) { }
     private final ReservationRepository reservations;
     private final BicycleRepository bicycles;
     private final UserRepository users;

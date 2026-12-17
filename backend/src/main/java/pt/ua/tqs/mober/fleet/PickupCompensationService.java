@@ -1,6 +1,9 @@
 package pt.ua.tqs.mober.fleet;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -11,6 +14,13 @@ import pt.ua.tqs.mober.user.UserRepository;
 @Service
 class PickupCompensationService {
     private record LockedAttempt(Bicycle bicycle, PickupAttempt attempt) { }
+    /** Uma tentativa cujo desbloqueio ficou incerto e que espera a verificação da bicicleta no posto. */
+    @Schema(description = "Levantamento à espera de verificação no posto")
+    record PendingReview(
+            @Schema(description = "Referência do pedido de levantamento") UUID requestId,
+            @Schema(description = "Bicicleta a verificar") String bicycleFleetId,
+            @Schema(description = "Hub onde a bicicleta deve estar; vazio se desconhecido") RideHubView hub,
+            @Schema(description = "Quando o pedido foi feito") Instant createdAt) { }
 
     private final org.springframework.context.ApplicationEventPublisher events;
 
@@ -32,6 +42,16 @@ class PickupCompensationService {
     @Transactional
     void compensate(UUID key, Long userId) {
         compensate(key, userId, false);
+    }
+
+    @Transactional(readOnly = true)
+    List<PendingReview> pendingReviews() {
+        return attempts.findAwaitingManualReview().stream().map(attempt -> {
+            Hub hub = attempt.getBicycle().getCurrentHub();
+            return new PendingReview(UUID.fromString(attempt.getRequestKey()), attempt.getBicycleFleetId(),
+                    hub == null ? null : new RideHubView(hub.getIdentifier(), hub.getName()),
+                    attempt.getCreatedAt());
+        }).toList();
     }
 
     @Transactional

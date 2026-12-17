@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.pricing;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
@@ -8,7 +10,10 @@ import java.math.RoundingMode;
  * 8 dígitos inteiros e sem casas a mais, mesmo que sejam zeros. Nada é arredondado. Depois de validados, a caução
  * fica sempre com 2 casas e o preço com 3, como na base.
  */
-public record Pricing(BigDecimal depositAmount, BigDecimal pricePerKm) {
+@Schema(description = "Caução e preço por quilómetro em vigor")
+public record Pricing(
+		@Schema(description = "Caução, em euros, com 2 casas decimais") BigDecimal depositAmount,
+		@Schema(description = "Preço por quilómetro, em euros, com 3 casas decimais") BigDecimal pricePerKm) {
 
 	private static final int MAX_INTEGER_DIGITS = 8;
 

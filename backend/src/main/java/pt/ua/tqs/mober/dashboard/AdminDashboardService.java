@@ -1,5 +1,7 @@
 package pt.ua.tqs.mober.dashboard;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,14 +25,26 @@ import pt.ua.tqs.mober.telemetry.BrokerConnection;
 public class AdminDashboardService {
 
 	/** Resposta do painel. */
-	public record Dashboard(Instant generatedAt, StatusCounts fleet, Platform platform, TicketCounts tickets) {
+	@Schema(description = "Indicadores do painel do administrador")
+	public record Dashboard(
+			@Schema(description = "Quando os indicadores foram calculados") Instant generatedAt,
+			@Schema(description = "Bicicletas por estado e taxa de disponibilidade") StatusCounts fleet,
+			@Schema(description = "Estado do broker MQTT e da telemetria") Platform platform,
+			@Schema(description = "Tickets por estado e taxa de resolução") TicketCounts tickets) {
 	}
 
-	public record Platform(ServiceStatus mqttBroker, Telemetry telemetry) {
+	@Schema(description = "Estado da plataforma")
+	public record Platform(
+			@Schema(description = "Ligação ao broker MQTT") ServiceStatus mqttBroker,
+			@Schema(description = "Frescura da telemetria") Telemetry telemetry) {
 	}
 
-	public record Telemetry(TelemetryStatus status, Instant lastReadingAt, long staleBicycles,
-			long staleAfterSeconds) {
+	@Schema(description = "Frescura da telemetria da frota")
+	public record Telemetry(
+			@Schema(description = "Situação da telemetria") TelemetryStatus status,
+			@Schema(description = "Leitura mais recente de qualquer bicicleta; vazio se nunca houve") Instant lastReadingAt,
+			@Schema(description = "Bicicletas ativas sem leituras recentes") long staleBicycles,
+			@Schema(description = "Segundos sem leituras a partir dos quais uma bicicleta conta como desatualizada") long staleAfterSeconds) {
 	}
 
 	private final FleetStatistics fleet;

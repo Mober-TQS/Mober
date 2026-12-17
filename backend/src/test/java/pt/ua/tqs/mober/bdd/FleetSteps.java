@@ -123,7 +123,7 @@ public class FleetSteps {
 
 	@When("o administrador consulta o hub {string}")
 	public void adminReadsHub(String identifier) throws Exception {
-		send(get("/api/hubs/" + identifier), adminToken(), null);
+		readHub(adminToken(), identifier);
 	}
 
 	@When("o administrador lista os hubs")
@@ -133,7 +133,7 @@ public class FleetSteps {
 
 	@When("o administrador consulta a bicicleta {string}")
 	public void adminReadsBicycle(String fleetId) throws Exception {
-		send(get("/api/bicycles/" + fleetId), adminToken(), null);
+		readBicycle(adminToken(), fleetId);
 	}
 
 	@When("o administrador lista as bicicletas no estado {string}")
@@ -182,12 +182,12 @@ public class FleetSteps {
 
 	@When("{string} consulta o hub {string}")
 	public void userReadsHub(String email, String identifier) throws Exception {
-		send(get("/api/hubs/" + identifier), context.tokenOf(email), null);
+		readHub(context.tokenOf(email), identifier);
 	}
 
 	@When("{string} consulta a bicicleta {string}")
 	public void userReadsBicycle(String email, String fleetId) throws Exception {
-		send(get("/api/bicycles/" + fleetId), context.tokenOf(email), null);
+		readBicycle(context.tokenOf(email), fleetId);
 	}
 
 	@When("alguém sem sessão consulta os hubs")
@@ -295,6 +295,16 @@ public class FleetSteps {
 				? "{\"status\":\"%s\"}".formatted(status)
 				: "{\"status\":\"%s\",\"hubIdentifier\":\"%s\"}".formatted(status, hub);
 		send(patch("/api/bicycles/" + fleetId + "/status"), token, body);
+	}
+
+	private void readHub(String token, String identifier) throws Exception {
+		send(get("/api/hubs"), token, null);
+		context.keepOnlyListed("identifier", identifier);
+	}
+
+	private void readBicycle(String token, String fleetId) throws Exception {
+		send(get("/api/bicycles"), token, null);
+		context.keepOnlyListed("fleetId", fleetId);
 	}
 
 	private void send(MockHttpServletRequestBuilder request, String token, String json) throws Exception {

@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,9 +30,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** Regras do levantamento (BR-EST08-01 a BR-EST08-03), sem base de dados e com o relógio fixo. */
+/** Regras do levantamento de uma bicicleta reservada (BR-EST08-01 a BR-EST08-03), sem base de dados e com o relógio fixo. */
 @ExtendWith(MockitoExtension.class)
-class RideServiceTest {
+class ReservedPickupRulesTest {
 
 	private static final Instant RESERVED_AT = Instant.parse("2026-12-10T10:00:00Z");
 	private static final Instant DEADLINE = RESERVED_AT.plus(Duration.ofMinutes(30));
@@ -59,6 +60,12 @@ class RideServiceTest {
 	@Mock
 	DepositAuthorizationRepository deposits;
 
+	@Mock
+	SimulatedDepositService depositService;
+
+	@Mock
+	jakarta.persistence.EntityManager entityManager;
+
 	private User courier;
 	private Hub hub;
 	private Bicycle bicycle;
@@ -80,10 +87,12 @@ class RideServiceTest {
     @Test
     void reservedPickupProtectsTheBicycleWithoutStartingUsageBeforeUnlock() {
         theCourierHasAnActiveReservation();
-        var key = java.util.UUID.randomUUID();
+        var key = UUID.randomUUID();
 
-        assertThat(serviceAt(RESERVED_AT.plusSeconds(60)).prepareReserved(key, COURIER_ID)).isEqualTo(20L);
+        PickupAttempt attempt = serviceAt(RESERVED_AT.plusSeconds(60)).prepare(key, COURIER_ID, BIKE, null, null);
 
+        assertThat(attempt.getStatus()).isEqualTo(PickupAttempt.Status.PREPARADA);
+        assertThat(attempt.getPricePerKm()).isEqualByComparingTo("0.07");
         assertThat(bicycle.heldForPickup(key.toString())).isTrue();
         assertThat(reservation.getStatus()).isEqualTo(Reservation.Status.ATIVA);
         verify(usages, never()).save(any());
@@ -94,9 +103,8 @@ class RideServiceTest {
         theCourierHasAnActiveReservation();
         bicycle.setBatteryPercent(new BigDecimal("74"));
 
-        assertThatThrownBy(() -> serviceAt(RESERVED_AT.plusSeconds(60)).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
-                .isInstanceOfSatisfying(RideConflict.class,
-                        conflict -> assertThat(conflict.code()).isEqualTo("BICYCLE_NOT_AVAILABLE"));
+        assertThatThrownBy(() -> serviceAt(RESERVED_AT.plusSeconds(60)).prepare(UUID.randomUUID(), COURIER_ID, BIKE, null, null))
+                .isInstanceOf(IllegalStateException.class);
         assertThat(bicycle.hasPendingPickup()).isFalse();
         verify(attempts, never()).saveAndFlush(any());
     }
@@ -105,7 +113,7 @@ class RideServiceTest {
 	void theLastMillisecondOfTheReservationStillCounts() {
 		theCourierHasAnActiveReservation();
 
-		serviceAt(DEADLINE.minusMillis(1)).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID);
+		serviceAt(DEADLINE.minusMillis(1)).prepare(UUID.randomUUID(), COURIER_ID, BIKE, null, null);
 
 		assertThat(bicycle.hasPendingPickup()).isTrue();
 	}
@@ -114,40 +122,53 @@ class RideServiceTest {
 	void atTheDeadlineTheReservationHasExpiredAndTheBicycleIsFreed() {
 		theCourierHasAnActiveReservation();
 
-		assertThatThrownBy(() -> serviceAt(DEADLINE).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
-				.isInstanceOfSatisfying(RideConflict.class,
-						conflict -> assertThat(conflict.code()).isEqualTo("RESERVATION_EXPIRED"));
+		assertThatThrownBy(() -> serviceAt(DEADLINE).prepare(UUID.randomUUID(), COURIER_ID, BIKE, null, null))
+				.isInstanceOf(PickupPreparationService.ReservationExpired.class)
+				.hasMessage("A tua reserva expirou. Faz uma nova.");
 
 		assertThat(reservation.getStatus()).isEqualTo(Reservation.Status.EXPIRADA);
 		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.DISPONIVEL);
 		assertThat(bicycle.getCurrentHub()).isSameAs(hub);
+		assertThat(bicycle.hasPendingPickup()).isFalse();
 		verify(usages, never()).save(any());
 	}
 
 	@Test
-	void withoutAnActiveReservationThereIsNothingToPickUp() {
+	void anExpiredReservationReleasesItsDeposit() {
+		theCourierHasAnActiveReservation();
+		reservation.setDepositOperationKey("deposit-1");
+
+		assertThatThrownBy(() -> serviceAt(DEADLINE).prepare(UUID.randomUUID(), COURIER_ID, BIKE, null, null))
+				.isInstanceOf(PickupPreparationService.ReservationExpired.class);
+
+		verify(depositService).release("deposit-1");
+	}
+
+	@Test
+	void withoutAReservationABicycleReservedByAnotherCourierCannotBePickedUp() {
 		when(users.findByIdForUpdate(COURIER_ID)).thenReturn(Optional.of(courier));
-		when(usages.findByActiveUserId(COURIER_ID)).thenReturn(Optional.empty());
-		when(reservations.findActiveBicycleFleetId(COURIER_ID)).thenReturn(Optional.empty());
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
 
-		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
-				.isInstanceOfSatisfying(RideConflict.class,
-						conflict -> assertThat(conflict.code()).isEqualTo("NO_ACTIVE_RESERVATION"));
+		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepare(UUID.randomUUID(), COURIER_ID, BIKE, null, null))
+				.isInstanceOf(IllegalStateException.class);
 
+		assertThat(bicycle.hasPendingPickup()).isFalse();
 		verify(usages, never()).save(any());
 	}
 
 	@Test
 	void aCourierWithAnOpenRideCannotPickUpAnotherBicycle() {
 		when(users.findByIdForUpdate(COURIER_ID)).thenReturn(Optional.of(courier));
+		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
 		when(usages.findByActiveUserId(COURIER_ID))
 				.thenReturn(Optional.of(new Usage(courier, RESERVED_AT, Duration.ofHours(10))));
 
-		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
-				.isInstanceOfSatisfying(RideConflict.class,
-						conflict -> assertThat(conflict.code()).isEqualTo("RIDE_ALREADY_OPEN"));
+		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepare(UUID.randomUUID(), COURIER_ID, BIKE, null, null))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("Já existe uma utilização ou levantamento pendente.");
 
-		verifyNoInteractions(reservations, bicycles);
+		assertThat(bicycle.hasPendingPickup()).isFalse();
+		verifyNoInteractions(reservations);
 	}
 
 	@Test
@@ -155,26 +176,26 @@ class RideServiceTest {
 		theCourierHasAnActiveReservation();
 		bicycle.setFaultBlocked(true);
 
-		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepareReserved(java.util.UUID.randomUUID(), COURIER_ID))
-				.isInstanceOfSatisfying(RideConflict.class,
-						conflict -> assertThat(conflict.code()).isEqualTo("BICYCLE_NOT_AVAILABLE"));
+		assertThatThrownBy(() -> serviceAt(RESERVED_AT).prepare(UUID.randomUUID(), COURIER_ID, BIKE, null, null))
+				.isInstanceOf(IllegalStateException.class);
 
 		assertThat(bicycle.getStatus()).isEqualTo(BicycleStatus.RESERVADA);
+		assertThat(bicycle.hasPendingPickup()).isFalse();
 		verify(usages, never()).save(any());
 	}
 
 	private void theCourierHasAnActiveReservation() {
 		when(users.findByIdForUpdate(COURIER_ID)).thenReturn(Optional.of(courier));
-		when(usages.findByActiveUserId(COURIER_ID)).thenReturn(Optional.empty());
-		when(reservations.findActiveBicycleFleetId(COURIER_ID)).thenReturn(Optional.of(BIKE));
 		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
 		when(reservations.findByActiveUserId(COURIER_ID)).thenReturn(Optional.of(reservation));
 		// Reserva sem caução autorizada: o levantamento usa a caução em vigor (só lida quando chega a prender)
 		lenient().when(pricing.current()).thenReturn(new Pricing(new BigDecimal("10.00"), new BigDecimal("0.07")));
+		lenient().when(attempts.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
 	}
 
     private PickupPreparationService serviceAt(Instant now) {
         return new PickupPreparationService(users, bicycles, usages, reservations, attempts,
-                new FleetProperties(new BigDecimal("75")), Clock.fixed(now, ZoneOffset.UTC), pricing, deposits);
+                new FleetProperties(new BigDecimal("75")), Clock.fixed(now, ZoneOffset.UTC), pricing, deposits,
+                depositService, entityManager);
     }
 }

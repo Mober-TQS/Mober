@@ -77,7 +77,13 @@ public class SecurityConfig {
 						.hasRole(Role.OPERATOR.name())
 						.requestMatchers("/api/tickets/**").hasRole(Role.ADMIN.name())
 						.anyRequest().authenticated())
+				// 401 e 403 com o mesmo corpo application/problem+json do resto da API
+				.exceptionHandling(errors -> errors
+						.authenticationEntryPoint(ProblemSecurityResponses.authenticationEntryPoint())
+						.accessDeniedHandler(ProblemSecurityResponses.accessDeniedHandler()))
 				.oauth2ResourceServer(server -> server
+						.authenticationEntryPoint(ProblemSecurityResponses.authenticationEntryPoint())
+						.accessDeniedHandler(ProblemSecurityResponses.accessDeniedHandler())
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(token -> authenticate(token, users))))
 				.build();
 	}
