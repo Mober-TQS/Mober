@@ -150,9 +150,9 @@ test("apresenta resumo, viagens concluídas, devolução por avaria e pagamentos
   const { $ } = await setup();
 
   assert.equal($("stat-rides").textContent, "2");
-  assert.equal($("stat-spent").textContent, "1,80 €");
-  assert.equal($("stat-deposits-active").textContent, "1");
-  assert.equal($("stat-deposits-released").textContent, "1");
+  assert.equal($("stat-spent").textContent, "1,90 €");
+  assert.equal($("stat-deposits-active").textContent, "0");
+  assert.equal($("stat-deposits-released").textContent, "0");
 
   const rideRows = $("rides-body").querySelectorAll("tr");
   assert.equal(rideRows.length, 2);
@@ -226,7 +226,75 @@ test("erro da API é apresentado em #msg sem quebrar a página", async () => {
   assert.equal($("msg").getAttribute("role"), "status");
   assert.match($("msg").className, /\berror\b/);
   assert.match($("msg").textContent, /indisponível/i);
-  assert.match($("rides-body").textContent, /Ainda não tens viagens concluídas/);
+  assert.equal($("stat-rides").textContent, "—");
+  assert.equal($("stat-spent").textContent, "0,00 €");
+  assert.equal($("stat-deposits-active").textContent, "0");
+  assert.equal($("stat-deposits-released").textContent, "0");
+  assert.match($("rides-body").textContent, /Não foi possível carregar as viagens\./);
+  assert.doesNotMatch($("rides-body").textContent, /Ainda não tens viagens concluídas/);
+  assert.match($("payments-body").textContent, /Ainda não existem pagamentos ou cauções registados/);
+});
+
+test("falha total e falha parcial da API mostram erro em #msg, '—' nos totais afetados e linhas de erro", async () => {
+  // Falha total (viagens e pagamentos falham)
+  const fullFailure = await setup({
+    rides: () => response(503),
+    payments: () => response(500),
+  });
+  assert.match(fullFailure.$("msg").className, /\berror\b/);
+  assert.equal(fullFailure.$("stat-rides").textContent, "—");
+  assert.equal(fullFailure.$("stat-spent").textContent, "—");
+  assert.equal(fullFailure.$("stat-deposits-active").textContent, "—");
+  assert.equal(fullFailure.$("stat-deposits-released").textContent, "—");
+  assert.match(fullFailure.$("rides-body").textContent, /Não foi possível carregar as viagens\./);
+  assert.match(fullFailure.$("payments-body").textContent, /Não foi possível carregar os pagamentos\./);
+
+  // Falha parcial (viagens carregam, pagamentos falham)
+  const partialFailure = await setup({
+    rides: () => response(200, sampleRides()),
+    payments: () => response(503),
+  });
+  assert.match(partialFailure.$("msg").className, /\berror\b/);
+  assert.equal(partialFailure.$("stat-rides").textContent, "2");
+  assert.equal(partialFailure.$("stat-spent").textContent, "—");
+  assert.equal(partialFailure.$("stat-deposits-active").textContent, "—");
+  assert.equal(partialFailure.$("stat-deposits-released").textContent, "—");
+  assert.equal(partialFailure.$("rides-body").querySelectorAll("tr").length, 2);
+  assert.match(partialFailure.$("payments-body").textContent, /Não foi possível carregar os pagamentos\./);
+  assert.doesNotMatch(partialFailure.$("payments-body").textContent, /Ainda não existem pagamentos/);
+});
+
+test("renderSummary calcula total gasto e cauções a partir dos pagamentos incluindo reservas e excluindo falhados", async () => {
+  const { $ } = await setup({
+    rides: () => response(200, [
+      {
+        id: 201,
+        startedAt: "2026-05-05T09:00:00Z",
+        endedAt: "2026-05-05T09:15:00Z",
+        bicycleFleetId: "bike-99",
+        pickupHub: { identifier: "hub-1", name: "Estação Central" },
+        returnHub: { identifier: "hub-2", name: "Campus" },
+        distanceKm: 1.5,
+        totalCost: 2.5,
+        paymentStatus: "FAILED",
+        depositStatus: "NONE",
+      },
+    ]),
+    payments: () => response(200, [
+      { id: 701, type: "DEPOSIT_HOLD", amount: 10.0, status: "AUTHORIZED", createdAt: "2026-05-05T08:50:00Z", usageId: null, reservationId: null },
+      { id: 702, type: "DEPOSIT_HOLD", amount: 10.0, status: "RELEASED", createdAt: "2026-05-04T08:50:00Z", usageId: null, reservationId: null },
+      { id: 703, type: "RESERVATION_FEE", amount: 5.0, status: "SUCCEEDED", createdAt: "2026-05-04T09:00:00Z", usageId: null, reservationId: 80 },
+      { id: 704, type: "RESERVATION_FEE", amount: 0.5, status: "SUCCEEDED", createdAt: "2026-05-05T08:55:00Z", usageId: null, reservationId: 81 },
+      { id: 705, type: "RESERVATION_REFUND", amount: 0.5, status: "SUCCEEDED", createdAt: "2026-05-05T09:15:00Z", usageId: null, reservationId: 81 },
+      { id: 706, type: "RIDE_CHARGE", amount: 1.4, status: "SUCCEEDED", createdAt: "2026-05-04T09:30:00Z", usageId: 200, reservationId: null },
+      { id: 707, type: "RIDE_CHARGE", amount: 2.5, status: "FAILED", createdAt: "2026-05-05T09:15:05Z", usageId: 201, reservationId: null },
+    ]),
+  });
+
+  assert.equal($("stat-rides").textContent, "1");
+  assert.equal($("stat-spent").textContent, "6,40 €");
+  assert.equal($("stat-deposits-active").textContent, "1");
+  assert.equal($("stat-deposits-released").textContent, "1");
 });
 
 test("apresenta e filtra movimentos de caução com etiquetas e badges em português", async () => {
@@ -300,4 +368,46 @@ test("apresenta e filtra movimentos de caução com etiquetas e badges em portug
     assert.equal($("payments-body").querySelectorAll("tr").length, 1);
     assert.match($("payments-body").textContent, expected);
   }
+});
+
+test("DEPOSIT_HOLD histórico com RELEASED mostra 'Autorizada' e filtro RELEASED mostra apenas DEPOSIT_RELEASE", async () => {
+  const { $, dom } = await setup({
+    rides: () => response(200, []),
+    payments: () => response(200, [
+      {
+        id: 801,
+        type: "DEPOSIT_HOLD",
+        amount: 10.0,
+        status: "RELEASED",
+        createdAt: "2026-05-06T10:00:00Z",
+        usageId: null,
+        reservationId: null,
+      },
+      {
+        id: 802,
+        type: "DEPOSIT_RELEASE",
+        amount: 10.0,
+        status: "RELEASED",
+        createdAt: "2026-05-06T10:30:00Z",
+        usageId: null,
+        reservationId: null,
+      },
+    ]),
+  });
+
+  const rows = $("payments-body").querySelectorAll("tr");
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent, /Autorização de caução/);
+  assert.equal(rows[0].querySelector(".badge.neutral").textContent, "Autorizada");
+  assert.doesNotMatch(rows[0].textContent, /Libertada/);
+
+  assert.match(rows[1].textContent, /Libertação de caução/);
+  assert.equal(rows[1].querySelector(".badge.ok").textContent, "Libertada");
+
+  $("payment-status-filter").value = "RELEASED";
+  $("payment-status-filter").dispatchEvent(new dom.window.Event("change"));
+  const filteredRows = $("payments-body").querySelectorAll("tr");
+  assert.equal(filteredRows.length, 1);
+  assert.match(filteredRows[0].textContent, /Libertação de caução/);
+  assert.match(filteredRows[0].textContent, /Libertada/);
 });

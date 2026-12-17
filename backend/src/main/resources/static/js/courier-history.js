@@ -32,6 +32,8 @@ const PAYMENT_TYPE_LABELS = {
 
 let rides = [];
 let payments = [];
+let ridesLoaded = false;
+let paymentsLoaded = false;
 
 function formatMoney(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "—";
@@ -60,21 +62,48 @@ function paymentReference(payment) {
   return "—";
 }
 
-function renderSummary() {
-  const totalSpent = rides.reduce((sum, ride) => sum + Number(ride.totalCost || 0), 0);
-  const activeDeposits = rides.filter((ride) => ride.depositStatus === "AUTHORIZED").length;
-  const releasedDeposits = rides.filter((ride) => ride.depositStatus === "RELEASED").length;
+function isHistoricalDepositHold(payment) {
+  return payment.type === "DEPOSIT_HOLD" &&
+    (payment.status === "RELEASED" || payment.status === "CAPTURED");
+}
 
-  $("stat-rides").textContent = String(rides.length);
+function renderSummary() {
+  $("stat-rides").textContent = ridesLoaded ? String(rides.length) : "—";
+
+  if (!paymentsLoaded) {
+    $("stat-spent").textContent = "—";
+    $("stat-deposits-active").textContent = "—";
+    $("stat-deposits-released").textContent = "—";
+    return;
+  }
+
+  const totalSpent = payments.reduce((sum, p) => {
+    if (p.status !== "SUCCEEDED") return sum;
+    if (p.type === "RIDE_CHARGE" || p.type === "RESERVATION_FEE") {
+      return sum + Number(p.amount || 0);
+    }
+    if (p.type === "RESERVATION_REFUND") {
+      return sum - Number(p.amount || 0);
+    }
+    return sum;
+  }, 0);
+  const activeDeposits = payments.filter((p) => p.type === "DEPOSIT_HOLD" && p.status === "AUTHORIZED").length;
+  const releasedDeposits = payments.filter((p) => p.type === "DEPOSIT_HOLD" && p.status === "RELEASED").length;
+
   $("stat-spent").textContent = formatMoney(totalSpent);
   $("stat-deposits-active").textContent = String(activeDeposits);
   $("stat-deposits-released").textContent = String(releasedDeposits);
 }
 
 function renderRides() {
+  const body = $("rides-body");
+  if (!ridesLoaded) {
+    body.replaceChildren(el("tr", {}, el("td", { colspan: 9, class: "muted" }, "Não foi possível carregar as viagens.")));
+    return;
+  }
+
   const statusFilter = $("ride-status-filter").value;
   const visible = rides.filter((ride) => !statusFilter || ride.paymentStatus === statusFilter);
-  const body = $("rides-body");
 
   if (visible.length === 0) {
     const emptyText = rides.length === 0
@@ -104,12 +133,19 @@ function renderRides() {
 }
 
 function renderPayments() {
+  const body = $("payments-body");
+  if (!paymentsLoaded) {
+    body.replaceChildren(el("tr", {}, el("td", { colspan: 5, class: "muted" }, "Não foi possível carregar os pagamentos.")));
+    return;
+  }
+
   const typeFilter = $("payment-type-filter").value;
   const statusFilter = $("payment-status-filter").value;
-  const visible = payments.filter((payment) =>
-    (!typeFilter || payment.type === typeFilter) &&
-    (!statusFilter || payment.status === statusFilter));
-  const body = $("payments-body");
+  const visible = payments.filter((payment) => {
+    const effectiveStatus = isHistoricalDepositHold(payment) ? "HISTORICAL_AUTHORIZED" : payment.status;
+    return (!typeFilter || payment.type === typeFilter) &&
+      (!statusFilter || effectiveStatus === statusFilter);
+  });
 
   if (visible.length === 0) {
     const emptyText = payments.length === 0
@@ -119,13 +155,17 @@ function renderPayments() {
     return;
   }
 
-  body.replaceChildren(...visible.map((payment) =>
-    el("tr", {},
+  body.replaceChildren(...visible.map((payment) => {
+    const statusCell = isHistoricalDepositHold(payment)
+      ? el("span", { class: "badge neutral" }, "Autorizada")
+      : statusBadge(PAYMENT_EVENT_STATUS, payment.status);
+    return el("tr", {},
       el("td", {}, formatDate(payment.createdAt)),
       el("td", {}, PAYMENT_TYPE_LABELS[payment.type] || payment.type || "—"),
       el("td", {}, formatMoney(payment.amount)),
-      el("td", {}, statusBadge(PAYMENT_EVENT_STATUS, payment.status)),
-      el("td", {}, paymentReference(payment)))));
+      el("td", {}, statusCell),
+      el("td", {}, paymentReference(payment)));
+  }));
 }
 
 async function loadHistory() {
@@ -142,15 +182,19 @@ async function loadHistory() {
     const errors = [];
     if (ridesResult.status === "fulfilled") {
       rides = Array.isArray(ridesResult.value) ? ridesResult.value : [];
+      ridesLoaded = true;
     } else {
       rides = [];
+      ridesLoaded = false;
       errors.push(ridesResult.reason?.message || "Erro ao carregar viagens.");
     }
 
     if (paymentsResult.status === "fulfilled") {
       payments = Array.isArray(paymentsResult.value) ? paymentsResult.value : [];
+      paymentsLoaded = true;
     } else {
       payments = [];
+      paymentsLoaded = false;
       errors.push(paymentsResult.reason?.message || "Erro ao carregar pagamentos.");
     }
 
