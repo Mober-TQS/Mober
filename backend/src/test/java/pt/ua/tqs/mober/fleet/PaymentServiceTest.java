@@ -28,6 +28,7 @@ class PaymentServiceTest {
 
     @Autowired PaymentService paymentService;
     @Autowired PaymentRepository payments;
+    @Autowired DepositAuthorizationRepository deposits;
     @Autowired SimulatedPaymentGateway gateway;
     @Autowired SimulatedDepositService depositService;
     @Autowired UserRepository users;
@@ -123,8 +124,21 @@ class PaymentServiceTest {
         paymentService.refundReservationDifference(courier, usage, new BigDecimal("1.50"), "ref-1");
         depositService.release("dep-hist-1");
 
+        DepositAuthorization captured = depositService.authorize("dep-hist-2", courier, new BigDecimal("15.00"));
+        captured.capture(Instant.now());
+        deposits.saveAndFlush(captured);
+
         List<PaymentService.PaymentView> history = paymentService.historyForUser(courier.getId());
         assertThat(history).extracting(PaymentService.PaymentView::type)
-                .containsExactlyInAnyOrder("RESERVATION_REFUND", "DEPOSIT_HOLD", "DEPOSIT_RELEASE");
+                .containsExactlyInAnyOrder(
+                        "RESERVATION_REFUND",
+                        "DEPOSIT_HOLD", "DEPOSIT_RELEASE",
+                        "DEPOSIT_HOLD", "DEPOSIT_CAPTURE");
+        assertThat(history).filteredOn(v -> v.type().equals("DEPOSIT_HOLD"))
+                .extracting(PaymentService.PaymentView::status)
+                .containsExactlyInAnyOrder("RELEASED", "CAPTURED");
+        assertThat(history).filteredOn(v -> v.type().equals("DEPOSIT_CAPTURE"))
+                .extracting(PaymentService.PaymentView::status)
+                .containsExactly("CAPTURED");
     }
 }
