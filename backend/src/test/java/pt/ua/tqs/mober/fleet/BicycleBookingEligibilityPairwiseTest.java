@@ -2,8 +2,12 @@ package pt.ua.tqs.mober.fleet;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvFileSource;
 
@@ -15,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BicycleBookingEligibilityPairwiseTest {
 
 	private static final BigDecimal MIN_BATTERY = new BigDecimal("75");
+	private static final Set<BatteryLevel> ELIGIBLE_BATTERY_LEVELS = EnumSet.noneOf(BatteryLevel.class);
+	private static int ineligibleCount;
 
 	enum PendingPickup {
 		NONE, HELD
@@ -32,15 +38,35 @@ class BicycleBookingEligibilityPairwiseTest {
 		UNKNOWN, BELOW_MIN, AT_MIN, ABOVE_MIN
 	}
 
+	@BeforeAll
+	static void resetCounters() {
+		ELIGIBLE_BATTERY_LEVELS.clear();
+		ineligibleCount = 0;
+	}
+
+	@AfterAll
+	static void verifyEligibleAndIneligibleCoverage() {
+		assertThat(ELIGIBLE_BATTERY_LEVELS).containsExactlyInAnyOrder(BatteryLevel.AT_MIN, BatteryLevel.ABOVE_MIN);
+		assertThat(ineligibleCount).isPositive();
+	}
+
 	@ParameterizedTest(name = "[{index}] status={0}, pickup={1}, hub={2}, parking={3}, faultBlk={4}, fault={5}, bat={6} -> {7}")
 	@CsvFileSource(resources = "/pairwise/bicycle_booking_eligibility.csv", numLinesToSkip = 1)
 	void isEligibleForBookingMatchesPairwiseModel(BicycleStatus status, PendingPickup pendingPickup, HubState hubState,
 			boolean parkingPending, boolean faultBlocked, ReportedFault reportedFault, BatteryLevel batteryLevel,
 			boolean expectedEligible) {
 
+		if (expectedEligible) {
+			ELIGIBLE_BATTERY_LEVELS.add(batteryLevel);
+		} else {
+			ineligibleCount++;
+		}
+
 		Hub hub = new Hub("hub-forum", "Forum Aveiro", new BigDecimal("40.6412"), new BigDecimal("-8.6501"), 5);
 		Bicycle bicycle = new Bicycle("mober-bike-0001", hub);
 
+		// returnToHub(hub) sets parkingPending=true along with hub and DISPONIVEL; applying hubState and status
+		// afterwards preserves parkingPending=true while letting those dimensions vary independently.
 		if (parkingPending) {
 			bicycle.returnToHub(hub);
 		}

@@ -4,9 +4,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.Optional;
 import java.util.Set;
 
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,17 +23,17 @@ import pt.ua.tqs.mober.fleet.BicycleMaintenance;
 import pt.ua.tqs.mober.fleet.FleetException;
 import pt.ua.tqs.mober.fleet.FleetTestData;
 import pt.ua.tqs.mober.maintenance.TicketService.TicketView;
-import pt.ua.tqs.mober.user.Role;
 import pt.ua.tqs.mober.user.User;
 import pt.ua.tqs.mober.user.UserRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * Combinatorial 2-wise (PICT) tests for {@link TicketService#close(Long, Long, String, String, int)}.
@@ -44,6 +47,7 @@ class TicketClosurePairwiseTest {
 	private static final long TICKET_ID = 1L;
 	private static final long ASSIGNEE_ID = 7L;
 	private static final long OTHER_OPERATOR_ID = 8L;
+	private static final Set<ExpectedOutcome> EXECUTED_OUTCOMES = EnumSet.noneOf(ExpectedOutcome.class);
 
 	enum TicketExists {
 		EXISTS, MISSING
@@ -98,15 +102,20 @@ class TicketClosurePairwiseTest {
 
 	TicketService service;
 
+	@BeforeAll
+	static void resetExecutedOutcomes() {
+		EXECUTED_OUTCOMES.clear();
+	}
+
+	@AfterAll
+	static void verifyAllOutcomesCovered() {
+		assertThat(EXECUTED_OUTCOMES).containsExactlyInAnyOrder(ExpectedOutcome.values());
+	}
+
 	@BeforeEach
 	void setUp() {
 		service = new TicketService(tickets, bicycles, users, new TicketProperties(SLA, Duration.ofHours(4)),
 				Clock.fixed(NOW, ZoneOffset.UTC));
-		lenient().when(bicycle.getFleetId()).thenReturn(BIKE);
-		lenient().when(bicycles.lock(BIKE)).thenReturn(Optional.of(bicycle));
-		lenient().when(operator.getId()).thenReturn(ASSIGNEE_ID);
-		lenient().when(operator.getRole()).thenReturn(Role.OPERATOR);
-		lenient().when(operator.getName()).thenReturn("Carlos");
 	}
 
 	@ParameterizedTest(name = "[{index}] exists={0}, status={1}, assignee={2}, op={3}, desc={4}, blocking={5}, hub={6} -> {7}")
@@ -115,8 +124,10 @@ class TicketClosurePairwiseTest {
 			AssigneeMatch assigneeMatch, OperatorState operatorState, DescriptionVersion descriptionVersion,
 			boolean otherBlockingTicket, HubOutcome hubOutcome, ExpectedOutcome expectedOutcome) {
 
+		EXECUTED_OUTCOMES.add(expectedOutcome);
+
 		if (ticketExists == TicketExists.MISSING) {
-			lenient().when(tickets.findBicycleFleetId(TICKET_ID)).thenReturn(Optional.empty());
+			when(tickets.findBicycleFleetId(TICKET_ID)).thenReturn(Optional.empty());
 		} else {
 			Ticket ticket = new Ticket(bicycle, TicketType.AVARIA, TicketOrigin.MANUAL, "Travões", NOW, SLA);
 			ReflectionTestUtils.setField(ticket, "id", TICKET_ID);
@@ -126,38 +137,62 @@ class TicketClosurePairwiseTest {
 				ticket.assignTo(operator);
 				ticket.close(NOW);
 			}
-			lenient().when(tickets.findBicycleFleetId(TICKET_ID)).thenReturn(Optional.of(BIKE));
-			lenient().when(tickets.findByIdForUpdate(TICKET_ID)).thenReturn(Optional.of(ticket));
+			when(tickets.findBicycleFleetId(TICKET_ID)).thenReturn(Optional.of(BIKE));
+			when(bicycles.lock(BIKE)).thenReturn(Optional.of(bicycle));
+			when(tickets.findByIdForUpdate(TICKET_ID)).thenReturn(Optional.of(ticket));
 		}
 
 		long callerOperatorId = assigneeMatch == AssigneeMatch.MATCHING ? ASSIGNEE_ID : OTHER_OPERATOR_ID;
-		switch (operatorState) {
-			case ACTIVE -> {
-				lenient().when(users.findById(callerOperatorId)).thenReturn(Optional.of(operator));
-				lenient().when(operator.isSuspended()).thenReturn(false);
+
+		boolean reachesAssigneeCheck = ticketExists == TicketExists.EXISTS && ticketStatus == TicketStatus.EM_CURSO;
+		if (reachesAssigneeCheck) {
+			when(operator.getId()).thenReturn(ASSIGNEE_ID);
+		}
+
+		boolean reachesOperatorLookup = reachesAssigneeCheck && assigneeMatch == AssigneeMatch.MATCHING;
+		if (reachesOperatorLookup) {
+			switch (operatorState) {
+				case ACTIVE -> {
+					when(users.findById(callerOperatorId)).thenReturn(Optional.of(operator));
+					when(operator.isSuspended()).thenReturn(false);
+				}
+				case SUSPENDED -> {
+					when(users.findById(callerOperatorId)).thenReturn(Optional.of(operator));
+					when(operator.isSuspended()).thenReturn(true);
+				}
+				case NOT_FOUND -> when(users.findById(callerOperatorId)).thenReturn(Optional.empty());
 			}
-			case SUSPENDED -> {
-				lenient().when(users.findById(callerOperatorId)).thenReturn(Optional.of(operator));
-				lenient().when(operator.isSuspended()).thenReturn(true);
-			}
-			case NOT_FOUND -> lenient().when(users.findById(callerOperatorId)).thenReturn(Optional.empty());
 		}
 
 		int requestedVersion = descriptionVersion == DescriptionVersion.MATCH ? 0 : 1;
 
-		lenient().when(tickets.existsByBicycleAndIdNotAndTypeInAndStatusNot(bicycle, TICKET_ID,
-				Set.of(TicketType.AVARIA, TicketType.ACIDENTE), TicketStatus.CONCLUIDO))
-				.thenReturn(otherBlockingTicket);
+		boolean reachesBlockingCheck = reachesOperatorLookup && operatorState == OperatorState.ACTIVE
+				&& descriptionVersion == DescriptionVersion.MATCH;
+		if (reachesBlockingCheck) {
+			when(tickets.existsByBicycleAndIdNotAndTypeInAndStatusNot(bicycle, TICKET_ID,
+					Set.of(TicketType.AVARIA, TicketType.ACIDENTE), TicketStatus.CONCLUIDO))
+					.thenReturn(otherBlockingTicket);
+		}
 
-		FleetException fleetError = switch (hubOutcome) {
-			case OK -> null;
-			case UNKNOWN_HUB -> FleetTestData.unknownHub();
-			case MISSING_HUB -> FleetTestData.missingHub();
-			case INACTIVE_HUB -> FleetTestData.inactiveHub();
-			case FULL_HUB -> FleetTestData.fullHub();
-		};
-		if (fleetError != null) {
-			lenient().doThrow(fleetError).when(bicycles).returnToService(bicycle, "hub-forum");
+		boolean reachesReturnToService = reachesBlockingCheck && !otherBlockingTicket;
+		if (reachesReturnToService) {
+			if (hubOutcome == HubOutcome.OK) {
+				when(bicycle.getFleetId()).thenReturn(BIKE);
+				when(operator.getName()).thenReturn("Carlos");
+			} else {
+				FleetException fleetError = switch (hubOutcome) {
+					case OK -> throw new IllegalStateException();
+					case UNKNOWN_HUB -> FleetTestData.unknownHub();
+					case MISSING_HUB -> FleetTestData.missingHub();
+					case INACTIVE_HUB -> FleetTestData.inactiveHub();
+					case FULL_HUB -> FleetTestData.fullHub();
+				};
+				doThrow(fleetError).when(bicycles).returnToService(bicycle, "hub-forum");
+			}
+		} else if (reachesBlockingCheck) {
+			// SUCCESS_KEPT_OUT_OF_SERVICE still builds TicketView without calling returnToService
+			when(bicycle.getFleetId()).thenReturn(BIKE);
+			when(operator.getName()).thenReturn("Carlos");
 		}
 
 		switch (expectedOutcome) {
@@ -173,6 +208,8 @@ class TicketClosurePairwiseTest {
 				TicketView closed = service.close(TICKET_ID, callerOperatorId, "  Travões afinados ", "hub-forum",
 						requestedVersion);
 				assertThat(closed.status()).isEqualTo(TicketStatus.CONCLUIDO);
+				assertThat(closed.resolutionNotes()).isEqualTo("Travões afinados");
+				assertThat(closed.closedAt()).isEqualTo(NOW);
 				verify(bicycles, never()).returnToService(any(), any());
 			}
 			case NOT_FOUND_TICKET -> {
@@ -226,13 +263,20 @@ class TicketClosurePairwiseTest {
 			}
 			case NOT_FOUND_HUB -> assertThatThrownBy(() -> service.close(TICKET_ID, callerOperatorId, "Reparada",
 					"hub-forum", requestedVersion))
-					.isInstanceOf(TicketException.NotFound.class);
+					.isInstanceOf(TicketException.NotFound.class)
+					.hasMessage("Hub não encontrado");
 			case INVALID_REQUEST_HUB -> assertThatThrownBy(() -> service.close(TICKET_ID, callerOperatorId, "Reparada",
 					"hub-forum", requestedVersion))
-					.isInstanceOf(TicketException.InvalidRequest.class);
-			case CONFLICT_HUB_INACTIVE, CONFLICT_HUB_FULL -> assertThatThrownBy(() -> service.close(TICKET_ID,
-					callerOperatorId, "Reparada", "hub-forum", requestedVersion))
-					.isInstanceOf(TicketException.Conflict.class);
+					.isInstanceOf(TicketException.InvalidRequest.class)
+					.hasMessage("É obrigatório indicar o hub onde a bicicleta fica");
+			case CONFLICT_HUB_INACTIVE -> assertThatThrownBy(() -> service.close(TICKET_ID, callerOperatorId, "Reparada",
+					"hub-forum", requestedVersion))
+					.isInstanceOf(TicketException.Conflict.class)
+					.hasMessage("O hub está inativo");
+			case CONFLICT_HUB_FULL -> assertThatThrownBy(() -> service.close(TICKET_ID, callerOperatorId, "Reparada",
+					"hub-forum", requestedVersion))
+					.isInstanceOf(TicketException.Conflict.class)
+					.hasMessage("O hub não tem vagas livres");
 		}
 	}
 }

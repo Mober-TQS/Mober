@@ -5,3 +5,21 @@ OperatorState: ACTIVE, SUSPENDED, NOT_FOUND
 DescriptionVersion: MATCH, MISMATCH
 OtherBlockingTicket: FALSE, TRUE
 HubOutcome: OK, UNKNOWN_HUB, MISSING_HUB, INACTIVE_HUB, FULL_HUB
+
+IF [TicketExists] = "MISSING" THEN
+  [TicketStatus] = "ABERTO" AND [AssigneeMatch] = "MATCHING" AND [OperatorState] = "ACTIVE" AND [DescriptionVersion] = "MATCH" AND [OtherBlockingTicket] = "FALSE" AND [HubOutcome] = "OK";
+
+IF [TicketStatus] <> "EM_CURSO" THEN
+  [AssigneeMatch] = "MATCHING" AND [OperatorState] = "ACTIVE" AND [DescriptionVersion] = "MATCH" AND [OtherBlockingTicket] = "FALSE" AND [HubOutcome] = "OK";
+
+IF [AssigneeMatch] = "OTHER_OPERATOR" THEN
+  [OperatorState] = "ACTIVE" AND [DescriptionVersion] = "MATCH" AND [OtherBlockingTicket] = "FALSE" AND [HubOutcome] = "OK";
+
+IF [OperatorState] <> "ACTIVE" THEN
+  [DescriptionVersion] = "MATCH" AND [OtherBlockingTicket] = "FALSE" AND [HubOutcome] = "OK";
+
+IF [DescriptionVersion] = "MISMATCH" THEN
+  [OtherBlockingTicket] = "FALSE" AND [HubOutcome] = "OK";
+
+IF [OtherBlockingTicket] = "TRUE" THEN
+  [HubOutcome] = "OK";
