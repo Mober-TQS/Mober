@@ -14,11 +14,14 @@ jobs:
   repo-scan:
     name: Trivy — Repositório e Configurações
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Gerar relatório Trivy (fs — HIGH/CRITICAL)
+      - name: Executar Trivy (fs — HIGH/CRITICAL, SARIF)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
@@ -26,31 +29,72 @@ jobs:
           scanners: vuln,misconfig,secret
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          format: table
-          output: trivy-fs-report.txt
+          format: sarif
+          output: trivy-fs-report.sarif
           exit-code: '0'
 
-      - name: Verificar falhas CRITICAL corrigíveis (aviso sem bloquear PR)
-        continue-on-error: true
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln,misconfig,secret
-          severity: CRITICAL
-          ignore-unfixed: true
-          format: table
-          exit-code: '1'
-
-      - name: Publicar resumo no Job Summary
+      - name: Gerar relatório legível e publicar Job Summary
         if: always()
+        env:
+          SARIF_FILE: trivy-fs-report.sarif
+          REPORT_FILE: trivy-fs-report.txt
+          REPORT_TITLE: "Trivy — Repositório, Dependências & IaC (HIGH / CRITICAL corrigíveis)"
         run: |
-          {
-            echo "## Trivy — Repositório, Dependências & IaC (HIGH / CRITICAL corrigíveis)"
-            echo '```text'
-            cat trivy-fs-report.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'EOF'
+          import json
+          import os
+          from pathlib import Path
+
+          sarif_path = Path(os.environ["SARIF_FILE"])
+          report_path = Path(os.environ["REPORT_FILE"])
+          title = os.environ["REPORT_TITLE"]
+
+          findings = []
+          error_count = 0
+
+          if sarif_path.exists():
+              data = json.loads(sarif_path.read_text(encoding="utf-8"))
+              for run in data.get("runs", []):
+                  for res in run.get("results", []):
+                      level = res.get("level", "warning")
+                      if level == "error":
+                          error_count += 1
+                      rule_id = res.get("ruleId", "unknown")
+                      msg = (res.get("message", {}).get("text") or "").strip().replace("\n", " ")
+                      locs = res.get("locations", [])
+                      uri = ""
+                      if locs:
+                          phys = locs[0].get("physicalLocation", {})
+                          uri = phys.get("artifactLocation", {}).get("uri", "")
+                          line = phys.get("region", {}).get("startLine")
+                          if uri and line:
+                              uri = f"{uri}:{line}"
+                      findings.append(f"[{level.upper()}] {rule_id} | {uri or '-'} | {msg[:180]}")
+
+          lines = [
+              f"Total de ocorrências (HIGH/CRITICAL): {len(findings)}",
+              f"Ocorrências de severidade 'error': {error_count}",
+              "",
+              *(findings if findings else ["Nenhuma vulnerabilidade ou misconfiguração HIGH/CRITICAL corrigível encontrada."]),
+          ]
+          report_text = "\n".join(lines) + "\n"
+          report_path.write_text(report_text, encoding="utf-8")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(f"## {title}\n\n```text\n{report_text}```\n")
+
+          if error_count > 0:
+              print(f"::warning::Trivy detetou {error_count} ocorrência(s) de nível 'error' em {sarif_path.name}.")
+          EOF
+
+      - name: Upload SARIF para GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-fs-report.sarif
+          category: trivy-repo
 
       - name: Guardar relatório como Artifact
         if: always()
@@ -61,51 +105,100 @@ jobs:
           retention-days: 14
 
   image-scan:
-    name: Trivy — Imagem Docker Backend
+    name: Trivy — Imagem Docker (${{ matrix.module }})
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [backend, simulator]
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build da imagem Docker do backend
-        run: docker build -t mober-backend:trivy-scan backend
+      - name: Build da imagem Docker (${{ matrix.module }})
+        run: docker build -t "mober-${{ matrix.module }}:trivy-scan" "./${{ matrix.module }}"
 
-      - name: Gerar relatório Trivy (image — HIGH/CRITICAL)
+      - name: Executar Trivy (image — HIGH/CRITICAL, SARIF)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: mober-backend:trivy-scan
+          image-ref: mober-${{ matrix.module }}:trivy-scan
           vuln-type: os,library
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          format: table
-          output: trivy-image-report.txt
+          format: sarif
+          output: trivy-image-${{ matrix.module }}.sarif
           exit-code: '0'
 
-      - name: Verificar falhas CRITICAL corrigíveis na imagem (aviso sem bloquear PR)
-        continue-on-error: true
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          image-ref: mober-backend:trivy-scan
-          vuln-type: os,library
-          severity: CRITICAL
-          ignore-unfixed: true
-          format: table
-          exit-code: '1'
-
-      - name: Publicar resumo no Job Summary
+      - name: Gerar relatório legível e publicar Job Summary
         if: always()
+        env:
+          SARIF_FILE: trivy-image-${{ matrix.module }}.sarif
+          REPORT_FILE: trivy-image-${{ matrix.module }}-report.txt
+          REPORT_TITLE: "Trivy — Imagem Docker ${{ matrix.module }} (HIGH / CRITICAL corrigíveis)"
         run: |
-          {
-            echo "## Trivy — Imagem Docker Backend (HIGH / CRITICAL corrigíveis)"
-            echo '```text'
-            cat trivy-image-report.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'EOF'
+          import json
+          import os
+          from pathlib import Path
+
+          sarif_path = Path(os.environ["SARIF_FILE"])
+          report_path = Path(os.environ["REPORT_FILE"])
+          title = os.environ["REPORT_TITLE"]
+
+          findings = []
+          error_count = 0
+
+          if sarif_path.exists():
+              data = json.loads(sarif_path.read_text(encoding="utf-8"))
+              for run in data.get("runs", []):
+                  for res in run.get("results", []):
+                      level = res.get("level", "warning")
+                      if level == "error":
+                          error_count += 1
+                      rule_id = res.get("ruleId", "unknown")
+                      msg = (res.get("message", {}).get("text") or "").strip().replace("\n", " ")
+                      locs = res.get("locations", [])
+                      uri = ""
+                      if locs:
+                          phys = locs[0].get("physicalLocation", {})
+                          uri = phys.get("artifactLocation", {}).get("uri", "")
+                          line = phys.get("region", {}).get("startLine")
+                          if uri and line:
+                              uri = f"{uri}:{line}"
+                      findings.append(f"[{level.upper()}] {rule_id} | {uri or '-'} | {msg[:180]}")
+
+          lines = [
+              f"Total de ocorrências (HIGH/CRITICAL): {len(findings)}",
+              f"Ocorrências de severidade 'error': {error_count}",
+              "",
+              *(findings if findings else ["Nenhuma vulnerabilidade HIGH/CRITICAL corrigível encontrada na imagem."]),
+          ]
+          report_text = "\n".join(lines) + "\n"
+          report_path.write_text(report_text, encoding="utf-8")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write(f"## {title}\n\n```text\n{report_text}```\n")
+
+          if error_count > 0:
+              print(f"::warning::Trivy detetou {error_count} ocorrência(s) de nível 'error' em {sarif_path.name}.")
+          EOF
+
+      - name: Upload SARIF para GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-image-${{ matrix.module }}.sarif
+          category: trivy-image-${{ matrix.module }}
 
       - name: Guardar relatório como Artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: trivy-image-report
-          path: trivy-image-report.txt
+          name: trivy-image-${{ matrix.module }}-report
+          path: trivy-image-${{ matrix.module }}-report.txt
           retention-days: 14
