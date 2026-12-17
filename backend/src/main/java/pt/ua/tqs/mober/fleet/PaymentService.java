@@ -94,7 +94,7 @@ class PaymentService {
                     d.getId(),
                     "DEPOSIT_HOLD",
                     d.getAmount(),
-                    "AUTHORIZED",
+                    d.getStatus().name(),
                     d.getAuthorizedAt(),
                     null,
                     null));
@@ -105,6 +105,16 @@ class PaymentService {
                         d.getAmount(),
                         "RELEASED",
                         d.getReleasedAt(),
+                        null,
+                        null));
+            }
+            if (d.getCapturedAt() != null) {
+                result.add(new PaymentView(
+                        d.getId(),
+                        "DEPOSIT_CAPTURE",
+                        d.getAmount(),
+                        "CAPTURED",
+                        d.getCapturedAt(),
                         null,
                         null));
             }
