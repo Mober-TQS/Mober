@@ -112,7 +112,7 @@ services:
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - "${MOBER_GRAFANA_PORT:-3000}:3000"
+      - "127.0.0.1:${MOBER_GRAFANA_PORT:-3000}:3000"
     depends_on:
       - prometheus
     mem_limit: 256m
