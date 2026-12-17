@@ -76,6 +76,8 @@ services:
   prometheus:
     image: prom/prometheus:v3.1.0
     container_name: ${MOBER_CONTAINER_PREFIX:-mober}-prometheus
+    labels:
+      pt.ua.mober.config-hash: "${MOBER_PROMETHEUS_CONFIG_HASH:-local}"
     volumes:
       - ./observability/prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
@@ -94,6 +96,8 @@ services:
   grafana:
     image: grafana/grafana:11.4.0
     container_name: ${MOBER_CONTAINER_PREFIX:-mober}-grafana
+    labels:
+      pt.ua.mober.config-hash: "${MOBER_GRAFANA_CONFIG_HASH:-local}"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-}
