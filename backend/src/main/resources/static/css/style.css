@@ -66,6 +66,9 @@ header.topbar nav a[aria-current="page"] { background: var(--mint-soft); border-
 
 header.topbar .who { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 14px; color: var(--muted); min-width: 0; }
 header.topbar .who-name { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+header.topbar a.who-name { display: block; line-height: 32px; padding: 6px 10px; border-radius: 8px; }
+header.topbar a.who-name:hover { background: var(--info-soft); text-decoration: none; }
+header.topbar a.who-name[aria-current="page"] { background: var(--mint-soft); }
 
 /* ---------- Estrutura e títulos ---------- */
 main { max-width: 1280px; margin: 28px auto; padding: 0 20px; }
@@ -86,6 +89,8 @@ h3 { font-size: 16px; margin: 0 0 8px; color: var(--navy); }
 .toolbar label { margin: 0; }
 .toolbar select { width: auto; }
 .toolbar input { max-width: 280px; }
+.toolbar .field { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.toolbar .field select { min-width: 0; }
 
 /* ---------- Formulários ---------- */
 label { display: block; margin: 12px 0 4px; font-weight: 600; font-size: 14px; }

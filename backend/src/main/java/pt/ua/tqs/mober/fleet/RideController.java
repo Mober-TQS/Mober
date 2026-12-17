@@ -1,11 +1,14 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.util.List;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -32,11 +35,20 @@ class RideController {
 	private final RideService rides;
 	private final RideReturnService returnService;
 	private final RideLockService rideLocks;
+	private final RideHistoryService rideHistory;
 
-	RideController(RideService rides, RideReturnService returnService, RideLockService rideLocks) {
+	RideController(RideService rides, RideReturnService returnService, RideLockService rideLocks,
+			RideHistoryService rideHistory) {
 		this.rides = rides;
 		this.returnService = returnService;
 		this.rideLocks = rideLocks;
+		this.rideHistory = rideHistory;
+	}
+
+	@GetMapping("/me")
+	@Operation(summary = "Consultar o histórico de viagens concluídas do estafeta")
+	List<RideHistoryService.CompletedRideView> history(@AuthenticationPrincipal Jwt jwt) {
+		return rideHistory.historyForUser(Long.valueOf(jwt.getSubject()));
 	}
 
 	/** Não leva corpo: levanta a bicicleta da reserva ativa de quem faz o pedido. */

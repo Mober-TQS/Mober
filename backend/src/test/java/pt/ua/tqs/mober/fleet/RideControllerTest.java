@@ -1,6 +1,8 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -59,6 +61,9 @@ class RideControllerTest {
 
 	@MockitoBean
 	RideLockService rideLocks;
+
+	@MockitoBean
+	RideHistoryService rideHistory;
 
 	@MockitoBean
 	UserRepository users;
@@ -179,25 +184,56 @@ class RideControllerTest {
 		send(Role.COURIER, get("/api/rides/me/active")).andExpect(status().isNoContent());
 	}
 
+	@Test
+	void returnsCompletedRidesHistoryForCourier() throws Exception {
+		var completed = new RideHistoryService.CompletedRideView(
+				11L,
+				Instant.parse("2026-12-10T09:00:00Z"),
+				Instant.parse("2026-12-10T09:30:00Z"),
+				"bike-1",
+				new RideService.HubView("hub-forum", "Fórum"),
+				new RideService.HubView("hub-estacao", "Estação"),
+				new BigDecimal("2.50"),
+				new BigDecimal("0.070"),
+				new BigDecimal("0.00"),
+				new BigDecimal("0.00"),
+				new BigDecimal("0.18"),
+				"SUCCEEDED",
+				"RELEASED",
+				new BigDecimal("10.00"));
+		when(rideHistory.historyForUser(5L)).thenReturn(List.of(completed));
+
+		send(Role.COURIER, get("/api/rides/me"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].id").value(11))
+				.andExpect(jsonPath("$[0].bicycleFleetId").value("bike-1"))
+				.andExpect(jsonPath("$[0].pickupHub.identifier").value("hub-forum"))
+				.andExpect(jsonPath("$[0].returnHub.identifier").value("hub-estacao"))
+				.andExpect(jsonPath("$[0].paymentStatus").value("SUCCEEDED"))
+				.andExpect(jsonPath("$[0].depositStatus").value("RELEASED"));
+	}
+
 	@ParameterizedTest
 	@EnumSource(names = { "ADMIN", "OPERATOR" })
 	void otherRolesAreForbidden(Role role) throws Exception {
 		send(role, post("/api/rides")).andExpect(status().isForbidden());
+		send(role, get("/api/rides/me")).andExpect(status().isForbidden());
 		send(role, get("/api/rides/me/active")).andExpect(status().isForbidden());
 		send(role, post("/api/rides/me/lock")).andExpect(status().isForbidden());
 		send(role, post("/api/rides/me/unlock")).andExpect(status().isForbidden());
 
-		verifyNoInteractions(service, rideLocks);
+		verifyNoInteractions(service, rideLocks, rideHistory);
 	}
 
 	@Test
 	void withoutATokenEveryRequestIsUnauthorized() throws Exception {
 		mvc.perform(post("/api/rides")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/rides/me")).andExpect(status().isUnauthorized());
 		mvc.perform(get("/api/rides/me/active")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/api/rides/me/lock")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/api/rides/me/unlock")).andExpect(status().isUnauthorized());
 
-		verifyNoInteractions(service, rideLocks);
+		verifyNoInteractions(service, rideLocks, rideHistory);
 	}
 
 	private ResultActions send(Role role, MockHttpServletRequestBuilder request) throws Exception {
