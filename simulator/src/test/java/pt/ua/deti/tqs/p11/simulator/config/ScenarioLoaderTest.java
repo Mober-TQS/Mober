@@ -34,6 +34,22 @@ class ScenarioLoaderTest {
 
   private final ScenarioLoader loader = new ScenarioLoader(new ScenarioParser());
 
+  @Test
+  void moberOnlySchedulesFaultsInTheDemo() throws Exception {
+    try (var normal = getClass().getResourceAsStream("/scenarios/mober.yml");
+        var demo = getClass().getResourceAsStream("/scenarios/mober-demo.yml")) {
+      var fleet = loader.load(normal, "mober.yml");
+      var training = loader.load(demo, "mober-demo.yml");
+      assertThat(fleet.faults()).isEmpty();
+      assertThat(fleet.simulation().faultProbability()).isZero();
+      assertThat(training.faults())
+          .extracting(ScriptedFault::faultCode)
+          .containsExactly("BRAKE_WEAR", "BATTERY_OVERHEAT");
+      assertThat(training.vehicles()).isEqualTo(fleet.vehicles());
+      assertThat(training.hubs()).isEqualTo(fleet.hubs());
+    }
+  }
+
   private static InputStream stream(String yaml) {
     return new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8));
   }

@@ -8,14 +8,23 @@ which contract version it implements (see [Releases](README.md#releases)).
 
 ## [Unreleased]
 
+Implements contract 1.1.0.
+
 ### Added
 
+- `park` command: locks a vehicle at the hub the platform says, wherever it was.
+- `charge_on` and `charge_off` commands, and `chargingEnabled` in the telemetry: only the vehicles the
+  platform wants charge while parked.
+- `clear_fault` command: repairs a vehicle and publishes `FAULT_CLEARED`.
 - Temporary lock mid-trip (`PAUSED` state): a `lock` between hubs pauses the trip in place instead of
   being rejected, and an `unlock` resumes it; both publish a `LOCK_CHANGED` event.
 
 ### Changed
 
 - A `lock` between hubs is no longer rejected with `NOT_AT_HUB`.
+- A trip started by the platform no longer stops at the first hub: the vehicle rides on to another hub
+  until it is parked, so its position and battery keep changing.
+- A paused vehicle with a `WARNING` fault can resume its trip; only a `CRITICAL` fault stops it.
 
 ## [1.0.0] - 2026-11-18
 

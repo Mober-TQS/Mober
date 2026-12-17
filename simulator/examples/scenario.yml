@@ -39,7 +39,7 @@ generatedVehicles:
 
 # Optional: faults at set moments, to test a maintenance flow with the same result every time.
 # Times are simulated seconds since the start of the run. code is BRAKE_WEAR, FLAT_TIRE or
-# BATTERY_OVERHEAT. Without clearAfterSeconds the fault stays for the rest of the run.
+# BATTERY_OVERHEAT. Without clearAfterSeconds the fault stays until clear_fault.
 faults:
   - { vehicle: bike-0001,    code: FLAT_TIRE,        atSeconds: 30, clearAfterSeconds: 60 }
   - { vehicle: vehicle-0001, code: BATTERY_OVERHEAT, atSeconds: 60 }

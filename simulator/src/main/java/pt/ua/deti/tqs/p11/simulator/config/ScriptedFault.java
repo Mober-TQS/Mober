@@ -11,7 +11,7 @@ import java.util.OptionalDouble;
  * @param atSeconds when to raise it, zero or more; if the vehicle already has a fault then, the
  *     scripted one is raised as soon as the vehicle is healthy
  * @param clearAfterSeconds how long after it was raised the fault goes away, greater than 0; empty
- *     means it stays for the rest of the run
+ *     means it stays until a {@code clear_fault} command
  */
 public record ScriptedFault(
     String vehicleId, String faultCode, double atSeconds, OptionalDouble clearAfterSeconds) {}

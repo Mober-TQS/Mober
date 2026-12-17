@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.TelemetryReading;
+import pt.ua.tqs.mober.fleet.VehicleFault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -188,6 +189,67 @@ class TelemetryMessageParserTest {
 	void rejectsMalformedMessageId(String id) {
 		String payload = message("fleet-01", "bike-0042").replace("7d9f2c4e-3b1a-4e55-9a60-0c1f8f6b1a01", id);
 		assertThat(parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload)).isEmpty();
+	}
+
+	@Test
+	void readsWhereTheBicycleIsAndWhetherItChargesAndItsFault() throws IOException {
+		TelemetryReading parked = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry",
+				Files.readString(EXAMPLES.resolve("valid").resolve("telemetry-in-hub-not-charging.json"))).orElseThrow();
+		assertThat(parked.hubId()).isEqualTo("hub-03");
+		assertThat(parked.chargingEnabled()).isFalse();
+		assertThat(parked.faultCode()).isNull();
+
+		TelemetryReading faulty = parser.parse("fleet/fleet-01/vehicles/scooter-0007/telemetry",
+				Files.readString(EXAMPLES.resolve("valid").resolve("telemetry-hub-only-with-fault.json"))).orElseThrow();
+		assertThat(faulty.faultCode()).isEqualTo("BRAKE_WEAR");
+		assertThat(faulty.chargingEnabled()).as("campo do contrato 1.1.0, ausente numa mensagem 1.0.0").isNull();
+	}
+
+	/** Um campo secundário estragado não deita fora a leitura da bateria. */
+	@Test
+	void malformedOptionalFieldsAreReadAsUnknown() {
+		String payload = message("fleet-01", "bike-0042").replace("\"hubId\": \"hub-forum\"", "\"hubId\": 3")
+				.replace("\"faultCode\": null", "\"faultCode\": \"não é um código\", \"chargingEnabled\": \"sim\"");
+
+		TelemetryReading reading = parser.parse("fleet/fleet-01/vehicles/bike-0042/telemetry", payload).orElseThrow();
+
+		assertThat(reading.batteryPercent()).isEqualByComparingTo("78.5");
+		assertThat(reading.hubId()).isNull();
+		assertThat(reading.faultCode()).isNull();
+		assertThat(reading.chargingEnabled()).isNull();
+	}
+
+	// ---- eventos (SCRUM-300) ----
+
+	private static final String EVENTS = "fleet/fleet-01/vehicles/bike-0042/events";
+
+	@Test
+	void aRaisedFaultGivesTheBicycleTheCodeAndTheSeverity() throws IOException {
+		String warning = Files.readString(EXAMPLES.resolve("valid").resolve("event-fault-raised.json"));
+
+		assertThat(parser.parseFault(EVENTS, warning))
+				.contains(new VehicleFault("bike-0042", "BRAKE_WEAR", false, Instant.parse("2026-11-10T10:05:12Z")));
+		assertThat(parser.parseFault(EVENTS, warning.replace("WARNING", "CRITICAL")))
+				.hasValueSatisfying(fault -> assertThat(fault.critical()).isTrue());
+	}
+
+	/** O fim da avaria vê-se na telemetria; os outros eventos não interessam à frota. */
+	@ParameterizedTest
+	@ValueSource(strings = { "event-fault-cleared.json", "event-lock-changed.json", "event-unknown-type-from-newer-minor.json",
+			"telemetry-in-hub.json" })
+	void otherMessagesAreNotFaults(String file) throws IOException {
+		assertThat(parser.parseFault(EVENTS, Files.readString(EXAMPLES.resolve("valid").resolve(file)))).isEmpty();
+	}
+
+	@Test
+	void aFaultFromTheWrongTopicOrWithoutACodeIsIgnored() throws IOException {
+		String raised = Files.readString(EXAMPLES.resolve("valid").resolve("event-fault-raised.json"));
+
+		assertThat(parser.parseFault("fleet/fleet-01/vehicles/bike-0042/telemetry", raised)).isEmpty();
+		assertThat(parser.parseFault("fleet/fleet-01/vehicles/other-bike/events", raised)).isEmpty();
+		assertThat(parser.parseFault(EVENTS, raised.replace("\"BRAKE_WEAR\"", "null"))).isEmpty();
+		assertThat(parser.parseFault(EVENTS, "isto não é json")).isEmpty();
+		assertThat(parser.parseFault(EVENTS, null)).isEmpty();
 	}
 
 	@Test

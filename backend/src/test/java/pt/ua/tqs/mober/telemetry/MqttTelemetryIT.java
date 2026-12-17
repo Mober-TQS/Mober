@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.GenericContainer;
@@ -26,6 +27,8 @@ import pt.ua.tqs.mober.fleet.Bicycle;
 import pt.ua.tqs.mober.fleet.BicycleRepository;
 import pt.ua.tqs.mober.fleet.FleetTelemetry;
 import pt.ua.tqs.mober.fleet.TelemetryReading;
+import pt.ua.tqs.mober.fleet.VehicleFault;
+import pt.ua.tqs.mober.maintenance.TelemetryFaultService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -77,6 +80,9 @@ class MqttTelemetryIT {
 	@MockitoSpyBean
 	FleetTelemetry fleetTelemetry;
 
+	@MockitoBean
+	TelemetryFaultService faults;
+
 	@Test
 	void theSimulatorBicyclesExistAndTheirBatteryFollowsTheTelemetry() {
 		assertThat(bicycles.count()).isEqualTo(20);
@@ -116,6 +122,27 @@ class MqttTelemetryIT {
 
 			// Espera o tempo todo antes de contar: uma entrega duplicada chegaria logo a seguir à primeira
 			verify(fleetTelemetry, after(1000).times(1)).record(readingOf("leitura-unica"));
+		} finally {
+			simulator.disconnect();
+		}
+	}
+
+	/** Os eventos têm tópico e subscrição próprios (SCRUM-300). O que se faz à avaria é testado à parte. */
+	@Test
+	void aFaultEventPublishedByTheSimulatorReachesTheFaultService() {
+		Mqtt5BlockingClient simulator = connect(UUID.randomUUID().toString());
+		try {
+			String event = """
+					{"schemaVersion": "1.1.0", "messageId": "%s", "type": "event",
+					 "timestamp": "2026-12-15T10:00:00Z", "fleetId": "mober-fleet-01", "vehicleId": "%s",
+					 "data": {"eventType": "FAULT_RAISED", "severity": "CRITICAL", "faultCode": "BATTERY_OVERHEAT", "lockState": null}}"""
+					.formatted(UUID.randomUUID(), BIKE);
+			await().atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(500)).untilAsserted(() -> {
+				simulator.publishWith().topic("fleet/mober-fleet-01/vehicles/" + BIKE + "/events")
+						.payload(event.getBytes(StandardCharsets.UTF_8)).send();
+				verify(faults, atLeastOnce()).handle(
+						new VehicleFault(BIKE, "BATTERY_OVERHEAT", true, Instant.parse("2026-12-15T10:00:00Z")));
+			});
 		} finally {
 			simulator.disconnect();
 		}

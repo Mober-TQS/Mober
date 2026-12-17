@@ -29,6 +29,7 @@ public class EventMessageMapper {
     Map<String, Object> data = new LinkedHashMap<>();
     data.put("eventType", event.type().name());
     data.put("severity", event.severity().name());
+    if (event.faultId() != null) data.put("faultId", event.faultId().toString());
     data.put("faultCode", event.faultCode());
     data.put("lockState", null);
 
