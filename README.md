@@ -130,6 +130,6 @@ Todos os membros da equipa desempenham ativamente a função de **Developer**, a
 * **Ambiente de Produção / Aplicação:** [Möber Deployed Application](http://deti-tqs-16.ua.pt:8080/api/status) (acessível na rede da UA ou por VPN; ver o [guia de deployment](docs/sqa/deployment.md))
 * **Documentação de Engenharia & APIs:** [OpenAPI / Swagger UI Documentation](http://deti-tqs-16.ua.pt:8080/swagger-ui.html)
 * **Qualidade de Código & Análise Estática:** [Dashboard do Mober no SonarQube Cloud](https://sonarcloud.io/dashboard?id=Mober-TQS_Mober)
-* **Observabilidade & Métricas:** [Grafana & Prometheus Dashboard]([URL_A_DEFINIR])
+* **Observabilidade & Métricas:** após abrir o túnel SSH, consultar [Grafana em staging](http://127.0.0.1:13001/d/mober-golden-signals) · [Grafana em produção](http://127.0.0.1:13000/d/mober-golden-signals) · [Guia de acesso e diagnóstico](docs/sqa/deployment.md#monitorização)
 * **Relatório de Especificação de Produto:** [Product Specification Report (PDF)]([URL_A_DEFINIR])
 * **Manual de Garantia de Qualidade:** [Quality Assurance Manual (PDF)]([URL_A_DEFINIR])
