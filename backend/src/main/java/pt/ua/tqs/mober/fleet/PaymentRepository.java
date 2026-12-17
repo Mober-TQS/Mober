@@ -15,6 +15,8 @@ interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     List<Payment> findByUsageIdOrderByCreatedAtDescIdDesc(Long usageId);
 
+    List<Payment> findByUsageIdInOrderByCreatedAtDescIdDesc(List<Long> usageIds);
+
     /** Cobranças falhadas de utilizações que ainda não têm nenhuma cobrança bem-sucedida, da mais recente para a mais antiga. */
     @Query("""
             select p from Payment p

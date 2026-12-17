@@ -1,5 +1,6 @@
 package pt.ua.tqs.mober.fleet;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,6 +15,8 @@ interface DepositAuthorizationRepository extends JpaRepository<DepositAuthorizat
 
     @Query("select d from DepositAuthorization d where d.operationKey = :operationKey")
     Optional<DepositAuthorization> findReadOnlyByOperationKey(@Param("operationKey") String operationKey);
+
+    List<DepositAuthorization> findByOperationKeyIn(Collection<String> operationKeys);
 
     List<DepositAuthorization> findByUserIdOrderByAuthorizedAtDesc(Long userId);
 }
