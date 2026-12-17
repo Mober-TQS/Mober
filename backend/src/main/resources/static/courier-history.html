@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Möber · Histórico</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="topbar" id="topbar"></header>
+
+<main id="content">
+  <h1>Histórico de viagens e pagamentos</h1>
+  <p class="muted">Consulta as tuas viagens concluídas, custos, cauções e movimentos de pagamento.</p>
+
+  <div id="msg" class="msg" role="status" aria-live="polite"></div>
+
+  <div class="grid" aria-label="Resumo do histórico">
+    <div class="card">
+      <div class="stat-label">Viagens concluídas</div>
+      <div class="stat" id="stat-rides">—</div>
+    </div>
+    <div class="card">
+      <div class="stat-label">Total gasto</div>
+      <div class="stat" id="stat-spent">—</div>
+    </div>
+    <div class="card">
+      <div class="stat-label">Cauções ativas</div>
+      <div class="stat" id="stat-deposits-active">—</div>
+    </div>
+    <div class="card">
+      <div class="stat-label">Cauções libertadas</div>
+      <div class="stat" id="stat-deposits-released">—</div>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="rides-heading">
+    <div class="toolbar">
+      <h2 id="rides-heading">Viagens concluídas</h2>
+      <label for="ride-status-filter">Estado</label>
+      <select id="ride-status-filter">
+        <option value="">Todos os estados</option>
+        <option value="SUCCEEDED">Pago</option>
+        <option value="FAILED">Falhado</option>
+      </select>
+      <button type="button" class="ghost" id="reload-btn">Atualizar</button>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Início</th>
+            <th scope="col">Fim</th>
+            <th scope="col">Bicicleta</th>
+            <th scope="col">Levantamento</th>
+            <th scope="col">Devolução</th>
+            <th scope="col">Distância</th>
+            <th scope="col">Custo total</th>
+            <th scope="col">Pagamento</th>
+            <th scope="col">Caução</th>
+          </tr>
+        </thead>
+        <tbody id="rides-body">
+          <tr><td colspan="9" class="muted">A carregar…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="payments-heading">
+    <div class="toolbar">
+      <h2 id="payments-heading">Pagamentos e cauções</h2>
+      <label for="payment-type-filter">Tipo</label>
+      <select id="payment-type-filter">
+        <option value="">Todos os tipos</option>
+        <option value="RIDE_CHARGE">Viagem</option>
+        <option value="RESERVATION_FEE">Taxa de reserva</option>
+        <option value="RESERVATION_REFUND">Reembolso de reserva</option>
+      </select>
+      <label for="payment-status-filter">Estado</label>
+      <select id="payment-status-filter">
+        <option value="">Todos os estados</option>
+        <option value="SUCCEEDED">Pago</option>
+        <option value="FAILED">Falhado</option>
+      </select>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Data</th>
+            <th scope="col">Tipo</th>
+            <th scope="col">Valor</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Referência</th>
+          </tr>
+        </thead>
+        <tbody id="payments-body">
+          <tr><td colspan="5" class="muted">A carregar…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script src="js/api.js"></script>
+<script type="module" src="js/courier-history.js"></script>
+</body>
+</html>

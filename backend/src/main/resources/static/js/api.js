@@ -137,6 +137,7 @@ const Mober = (() => {
       request("/api/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
     availability: (path) => request(path),
     activeRide: () => request("/api/rides/me/active"),
+    completedRides: () => request("/api/rides/me"),
     lockActiveRide: () => request("/api/rides/me/lock", { method: "POST" }),
     unlockActiveRide: () => request("/api/rides/me/unlock", { method: "POST" }),
     reportFault: (description, latitude = null, longitude = null) => {
@@ -230,7 +231,7 @@ const Mober = (() => {
 
   /** Menu de cada perfil: só as páginas a que esse perfil tem acesso, pela ordem em que aparecem. */
   const MENUS = {
-    COURIER: [["map.html", "Mapa"]],
+    COURIER: [["map.html", "Mapa"], ["courier-history.html", "Histórico"]],
     OPERATOR: [["operator-tickets.html", "Tickets"]],
     ADMIN: [["admin-users.html", "Contas"], ["admin-tickets.html", "Tickets"], ["admin-dashboard.html", "Painel"],
       ["admin-pricing.html", "Tarifas"]],
