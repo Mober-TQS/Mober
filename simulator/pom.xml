@@ -28,9 +28,9 @@
     <spotless.version>3.12.0</spotless.version>
     <sonar-maven-plugin.version>5.8.0.7211</sonar-maven-plugin.version>
     <sonar.host.url>https://sonarcloud.io</sonar.host.url>
-    <!-- Set when the repository is imported in SonarCloud; the CI skips the analysis until SONAR_TOKEN exists. -->
-    <sonar.organization>o-reis</sonar.organization>
-    <sonar.projectKey>o-reis_tqs-telemetry-simulator</sonar.projectKey>
+    <!-- SonarCloud project analysed by .github/workflows/simulator-ci.yml -->
+    <sonar.organization>mober-tqs</sonar.organization>
+    <sonar.projectKey>Mober-TQS_Mober-simulator</sonar.projectKey>
     <!-- JUnit tags Surefire runs or skips; the contract profile swaps them. -->
     <tests.groups></tests.groups>
     <tests.excludedGroups>contract</tests.excludedGroups>
