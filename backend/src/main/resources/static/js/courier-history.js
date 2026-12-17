@@ -16,10 +16,18 @@ const DEPOSIT_STATUS = {
   NONE: { cls: "", label: "Sem caução" },
 };
 
+const PAYMENT_EVENT_STATUS = {
+  ...DEPOSIT_STATUS,
+  ...PAYMENT_STATUS,
+};
+
 const PAYMENT_TYPE_LABELS = {
   RIDE_CHARGE: "Viagem",
   RESERVATION_FEE: "Taxa de reserva",
   RESERVATION_REFUND: "Reembolso de reserva",
+  DEPOSIT_HOLD: "Autorização de caução",
+  DEPOSIT_RELEASE: "Libertação de caução",
+  DEPOSIT_CAPTURE: "Retenção de caução",
 };
 
 let rides = [];
@@ -116,7 +124,7 @@ function renderPayments() {
       el("td", {}, formatDate(payment.createdAt)),
       el("td", {}, PAYMENT_TYPE_LABELS[payment.type] || payment.type || "—"),
       el("td", {}, formatMoney(payment.amount)),
-      el("td", {}, statusBadge(PAYMENT_STATUS, payment.status)),
+      el("td", {}, statusBadge(PAYMENT_EVENT_STATUS, payment.status)),
       el("td", {}, paymentReference(payment)))));
 }
 

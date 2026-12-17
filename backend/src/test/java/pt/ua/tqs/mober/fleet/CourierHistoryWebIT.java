@@ -140,6 +140,10 @@ class CourierHistoryWebIT extends BrowserSupport {
 		PlaywrightAssertions.assertThat(page.locator("#payments-body")).containsText("0,24 €");
 		PlaywrightAssertions.assertThat(page.locator("#payments-body")).containsText("Pago");
 		PlaywrightAssertions.assertThat(page.locator("#payments-body")).containsText("Viagem #" + normalRide.getId());
+		PlaywrightAssertions.assertThat(page.locator("#payments-body")).containsText("Autorização de caução");
+		PlaywrightAssertions.assertThat(page.locator("#payments-body")).containsText("Libertação de caução");
+		PlaywrightAssertions.assertThat(page.locator("#payments-body")).containsText("10,00 €");
+		PlaywrightAssertions.assertThat(page.locator("#payments-body")).containsText("Libertada");
 
 		Accessibility.check(page);
 	}

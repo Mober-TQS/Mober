@@ -228,3 +228,76 @@ test("erro da API é apresentado em #msg sem quebrar a página", async () => {
   assert.match($("msg").textContent, /indisponível/i);
   assert.match($("rides-body").textContent, /Ainda não tens viagens concluídas/);
 });
+
+test("apresenta e filtra movimentos de caução com etiquetas e badges em português", async () => {
+  const depositEvents = [
+    {
+      id: 601,
+      type: "DEPOSIT_HOLD",
+      amount: 10.0,
+      status: "AUTHORIZED",
+      createdAt: "2026-05-03T10:00:00Z",
+      usageId: null,
+      reservationId: null,
+    },
+    {
+      id: 602,
+      type: "DEPOSIT_RELEASE",
+      amount: 10.0,
+      status: "RELEASED",
+      createdAt: "2026-05-03T10:30:00Z",
+      usageId: null,
+      reservationId: null,
+    },
+    {
+      id: 603,
+      type: "DEPOSIT_CAPTURE",
+      amount: 10.0,
+      status: "CAPTURED",
+      createdAt: "2026-05-04T11:00:00Z",
+      usageId: null,
+      reservationId: null,
+    },
+  ];
+  const { $, dom } = await setup({
+    rides: () => response(200, []),
+    payments: () => response(200, depositEvents),
+  });
+
+  const rows = $("payments-body").querySelectorAll("tr");
+  assert.equal(rows.length, 3);
+
+  assert.match(rows[0].textContent, /Autorização de caução/);
+  assert.equal(rows[0].querySelector(".badge.warn").textContent, "Ativa");
+  assert.match(rows[0].textContent, /—$/);
+
+  assert.match(rows[1].textContent, /Libertação de caução/);
+  assert.equal(rows[1].querySelector(".badge.ok").textContent, "Libertada");
+
+  assert.match(rows[2].textContent, /Retenção de caução/);
+  assert.equal(rows[2].querySelector(".badge.bad").textContent, "Retida");
+
+  for (const [type, expected] of [
+    ["DEPOSIT_HOLD", /Autorização de caução/],
+    ["DEPOSIT_RELEASE", /Libertação de caução/],
+    ["DEPOSIT_CAPTURE", /Retenção de caução/],
+  ]) {
+    $("payment-type-filter").value = type;
+    $("payment-status-filter").value = "";
+    $("payment-type-filter").dispatchEvent(new dom.window.Event("change"));
+    assert.equal($("payments-body").querySelectorAll("tr").length, 1);
+    assert.match($("payments-body").textContent, expected);
+  }
+
+  for (const [status, expected] of [
+    ["AUTHORIZED", /Ativa/],
+    ["RELEASED", /Libertada/],
+    ["CAPTURED", /Retida/],
+  ]) {
+    $("payment-type-filter").value = "";
+    $("payment-status-filter").value = status;
+    $("payment-status-filter").dispatchEvent(new dom.window.Event("change"));
+    assert.equal($("payments-body").querySelectorAll("tr").length, 1);
+    assert.match($("payments-body").textContent, expected);
+  }
+});

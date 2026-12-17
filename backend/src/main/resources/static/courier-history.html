@@ -77,12 +77,18 @@
         <option value="RIDE_CHARGE">Viagem</option>
         <option value="RESERVATION_FEE">Taxa de reserva</option>
         <option value="RESERVATION_REFUND">Reembolso de reserva</option>
+        <option value="DEPOSIT_HOLD">Autorização de caução</option>
+        <option value="DEPOSIT_RELEASE">Libertação de caução</option>
+        <option value="DEPOSIT_CAPTURE">Retenção de caução</option>
       </select>
       <label for="payment-status-filter">Estado</label>
       <select id="payment-status-filter">
         <option value="">Todos os estados</option>
         <option value="SUCCEEDED">Pago</option>
         <option value="FAILED">Falhado</option>
+        <option value="AUTHORIZED">Ativa</option>
+        <option value="RELEASED">Libertada</option>
+        <option value="CAPTURED">Retida</option>
       </select>
     </div>
     <div class="table-scroll">
