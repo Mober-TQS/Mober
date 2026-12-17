@@ -27,6 +27,7 @@ let managed = null; // a bicicleta aberta no painel, tal como a página a mostra
 let reviews = [];
 let confirming = null; // o requestId do levantamento cuja confirmação está a ser pedida
 let reviewBusy = false;
+let reviewsLoadFailed = false; // a mensagem dos levantamentos é um erro de carregamento
 
 Mober.renderNav("fleet.html");
 const session = Mober.requireRole("ADMIN", "OPERATOR");
@@ -155,10 +156,16 @@ function renderReviews() {
   fillTable("reviews-body", reviews.map(reviewRow), 4, "Nenhum levantamento por verificar.");
 }
 
+/** A linha é redesenhada: o foco passa para o botão que a substitui, para quem usa o teclado não o perder. */
 function askToConfirm(requestId) {
   if (reviewBusy) return;
+  const previous = confirming;
   confirming = requestId;
   renderReviews();
+  const target = requestId === null
+    ? $("reviews-body").querySelector(`button[data-review="${previous}"]`)
+    : $("reviews-body").querySelector(`button[data-review-no="${requestId}"]`);
+  if (target) target.focus();
 }
 
 async function loadReviews() {
@@ -166,7 +173,11 @@ async function loadReviews() {
     reviews = await api.listPickupReviews();
     if (!reviews.some((review) => review.requestId === confirming)) confirming = null;
     renderReviews();
+    // Só apaga o erro de carregamento: a mensagem de uma confirmação acabada de fazer fica
+    if (reviewsLoadFailed) showMsg("reviews-msg", "");
+    reviewsLoadFailed = false;
   } catch (e) {
+    reviewsLoadFailed = true;
     showMsg("reviews-msg", `Não foi possível carregar os levantamentos por verificar: ${e.message}`);
   }
 }
@@ -185,6 +196,9 @@ async function confirmSecured({ requestId, bicycleFleetId }) {
   } finally {
     reviewBusy = false;
     await reload();
+    // Se o levantamento continua na lista, o foco volta à sua linha
+    const row = $("reviews-body").querySelector(`button[data-review-yes="${requestId}"], button[data-review="${requestId}"]`);
+    if (row) row.focus();
   }
 }
 

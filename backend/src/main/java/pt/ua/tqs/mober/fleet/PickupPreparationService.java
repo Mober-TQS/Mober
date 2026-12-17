@@ -3,6 +3,7 @@ package pt.ua.tqs.mober.fleet;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.UUID;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import pt.ua.tqs.mober.pricing.Pricing;
@@ -28,10 +29,13 @@ class PickupPreparationService {
     private final Clock clock;
     private final PricingService pricing;
     private final DepositAuthorizationRepository deposits;
+    private final SimulatedDepositService depositService;
+    private final EntityManager entityManager;
 
     PickupPreparationService(UserRepository users, BicycleRepository bicycles, UsageRepository rides,
             ReservationRepository reservations, PickupAttemptRepository attempts, FleetProperties properties, Clock clock,
-            PricingService pricing, DepositAuthorizationRepository deposits) {
+            PricingService pricing, DepositAuthorizationRepository deposits, SimulatedDepositService depositService,
+            EntityManager entityManager) {
         this.users = users;
         this.bicycles = bicycles;
         this.rides = rides;
@@ -41,6 +45,8 @@ class PickupPreparationService {
         this.clock = clock;
         this.pricing = pricing;
         this.deposits = deposits;
+        this.depositService = depositService;
+        this.entityManager = entityManager;
     }
 
     /** Os valores esperados são os que o estafeta viu; só contam sem reserva e um {@code null} não é confirmado. */
@@ -69,15 +75,18 @@ class PickupPreparationService {
         var reservation = reservations.findByActiveUserId(userId);
         if (reservation.isPresent()) {
             Reservation selected = reservation.get();
-            var now = clock.instant();
-            if (selected.getBicycle().getId().equals(bicycle.getId()) && !now.isBefore(selected.getExpiresAt())) {
-                selected.expire(now);
+            boolean sameBicycle = selected.getBicycle().getId().equals(bicycle.getId());
+            if (clock.instant().isBefore(selected.getExpiresAt())) {
+                if (!sameBicycle || !eligibleReservedBicycle(bicycle)) {
+                    throw new IllegalStateException("A reserva ou bicicleta não é elegível para levantamento.");
+                }
+                return holdReserved(requestKey, user, bicycle, selected);
+            }
+            expire(selected, sameBicycle);
+            if (sameBicycle) {
                 throw new ReservationExpired();
             }
-            if (!selected.getBicycle().getId().equals(bicycle.getId()) || !eligibleReservedBicycle(bicycle)) {
-                throw new IllegalStateException("A reserva ou bicicleta não é elegível para levantamento.");
-            }
-            return holdReserved(requestKey, user, bicycle, selected);
+            // A reserva era de outra bicicleta e já tinha expirado: o levantamento segue como se não existisse
         }
         if (!bicycle.isEligibleForBooking(properties.minBatteryPercent())) {
             throw new IllegalStateException("A bicicleta não é elegível para levantamento.");
@@ -85,6 +94,21 @@ class PickupPreparationService {
         // Uma só leitura das tarifas, antes de prender a bicicleta: o que é comparado é o que fica guardado
         Pricing agreed = pricing.confirm(expectedDepositAmount, expectedPricePerKm);
         return hold(requestKey, user, bicycle, agreed.pricePerKm(), agreed.depositAmount());
+    }
+
+    /**
+     * Como no job de expiração: a bicicleta reservada fica livre e a caução da reserva é libertada.
+     * Uma reserva de outra bicicleta só é tocada depois de bloquear essa bicicleta e reler a reserva.
+     */
+    private void expire(Reservation reservation, boolean sameBicycle) {
+        if (!sameBicycle) {
+            bicycles.findByFleetIdForUpdate(reservation.getBicycle().getFleetId()).orElseThrow();
+            entityManager.refresh(reservation);
+        }
+        reservation.expire(clock.instant());
+        if (reservation.getStatus() == Reservation.Status.EXPIRADA && reservation.getDepositOperationKey() != null) {
+            depositService.release(reservation.getDepositOperationKey());
+        }
     }
 
     private boolean eligibleReservedBicycle(Bicycle bicycle) {

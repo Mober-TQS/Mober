@@ -39,7 +39,7 @@ class PickupController {
     @ApiResponse(responseCode = "202", description = "Resultado pendente; consultar novamente pelo requestId.")
     @ApiResponse(responseCode = "400", description = "Pedido inválido.")
     @ApiResponse(responseCode = "404", description = "Bicicleta inexistente.")
-    @ApiResponse(responseCode = "409", description = "Bicicleta ou utilização em conflito, ou tarifas alteradas (PRICE_CHANGED).")
+    @ApiResponse(responseCode = "409", description = "Bicicleta ou utilização em conflito, reserva expirada (RESERVATION_EXPIRED) ou tarifas alteradas (PRICE_CHANGED).")
     @Operation(tags = RideController.TAG, summary = "Iniciar o levantamento de uma bicicleta",
             description = "Serve tanto para uma bicicleta livre como para a bicicleta da reserva ativa (nesse caso valem as tarifas da reserva). "
                     + "Reutiliza o mesmo requestId para repetir o pedido. PENDING indica que o resultado ainda não é conhecido. "
@@ -69,7 +69,13 @@ class PickupController {
     @ExceptionHandler(PickupRequestService.InvalidPickup.class)
     ResponseEntity<ProblemDetail> invalid(PickupRequestService.InvalidPickup ex) { return problem(HttpStatus.BAD_REQUEST, ex.getMessage()); }
     @ExceptionHandler(PickupRequestService.PickupConflict.class)
-    ResponseEntity<ProblemDetail> conflict(PickupRequestService.PickupConflict ex) { return problem(HttpStatus.CONFLICT, ex.getMessage()); }
+    ResponseEntity<ProblemDetail> conflict(PickupRequestService.PickupConflict ex) {
+        ResponseEntity<ProblemDetail> response = problem(HttpStatus.CONFLICT, ex.getMessage());
+        if (ex.code() != null) {
+            response.getBody().setProperty("code", ex.code());
+        }
+        return response;
+    }
     @ExceptionHandler(PickupRequestService.PickupNotFound.class)
     ResponseEntity<ProblemDetail> notFound(PickupRequestService.PickupNotFound ex) { return problem(HttpStatus.NOT_FOUND, ex.getMessage()); }
     private ResponseEntity<ProblemDetail> problem(HttpStatus status, String detail) {

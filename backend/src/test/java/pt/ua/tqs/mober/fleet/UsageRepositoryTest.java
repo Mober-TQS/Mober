@@ -120,7 +120,8 @@ class UsageRepositoryTest {
 		var clock = Clock.fixed(NOW, ZoneOffset.UTC);
         var properties = new UsageProperties(Duration.ofHours(10));
         var preparation = new PickupPreparationService(users, bicycles, usages, reservations, attempts,
-                new FleetProperties(new BigDecimal("75")), clock, pricing(), deposits);
+                new FleetProperties(new BigDecimal("75")), clock, pricing(), deposits,
+                new SimulatedDepositService(deposits, clock, users), entityManager.getEntityManager());
         var stages = new PickupStages(attempts, new SimulatedDepositService(deposits, clock, users), users,
                 commands, clock, Duration.ofSeconds(10), 3);
         var completion = new PickupCompletionService(users, bicycles, attempts, reservations, deposits,

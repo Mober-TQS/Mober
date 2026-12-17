@@ -24,4 +24,18 @@ class PickupRequestServiceTest {
         verify(coordinator).start(requestId, 1L);
         assertThat(failure).hasNoSuppressedExceptions();
     }
+
+    @Test
+    void anExpiredReservationKeepsItsCodeInTheConflict() {
+        PickupPreparationService preparation = mock(PickupPreparationService.class);
+        PickupRequestService service = new PickupRequestService(preparation, mock(PickupUnlockCoordinator.class),
+                mock(PickupStages.class));
+        UUID requestId = UUID.randomUUID();
+        when(preparation.prepare(requestId, 1L, "bike-1", null, null))
+                .thenThrow(new PickupPreparationService.ReservationExpired());
+
+        assertThatThrownBy(() -> service.start(requestId, 1L, "bike-1", null, null))
+                .isInstanceOfSatisfying(PickupRequestService.PickupConflict.class,
+                        conflict -> assertThat(conflict.code()).isEqualTo("RESERVATION_EXPIRED"));
+    }
 }

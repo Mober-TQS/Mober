@@ -55,13 +55,19 @@ public class OpenApiConfig {
 	/**
 	 * Completa as respostas que as anotações não descrevem bem: os erros passam a mostrar o {@code ProblemDetail}
 	 * em vez do corpo de sucesso, o 204 fica sem corpo, as respostas JSON deixam de aparecer como {@code *}{@code /*}
-	 * e as rotas protegidas documentam o 401 e, quando exigem um perfil, o 403.
+	 * as rotas com parâmetros ou corpo documentam o 400 e as protegidas o 401 e, quando exigem um perfil, o 403.
 	 */
 	@Bean
 	OpenApiCustomizer problemResponses() {
 		return openApi -> openApi.getPaths().forEach((path, item) -> item.readOperationsMap().forEach((method, operation) -> {
 			ApiResponses responses = operation.getResponses();
 			responses.forEach((code, response) -> describe(code, response));
+			// Um id ou enum mal formado, um cabeçalho ou corpo inválido: o Spring responde 400 antes do controlador
+			boolean hasInput = operation.getRequestBody() != null
+					|| (operation.getParameters() != null && !operation.getParameters().isEmpty());
+			if (hasInput) {
+				responses.putIfAbsent("400", problem("Parâmetros ou corpo do pedido inválidos."));
+			}
 			if (isSecured(operation)) {
 				responses.putIfAbsent("401", problem("Sem token, ou token inválido ou expirado."));
 				if (!ANY_ROLE.contains(method.name().toLowerCase() + " " + path)) {

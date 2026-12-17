@@ -22,7 +22,11 @@ class PickupRequestService {
         InvalidPickup(String message) { super(message); }
     }
     static class PickupConflict extends RuntimeException {
-        PickupConflict(String message) { super(message); }
+        private final String code;
+        PickupConflict(String message) { this(null, message); }
+        PickupConflict(String code, String message) { super(message); this.code = code; }
+        /** Código para o cliente distinguir o conflito, ou {@code null}. */
+        String code() { return code; }
     }
     static class PickupNotFound extends RuntimeException {
         PickupNotFound(String message) { super(message); }
@@ -49,6 +53,8 @@ class PickupRequestService {
             throw new PickupConflict("Não é possível usar esta referência de pedido.");
         } catch (IllegalArgumentException ex) {
             throw new InvalidPickup(ex.getMessage());
+        } catch (PickupPreparationService.ReservationExpired ex) {
+            throw new PickupConflict("RESERVATION_EXPIRED", ex.getMessage());
         } catch (IllegalStateException ex) {
             throw new PickupConflict(ex.getMessage());
         }

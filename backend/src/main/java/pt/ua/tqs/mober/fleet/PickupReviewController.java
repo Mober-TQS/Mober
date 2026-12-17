@@ -33,7 +33,7 @@ class PickupReviewController {
 
     @GetMapping
     @Operation(summary = "Listar os levantamentos que esperam verificação no posto",
-            description = "Do mais antigo para o mais recente. Cada um mantém a bicicleta presa até ser resolvido.")
+            description = "Do mais antigo para o mais recente. Cada um mantém a bicicleta presa até ser resolvido, por isso há no máximo um por bicicleta e a lista nunca excede a frota.")
     @ApiResponse(responseCode = "200", description = "Levantamentos por verificar; lista vazia se não houver.")
     List<PickupCompensationService.PendingReview> pending() {
         return compensation.pendingReviews();

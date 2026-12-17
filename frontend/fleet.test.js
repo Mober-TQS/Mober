@@ -515,6 +515,16 @@ test("cancelar a confirmação do bloqueio não envia nada", async () => {
   assert.ok(reviewButton($, "data-review", "r-1"));
 });
 
+test("pedir e cancelar a confirmação mantém o foco do teclado na linha", async () => {
+  const { $, window } = await setup({ reviews: [review("r-1", "bike-7")] });
+
+  reviewButton($, "data-review", "r-1").click();
+  assert.equal(window.document.activeElement, reviewButton($, "data-review-no", "r-1"));
+
+  reviewButton($, "data-review-no", "r-1").click();
+  assert.equal(window.document.activeElement, reviewButton($, "data-review", "r-1"));
+});
+
 test("uma recusa da confirmação mostra o motivo e a lista atualizada", async () => {
   const page = await setup({
     reviews: [review("r-1", "bike-7")],
@@ -545,4 +555,10 @@ test("se os levantamentos por verificar não carregarem, a frota aparece na mesm
   assert.match($("reviews-msg").textContent, /Não foi possível carregar os levantamentos por verificar/);
   assert.equal($("load-msg").textContent, "");
   assert.equal(rows("hubs-body").length, 2);
+
+  window.fetch = working;
+  $("reload-btn").click();
+  await flush();
+
+  assert.equal($("reviews-msg").textContent, "");
 });

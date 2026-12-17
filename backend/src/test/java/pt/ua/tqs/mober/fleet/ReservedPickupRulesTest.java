@@ -60,6 +60,12 @@ class ReservedPickupRulesTest {
 	@Mock
 	DepositAuthorizationRepository deposits;
 
+	@Mock
+	SimulatedDepositService depositService;
+
+	@Mock
+	jakarta.persistence.EntityManager entityManager;
+
 	private User courier;
 	private Hub hub;
 	private Bicycle bicycle;
@@ -128,6 +134,17 @@ class ReservedPickupRulesTest {
 	}
 
 	@Test
+	void anExpiredReservationReleasesItsDeposit() {
+		theCourierHasAnActiveReservation();
+		reservation.setDepositOperationKey("deposit-1");
+
+		assertThatThrownBy(() -> serviceAt(DEADLINE).prepare(UUID.randomUUID(), COURIER_ID, BIKE, null, null))
+				.isInstanceOf(PickupPreparationService.ReservationExpired.class);
+
+		verify(depositService).release("deposit-1");
+	}
+
+	@Test
 	void withoutAReservationABicycleReservedByAnotherCourierCannotBePickedUp() {
 		when(users.findByIdForUpdate(COURIER_ID)).thenReturn(Optional.of(courier));
 		when(bicycles.findByFleetIdForUpdate(BIKE)).thenReturn(Optional.of(bicycle));
@@ -178,6 +195,7 @@ class ReservedPickupRulesTest {
 
     private PickupPreparationService serviceAt(Instant now) {
         return new PickupPreparationService(users, bicycles, usages, reservations, attempts,
-                new FleetProperties(new BigDecimal("75")), Clock.fixed(now, ZoneOffset.UTC), pricing, deposits);
+                new FleetProperties(new BigDecimal("75")), Clock.fixed(now, ZoneOffset.UTC), pricing, deposits,
+                depositService, entityManager);
     }
 }
