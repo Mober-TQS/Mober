@@ -49,4 +49,7 @@ interface UsagePeriodRepository extends JpaRepository<UsagePeriod, Long> {
 	@Query("select p.bicycle.fleetId from UsagePeriod p "
 			+ "where p.usage.activeUserId = :userId and p.activeUsageId is not null")
 	Optional<String> findOpenBicycleFleetId(@Param("userId") Long userId);
+
+	@Query("SELECT p FROM UsagePeriod p JOIN FETCH p.bicycle JOIN FETCH p.pickupHub LEFT JOIN FETCH p.returnHub WHERE p.usage.id IN :usageIds ORDER BY p.startedAt ASC, p.id ASC")
+	List<UsagePeriod> findWithDetailsByUsageIdsOrderByStartedAtAscIdAsc(@Param("usageIds") List<Long> usageIds);
 }

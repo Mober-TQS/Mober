@@ -7,6 +7,8 @@ import xml.etree.ElementTree as ET
 # Usar as histórias de negócio, não as chaves dos testes Cucumber.
 REQUIREMENTS = {
     "AccountWebIT": 38,
+    "CourierHistoryWebIT": 359,
+    "FleetWebIT": 352,
     "HubDiscoveryWebIT": 37,
     "PricingWebIT": 121,
     "ReservationWebIT": 54,

@@ -76,10 +76,18 @@ services:
   prometheus:
     image: prom/prometheus:v3.1.0
     container_name: ${MOBER_CONTAINER_PREFIX:-mober}-prometheus
+    labels:
+      pt.ua.mober.config-hash: "${MOBER_PROMETHEUS_CONFIG_HASH:-local}"
     volumes:
       - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${MOBER_PROMETHEUS_RETENTION:-7d}
+      - --storage.tsdb.retention.size=${MOBER_PROMETHEUS_RETENTION_SIZE:-1GB}
     ports:
-      - "9090:9090"
+      - "127.0.0.1:${MOBER_PROMETHEUS_PORT:-9090}:9090"
     depends_on:
       - backend
     mem_limit: 256m
@@ -88,15 +96,27 @@ services:
   grafana:
     image: grafana/grafana:11.4.0
     container_name: ${MOBER_CONTAINER_PREFIX:-mober}-grafana
+    labels:
+      pt.ua.mober.config-hash: "${MOBER_GRAFANA_CONFIG_HASH:-local}"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-}
+    # Validar apenas ao iniciar o Grafana para permitir subir a BD isoladamente.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ -z "$$GF_SECURITY_ADMIN_PASSWORD" ] || [ "$$GF_SECURITY_ADMIN_PASSWORD" = admin ]; then
+          echo "Define GRAFANA_PASSWORD com uma password diferente de admin." >&2
+          exit 1
+        fi
+        exec /run.sh
     volumes:
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:${MOBER_GRAFANA_PORT:-3000}:3000"
     depends_on:
       - prometheus
     mem_limit: 256m
@@ -105,3 +125,4 @@ services:
 volumes:
   database-data:
   grafana-data:
+  prometheus-data:
