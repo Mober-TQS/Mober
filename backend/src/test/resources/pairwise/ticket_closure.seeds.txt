@@ -1,0 +1,2 @@
+TicketExists	TicketStatus	AssigneeMatch	OperatorState	DescriptionVersion	OtherBlockingTicket	HubOutcome
+EXISTS	EM_CURSO	MATCHING	ACTIVE	MATCH	FALSE	OK
