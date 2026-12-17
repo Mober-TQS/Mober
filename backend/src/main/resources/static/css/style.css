@@ -89,6 +89,8 @@ h3 { font-size: 16px; margin: 0 0 8px; color: var(--navy); }
 .toolbar label { margin: 0; }
 .toolbar select { width: auto; }
 .toolbar input { max-width: 280px; }
+.toolbar .field { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.toolbar .field select { min-width: 0; }
 
 /* ---------- Formulários ---------- */
 label { display: block; margin: 12px 0 4px; font-weight: 600; font-size: 14px; }
