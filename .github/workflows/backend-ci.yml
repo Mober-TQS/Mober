@@ -155,11 +155,7 @@ jobs:
 
       # Fora da pasta de trabalho, porque o checkout da produção limpa-a e apagaria o cenário usado pelo staging
       - name: Copy Compose, scenario and monitoring configuration
-        run: |
-          SCENARIO=simulator/src/main/resources/scenarios/mober.yml
-          install -D -m 644 staging/docker-compose.yml "$HOME/mober-staging/docker-compose.yml"
-          install -D -m 644 "staging/$SCENARIO" "$HOME/mober-staging/$SCENARIO"
-          cp -R staging/observability "$HOME/mober-staging/"
+        run: bash staging/scripts/prepare-staging.sh
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
