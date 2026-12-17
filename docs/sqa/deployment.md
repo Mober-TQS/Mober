@@ -126,13 +126,13 @@ O deploy usa o [`docker-compose.yml`](../../docker-compose.yml) da raiz com o no
 | `mober-mqtt-broker` | `eclipse-mosquitto:2.0.22` | `1883` só em `127.0.0.1` | Sem autenticação, por isso não é exposto à rede. Limite de 64 MB. |
 | `mober-telemetry-simulator` | `ghcr.io/mober-tqs/mober-simulator:<sha do commit>` | — | Faz de frota (não há bicicletas reais): publica a telemetria que o backend consome. Limite de 256 MB. |
 | `mober-prometheus` | `prom/prometheus:v3.1.0` | `9090` só em localhost | Recolhe métricas do backend a cada 5 segundos. |
-| `mober-grafana` | `grafana/grafana:11.4.0` | `3000` | Carrega automaticamente a datasource e o dashboard. |
+| `mober-grafana` | `grafana/grafana:11.4.0` | `3000` só em localhost | Carrega automaticamente a datasource e o dashboard. |
 
 ### O que o job `deploy` faz, passo a passo
 
 1. Faz checkout do commit (para ter o `docker-compose.yml`).
 2. Faz login no GHCR com o token do próprio workflow.
-3. Executa [deploy-stack.sh](../../scripts/deploy-stack.sh) com o projeto `mober`. Valida a configuração, obtém as imagens e arranca os quatro serviços da aplicação. Recria o Prometheus e o Grafana para aplicar as configurações versionadas, mantendo os volumes.
+3. Executa [deploy-stack.sh](../../scripts/deploy-stack.sh) com o projeto `mober`. Valida a configuração, obtém as imagens e arranca os quatro serviços da aplicação. O Compose mantém os containers de monitorização quando a imagem e a configuração se mantêm. Cada serviço tem uma label com o hash dos ficheiros e a identidade das pastas montadas. Alterar uma regra do Prometheus ou substituir a pasta que a contém faz o Compose recriar esse serviço, preservando o volume de métricas.
 4. Testa `/api/status` até 30 vezes, com intervalos de 5 segundos. Depois executa [smoke-monitoring.py](../../scripts/smoke-monitoring.py) com Python 3 no runner. O teste verifica as métricas JVM, o estado do scrape, a base de dados do Grafana, os quatro painéis e a consulta `up{job="mober-backend"}` através da datasource. Repete as verificações a cada 5 segundos durante cerca de 150 segundos. Se falhar, o job falha sem rollback automático.
 5. Apaga as imagens que já não estão em uso, para não encher o disco.
 
@@ -147,26 +147,32 @@ Uma segunda stack na mesma VM, criada com o mesmo `docker-compose.yml`. Só muda
 | Projeto Docker | `mober` | `mober-staging` | opção `-p` |
 | Containers | `mober-…` | `mober-staging-…` | `MOBER_CONTAINER_PREFIX` |
 | Prometheus (localhost) | `9090` | `9091` | `MOBER_PROMETHEUS_PORT` |
-| Grafana | `3000` | `3001` | `MOBER_GRAFANA_PORT` |
+| Grafana (localhost) | `3000` | `3001` | `MOBER_GRAFANA_PORT` |
 | Aplicação | `8080` | `8081` | `MOBER_PORT` |
 | PostgreSQL (só em `127.0.0.1`) | `5432` | `5433` | `MOBER_DB_PORT` |
 | MQTT (só em `127.0.0.1`) | `1883` | `1884` | `MOBER_MQTT_PORT` |
 | Base de dados | `mober_database-data` | `mober-staging_database-data` | automático, pelo projeto |
 
 - **Dados.** Os hubs e as bicicletas do cenário são criados no primeiro arranque. A base de dados mantém-se entre deploys, para se ensaiar também a atualização do esquema. Não uses dados pessoais reais.
-- **Ficheiros.** O job copia o compose, o `mober.yml` e a pasta `observability/` para `/home/gha/mober-staging` e arranca a partir daí. Não pode usar a pasta de trabalho do runner: a produção lê de lá o seu `mober.yml` quando reinicia, e o checkout da produção limpa essa pasta.
+- **Ficheiros.** O job copia o compose, o `mober.yml` e a pasta `observability/` para `/home/gha/mober-staging` e arranca a partir daí. O runner precisa de `rsync`. A sincronização remove os ficheiros obsoletos apenas em `/home/gha/mober-staging/observability/`. Mantém as alterações a essa configuração no Git. Não pode usar a pasta de trabalho do runner: a produção lê de lá o seu `mober.yml` quando reinicia, e o checkout da produção limpa essa pasta.
 
 ### Monitorização
 
-[Grafana em staging](http://deti-tqs-16.ua.pt:3001/d/mober-golden-signals) · [Grafana em produção](http://deti-tqs-16.ua.pt:3000/d/mober-golden-signals)
-
-Após o deploy, abre o dashboard pela rede da UA ou VPN. Os endereços diretos usam HTTP. Para proteger o login, usa um túnel SSH a partir do teu computador, com a tua conta da VM.
+O Grafana e o Prometheus só publicam portas em `127.0.0.1` na VM. Os smoke tests correm na própria VM. Para aceder a partir do teu computador, liga-te à rede da UA ou à VPN e abre um túnel SSH com uma conta autorizada na VM. Substitui `utilizador-ua` pelo teu nome de utilizador.
 
 ```bash
-ssh -N -L 13001:127.0.0.1:3001 -L 19091:127.0.0.1:9091 deti-tqs-16.ua.pt
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:13001:127.0.0.1:3001 -L 127.0.0.1:19091:127.0.0.1:9091 \
+  -L 127.0.0.1:13000:127.0.0.1:3000 -L 127.0.0.1:19090:127.0.0.1:9090 \
+  utilizador-ua@deti-tqs-16.ua.pt
 ```
 
-Com o túnel aberto, consulta o [dashboard de staging](http://127.0.0.1:13001/d/mober-golden-signals), os [targets](http://127.0.0.1:19091/targets) e os [alertas](http://127.0.0.1:19091/alerts). Para produção, troca as portas de destino por `3000` e `9090`.
+Mantém o terminal aberto e usa as credenciais do Grafana do ambiente escolhido. Para fechar o túnel, usa Ctrl+C.
+
+| Ambiente | Grafana | Prometheus |
+| --- | --- | --- |
+| Staging | [Dashboard](http://127.0.0.1:13001/d/mober-golden-signals) | [Targets](http://127.0.0.1:19091/targets) · [Alertas](http://127.0.0.1:19091/alerts) |
+| Produção | [Dashboard](http://127.0.0.1:13000/d/mober-golden-signals) | [Targets](http://127.0.0.1:19090/targets) · [Alertas](http://127.0.0.1:19090/alerts) |
 
 - **Diagnóstico.** Se o dashboard estiver vazio, confirma que o target `mober-backend` está UP e que a datasource aponta para `http://prometheus:9090`. As portas internas são iguais nos dois ambientes. As [regras](../../observability/prometheus/alerts.yml) avaliam indisponibilidade, erros 5xx e latência p95.
 - **Credenciais.** O Grafana cria o administrador no primeiro arranque. Alterar apenas os secrets não atualiza a conta guardada em `grafana-data`. Se o smoke test devolver 401, verifica a correspondência entre a conta e os secrets do ambiente.
@@ -258,6 +264,22 @@ sudo journalctl -u actions.runner.Mober-TQS-Mober.deti-tqs-16.service -n 100
 df -h / && sudo docker system df
 ```
 
+**Verificar recursos antes da promoção para produção**
+
+Na VM, recolhe uma referência antes do deploy de staging e repete os comandos após os smoke tests e durante tráfego representativo em staging. Regista a hora, o commit e os ambientes ativos para comparar as amostras.
+
+```bash
+free -h
+df -h /
+nproc
+vmstat 2 5
+sudo docker stats --no-stream --format 'table {{.Name}}	{{.MemUsage}}	{{.CPUPerc}}' | grep '^mober-'
+sudo docker ps -aq --filter name=^/mober- | xargs -r sudo docker inspect \
+  --format '{{.Name}} estado={{.State.Status}} reinícios={{.RestartCount}} OOM={{.State.OOMKilled}}'
+```
+
+Compara a memória disponível (`available`), a atividade de swap (`si` e `so` após a primeira linha do `vmstat`) e os reinícios. Investiga falhas por falta de memória (`OOM=true`), reinícios inesperados ou swap persistente antes de promover. Se apenas staging já tiver monitorização, reserva margem para uma segunda instância de cada serviço e para o PostgreSQL, o runner e o sistema operativo. A retenção do Prometheus não limita todo o espaço usado pelo Docker.
+
 **Voltar a publicar ou fazer rollback.** No GitHub, vai a Actions → Backend CI, abre a execução do commit que queres em produção e volta a correr só o job `deploy` (ícone de re-run ao lado do job). O job `deploy` usa sempre a imagem do commit dessa execução, por isso voltar a correr uma execução antiga repõe essa versão, sem recompilar nem voltar a testar.
 
 ---
@@ -325,3 +347,13 @@ docker compose up -d prometheus grafana
 ```
 
 Abre o [Grafana local](http://localhost:3000/d/mober-golden-signals) e o [Prometheus local](http://localhost:9090/targets). Se as portas estiverem ocupadas, altera `MOBER_GRAFANA_PORT` e `MOBER_PROMETHEUS_PORT` no `.env`.
+
+### Testes de regressão da monitorização
+
+O job `build` do Backend CI executa estes testes em cada push e pull request. Para os repetir na raiz do repositório, usa Python 3, Bash, rsync e Docker com Compose.
+
+```bash
+python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
+```
+
+Os testes simulam falhas dos serviços, verificam as portas e preparam o staging numa pasta temporária. O `promtool` da imagem definida no Compose valida as regras de alerta e avalia a query do painel 5xx com séries sintéticas. O primeiro arranque pode precisar de descarregar a imagem. A suite não usa os secrets dos ambientes nem contacta a VM.
