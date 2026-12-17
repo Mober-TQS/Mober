@@ -1,0 +1,6 @@
+/* Só o que é específico de fleet.html; o resto vem de style.css. */
+
+/* Continua visível ao gerir uma bicicleta do fim da lista */
+#bikes-msg { position: sticky; top: 8px; z-index: 1; }
+
+.manage-action { max-width: 520px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
