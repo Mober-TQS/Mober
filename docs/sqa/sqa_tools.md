@@ -117,11 +117,11 @@ Este documento lista todas as ferramentas de Garantia de Qualidade (SQA) escolhi
       <td><b>axe-core (dentro do Playwright)</b></td>
       <td>Integrado diretamente nos testes E2E de Playwright (<code>AxeBuilder</code>), reutilizando o browser e os fluxos testados.</td>
     </tr>
-    <tr style="background-color: rgba(210, 153, 34, 0.22);">
+    <tr style="background-color: rgba(110, 118, 129, 0.18);">
       <td><b>T9</b></td>
       <td>Contract Test (GBFS)</td>
-      <td><b>JSON Schema Validator</b></td>
-      <td>Validação do feed público GBFS v3.0 contra o JSON Schema oficial.</td>
+      <td><b>Não adotada</b></td>
+      <td>Fora do âmbito do MVP e dos Épicos atuais (sem feed público GBFS v3.0; alinhado com o Manual de Garantia de Qualidade).</td>
     </tr>
     <tr style="background-color: rgba(210, 153, 34, 0.22);">
       <td><b>T10</b></td>

@@ -43,7 +43,7 @@ Executar sempre antes de abrir ou atualizar um Pull Request:
   ```
 - **Simulador:**
   ```bash
-  cd simulator && ./mvnw test
+  cd simulator && ./mvnw clean verify -Pcontract
   ```
 - **Stack completa local:**
   ```bash
@@ -72,7 +72,7 @@ Executar sempre antes de abrir ou atualizar um Pull Request:
 - **Proteção de branches:** `dev` e `main` estão protegidas contra push direto; toda a alteração entra via **Pull Request** para `dev` (e depois `dev` → `main` para deploy automático na VM `deti-tqs-16.ua.pt`).
 - **Critérios mínimos de DoD para aprovar um PR:**
   1. Funcionalidade acompanhada de testes (unitários + integração/BDD quando aplicável).
-  2. `Backend CI`, `Frontend CI` e **SonarCloud Quality Gate** (`sonar.qualitygate.wait=true`) a **verde**.
+  2. `Backend CI`, `Frontend CI`, `Simulator CI` (`simulator-ci.yml`) e **SonarCloud Quality Gate** (`sonar.qualitygate.wait=true`) a **verde**.
   3. Revisão e aprovação por pelo menos um colega da equipa (`Q4`).
 
 ---
