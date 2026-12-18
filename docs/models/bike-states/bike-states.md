@@ -1,6 +1,6 @@
 # Ciclo de vida da bicicleta
 
-O [diagrama de estados](bike-states.mmd) apresenta as transições operacionais da bicicleta e complementa as regras do [modelo de domínio](../domain/domain-model.md).
+O [diagrama de estados](bike-states.png) apresenta as transições operacionais da bicicleta e complementa as regras do [modelo de domínio](../domain/domain-model.md).
 
 ## Estados
 
