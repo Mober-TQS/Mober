@@ -129,5 +129,6 @@ Todos os membros da equipa desempenham ativamente a função de **Developer**, a
 * **Documentação de Engenharia & APIs:** [OpenAPI / Swagger UI Documentation](http://deti-tqs-16.ua.pt:8080/swagger-ui.html)
 * **Qualidade de Código & Análise Estática:** [Dashboard do Mober no SonarQube Cloud](https://sonarcloud.io/dashboard?id=Mober-TQS_Mober)
 * **Observabilidade & Métricas:** após abrir o túnel SSH, consultar [Grafana em staging](http://127.0.0.1:13001/d/mober-golden-signals) · [Grafana em produção](http://127.0.0.1:13000/d/mober-golden-signals) · [Guia de acesso e diagnóstico](docs/sqa/deployment.md#monitorização)
-* **Relatório de Especificação de Produto:** [Product Specification Report (DOCX)](<docs/TQS26- Product Specs report.docx>)
-* **Manual de Garantia de Qualidade:** [Quality Assurance Manual (Google Doc)](https://docs.google.com/document/d/1ZNN8qnKFtnQjabtKNF65qaUYTedEOUJO023LF8feGOY/edit) · [Cópia local (DOCX)](<docs/TQS26- Quality Manual report.docx>)
+* **Relatório de Especificação de Produto:** [Product Specification Report (PDF)](<docs/TQS26- Product Specs report.pdf>) · [Fonte (DOCX)](<docs/TQS26- Product Specs report.docx>)
+* **Manual de Garantia de Qualidade:** [Quality Assurance Manual (PDF)](<docs/TQS26- Quality Manual report.pdf>) · [Fonte (DOCX)](<docs/TQS26- Quality Manual report.docx>) · [Google Doc](https://docs.google.com/document/d/1ZNN8qnKFtnQjabtKNF65qaUYTedEOUJO023LF8feGOY/edit)
+* **Apresentação final:** [Apresentação (PDF)](docs/presentation.pdf)
