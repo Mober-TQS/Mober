@@ -95,8 +95,6 @@ Os cenários de aceitação (Cucumber) estão em `backend/src/test/resources/fea
 
 ### Autenticação e utilizadores
 
-A explicação da implementação está em [`doc.md`](doc.md).
-
 Os pedidos protegidos levam o cabeçalho `Authorization: Bearer <token>`. Os tokens são válidos durante 12 horas.
 
 | Método e caminho | Acesso | Descrição |
@@ -126,10 +124,11 @@ Todos os membros da equipa desempenham ativamente a função de **Developer**, a
 
 ## 3. Project Bookmarks
 
-* **Gestão de Projeto & Backlog:** [Jira Backlog]([URL_A_DEFINIR])
+* **Gestão de Projeto & Backlog:** [Jira Backlog](https://tqs-team.atlassian.net/jira/software/projects/SCRUM/boards/1/backlog)
 * **Ambiente de Produção / Aplicação:** [Möber Deployed Application](http://deti-tqs-16.ua.pt:8080/api/status) (acessível na rede da UA ou por VPN; ver o [guia de deployment](docs/sqa/deployment.md))
 * **Documentação de Engenharia & APIs:** [OpenAPI / Swagger UI Documentation](http://deti-tqs-16.ua.pt:8080/swagger-ui.html)
 * **Qualidade de Código & Análise Estática:** [Dashboard do Mober no SonarQube Cloud](https://sonarcloud.io/dashboard?id=Mober-TQS_Mober)
 * **Observabilidade & Métricas:** após abrir o túnel SSH, consultar [Grafana em staging](http://127.0.0.1:13001/d/mober-golden-signals) · [Grafana em produção](http://127.0.0.1:13000/d/mober-golden-signals) · [Guia de acesso e diagnóstico](docs/sqa/deployment.md#monitorização)
-* **Relatório de Especificação de Produto:** [Product Specification Report (PDF)]([URL_A_DEFINIR])
-* **Manual de Garantia de Qualidade:** [Quality Assurance Manual (PDF)]([URL_A_DEFINIR])
+* **Relatório de Especificação de Produto:** [Product Specification Report (PDF)](<docs/TQS26- Product Specs report.pdf>) · [Fonte (DOCX)](<docs/TQS26- Product Specs report.docx>)
+* **Manual de Garantia de Qualidade:** [Quality Assurance Manual (PDF)](<docs/TQS26- Quality Manual report.pdf>) · [Fonte (DOCX)](<docs/TQS26- Quality Manual report.docx>) · [Google Doc](https://docs.google.com/document/d/1ZNN8qnKFtnQjabtKNF65qaUYTedEOUJO023LF8feGOY/edit)
+* **Apresentação final:** [Apresentação (PDF)](docs/presentation.pdf)

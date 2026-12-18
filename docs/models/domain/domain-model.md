@@ -1,6 +1,6 @@
 # Modelo de domínio do Möber
 
-Este documento descreve o [modelo de domínio](domain-model.mmd), os conceitos e as regras de negócio do Möber. Complementa o [modelo relacional](../erd/erd.md) e o [ciclo de vida da bicicleta](../bike-states/bike-states.md).
+Este documento descreve o [modelo de domínio](modelo-conceptual.png), os conceitos e as regras de negócio do Möber. Complementa o [modelo relacional](../erd/erd.md) e o [ciclo de vida da bicicleta](../bike-states/bike-states.md).
 
 Este modelo é uma proposta técnica para o MVP. Os limiares e os valores monetários apresentados como configuração inicial devem ser validados antes da implementação e podem ser ajustados.
 
